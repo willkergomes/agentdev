@@ -78,12 +78,59 @@ def test_cli_init_status_and_version(
 
     rc_status_ok = main(["status", "--home", str(home)])
     assert rc_status_ok == 0
-    assert "initialized" in capsys.readouterr().out
+    status_out = capsys.readouterr().out
+    assert "initialized" in status_out
+    assert "wal" in status_out.lower()
+    assert "projects:    0" in status_out
 
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_cli_project_add_list_and_errors(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "agentdev-home"
+    fake_repo = tmp_path / "my-repo"
+    fake_repo.mkdir()
+
+    assert main(["project", "list", "--home", str(home)]) == 0
+    assert "(no projects registered)" in capsys.readouterr().out
+
+    missing_path = str(tmp_path / "missing")
+    assert main(["project", "add", "bad", "--path", missing_path, "--home", str(home)]) == 1
+    assert "does not exist" in capsys.readouterr().out
+
+    rc_add = main(
+        [
+            "project",
+            "add",
+            "demo",
+            "--path",
+            str(fake_repo),
+            "--lang",
+            "pt-BR",
+            "--max-tier",
+            "2",
+            "--home",
+            str(home),
+        ]
+    )
+    assert rc_add == 0
+    assert "Registered project 'demo'" in capsys.readouterr().out
+
+    rc_dup = main(["project", "add", "demo", "--path", str(fake_repo), "--home", str(home)])
+    assert rc_dup == 1
+    assert "already registered" in capsys.readouterr().out
+
+    assert main(["project", "list", "--home", str(home)]) == 0
+    list_out = capsys.readouterr().out
+    assert "demo |" in list_out
+    assert "lang=pt-BR" in list_out
+    assert "max_tier=2" in list_out
 
 
 def test_architecture_guardrail_module_line_limit() -> None:
