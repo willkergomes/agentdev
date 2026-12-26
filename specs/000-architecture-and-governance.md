@@ -11,8 +11,8 @@
 | `domain/` | Pure Python enums (`TierLevel`, `TaskState`, `FailureCategory`), `RunLimits`, `RuntimePaths`, `ProtectedPathPolicy`, pure escalation rules, and PEP 544 `Protocol` ports | [000](000-architecture-and-governance.md), [003](003-escalation-safety-and-breaker-spec.md) |
 | `application/` | Use cases and orchestration (`SingleWorkerRunner`, AST splitter, reflection loop) | [002](002-python-toolchain-and-runner-spec.md), [003](003-escalation-safety-and-breaker-spec.md) |
 | `infrastructure/` | SQLAlchemy 2.0 + Alembic SQLite WAL store, `git worktree` / Draft PR adapters, unattended `llama-server` client, `agentkit` integration, `PythonToolchainAdapter` | [001](001-persistence-and-worktree-spec.md), [002](002-python-toolchain-and-runner-spec.md), [003](003-escalation-safety-and-breaker-spec.md) |
-| `worker/` | Daemon loop, scheduling, low OS priority, active-hours windows, concurrency locks (`Wave 3`) | `ROADMAP.md` |
-| `ui/` | Optional Streamlit control plane reading SQLite WAL and writing `control_commands` (`Wave 3`) | `ROADMAP.md` |
+| `worker/` | Daemon loop, scheduling, low OS priority, active-hours windows, concurrency locks (`Wave 3`) | [004](004-worker-and-ui-spec.md) |
+| `ui/` | Optional Streamlit control plane reading SQLite WAL and writing `control_commands` (`Wave 3`) | [004](004-worker-and-ui-spec.md) |
 | `cli/` | Entrypoints: `--version`, `init`, `status`, `project add/list`, `goal add/list`, `run-once` | [001](001-persistence-and-worktree-spec.md), [002](002-python-toolchain-and-runner-spec.md) |
 
 ## 2. Hard Architectural & FinOps Invariants
@@ -25,7 +25,7 @@
 - **Documentation governance:**
   - **Hot:** `AGENTS.md`, `docs/SYNC_CONTEXT.md`, `docs/SECURITY_GUIDELINES.md`.
   - **Warm:** `docs/ROADMAP.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/DEVELOPMENT_GUIDE.md`.
-  - **Executable Specs:** `specs/000`–`003` (read the relevant spec before modifying or implementing its subsystem).
+  - **Executable Specs:** `specs/000`–`004` (read the relevant spec before modifying or implementing its subsystem).
   - **Cold:** `docs/vault/` (never read automatically).
 
 ## 3. Automated Governance Tests (`tests/unit/test_config_and_cli.py`)

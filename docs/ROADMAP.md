@@ -21,6 +21,7 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - AST auto-split of files `> 400` lines into subtasks (`depth <= max_subtask_depth`), Smart Circuit Breaker, and `cloud_tokens_saved` / `baseline_cloud_cost_micro_usd` telemetry.
 
 ## Wave 3 (`v0.3.0`) — Streamlit Control Plane & Machine Health
+- Spec: [`specs/004-worker-and-ui-spec.md`](../specs/004-worker-and-ui-spec.md).
 - Multi-page `agentdev ui` dashboard (Portfolio, Live Queue & Subtask Tree, FinOps & Tier Analytics, Diff Inspector & `BLOCKED_HUMAN` Approval).
 - IPC via `control_commands`, low process priority (`BELOW_NORMAL` / `os.nice`), active-hours windows, and configurable `parallel >= 1` with per-repo/target locks.
 

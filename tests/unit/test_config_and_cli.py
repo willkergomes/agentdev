@@ -179,6 +179,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/001-persistence-and-worktree-spec.md",
         "specs/002-python-toolchain-and-runner-spec.md",
         "specs/003-escalation-safety-and-breaker-spec.md",
+        "specs/004-worker-and-ui-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path
