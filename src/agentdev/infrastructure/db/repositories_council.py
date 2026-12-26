@@ -45,6 +45,15 @@ class ProjectLinkRepository:
             )
         return list(self._session.scalars(stmt).all())
 
+    def delete_link(self, link_id: int) -> bool:
+        """Delete a project link by ID. Returns `True` if deleted, `False` if missing."""
+        link = self._session.get(ProjectLinkORM, link_id)
+        if link is None:
+            return False
+        self._session.delete(link)
+        self._session.flush()
+        return True
+
     def find_consumers_of(self, target_project_id: int) -> list[ProjectLinkORM]:
         """Find projects that depend on, consume, or share specs with `target_project_id`."""
         stmt = (

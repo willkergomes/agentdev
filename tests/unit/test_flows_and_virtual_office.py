@@ -28,8 +28,15 @@ from agentdev.infrastructure.db.repositories import (
     ProjectRepository,
     TaskRepository,
 )
-from agentdev.infrastructure.db.repositories_council import FlowRunRepository
-from agentdev.ui import build_office_snapshot, render_office_svg
+from agentdev.infrastructure.db.repositories_council import FlowRunRepository, ProjectLinkRepository
+from agentdev.ui import (
+    build_office_snapshot,
+    build_project_graph_snapshot,
+    load_council_sessions_page,
+    load_project_links_page,
+    render_office_svg,
+    render_project_graph_svg,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -279,5 +286,59 @@ def test_cli_flow_run_list_and_resume(
         with create_session_factory(engine)() as session:
             runs = FlowRunRepository(session).list_runs()
             assert len(runs) == 1 and runs[0].status == "SUCCEEDED"
+    finally:
+        engine.dispose()
+
+
+def test_project_graph_snapshot_svg_delete_and_council_pages(tmp_path: Path) -> None:
+    r_dev = _make_repo(tmp_path / "agentdev", "agentdev", "0.7.0")
+    r_kit = _make_repo(tmp_path / "agentkit", "agentkit", "0.4.0")
+    r_web = _make_repo(tmp_path / "wenna-web", "wenna-web", "1.0.0")
+    engine = init_database(tmp_path / "graph.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            p_repo = ProjectRepository(session)
+            p_dev = p_repo.add("agentdev", "AgentDev", str(r_dev))
+            p_kit = p_repo.add("agentkit", "AgentKit", str(r_kit))
+            p_web = p_repo.add("wenna-web", "Wenna Web", str(r_web))
+            l_repo = ProjectLinkRepository(session)
+            lnk1 = l_repo.add_link(p_dev.id, p_kit.id, "depends_on", notes="A & <B>")
+            l_repo.add_link(p_web.id, p_kit.id, "consumes_api")
+            l_repo.add_link(p_dev.id, p_web.id, "shares_spec")
+            session.commit()
+            lnk1_id = lnk1.id
+
+        svc = PersonaCouncilService(factory)
+        for idx in range(5):
+            svc.run_council(
+                initiator_slug="agentdev",
+                subject_slug="agentkit",
+                topic=f"Topic {idx} <check>",
+                delivery_mode=CouncilDeliveryMode.PROPOSE_ONLY,
+            )
+
+        with factory() as session:
+            snap = build_project_graph_snapshot(session)
+            assert len(snap.nodes) == 3
+            assert len(snap.edges) == 3
+            svg = render_project_graph_svg(snap)
+            root = ET.fromstring(svg)
+            assert root.tag.endswith("svg")
+            assert "depends_on" in svg
+            assert "consumes_api" in svg
+            assert "arrow-depends_on" in svg
+
+            edges_p1, e_meta = load_project_links_page(session, page=1, page_size=2)
+            assert len(edges_p1) == 2 and e_meta.total_items == 3
+
+            cs_p2, cs_meta = load_council_sessions_page(session, page=2, page_size=2)
+            assert len(cs_p2) == 2 and cs_meta.total_items == 5
+            assert cs_p2[0].messages
+
+            assert ProjectLinkRepository(session).delete_link(9999) is False
+            assert ProjectLinkRepository(session).delete_link(lnk1_id) is True
+            session.commit()
+            assert len(build_project_graph_snapshot(session).edges) == 2
     finally:
         engine.dispose()

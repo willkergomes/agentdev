@@ -342,7 +342,14 @@ Lightweight, zero-JS-build pure SVG floorplan embedded in `agentdev ui` and auto
 - **Workstations (Projects):** One desk per registered repository showing live `active` / `blocked` task counts and status color (`IDLE` green, `BUSY` blue, `BLOCKED` amber).
 - **Meeting Room (Council):** Persona avatars from the latest `council_sessions` row displaying real speech bubbles with each turn's summary.
 - **QA Bench / HITL Desk / Coffee Lounge:** Workers move between verifying tasks, alerting on `BLOCKED_HUMAN` approvals (pulsing amber), and resting when `IDLE`/`PAUSED`.
-- Below the floorplan: **Latest Council Speech Log** and **Recent Declarative Flow Runs** table.
+- Below the floorplan: **Latest Council Speech Log** and **Recent Declarative Flow Runs** table (with **Resume Selected Flow** for `PAUSED_HITL` runs).
+
+### Pluggable Page: `Graph & Council`
+
+Full visual management without using the CLI (`auto_refresh=False` so form inputs are never cleared while editing):
+- **Cross-Project Dependency Graph:** Pure SVG directed graph showing all registered repos, colored relation arrows (`depends_on`, `consumes_api`, `shares_spec`, `peer_consumer`), an **Add Project Link** form, and a paginated links table with **Delete Link**.
+- **Configure & Run Persona Council:** Select initiator, subject, optional peer consult list (empty = auto-discover from graph), topic, objective, delivery mode (`propose_only`, `enqueue_planned`, `enqueue_ready`), max turns, and Tier 0 deterministic vs. LLM (`--cloud` sanitization optional).
+- **Council Sessions, Transcript & HITL Apply:** SQL-paginated session list with turn-by-turn transcripts, `synthesis_markdown`, and 1-click **Apply as PLANNED Goals** / **Apply as READY Goals** buttons.
 
 ---
 

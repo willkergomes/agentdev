@@ -9,6 +9,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.application.flows import FlowRunner
+from agentdev.ui.council_view import render_graph_and_council_page
 from agentdev.ui.office_state import build_office_snapshot, render_office_svg
 from agentdev.ui.queries import load_flow_runs_page
 from agentdev.ui.tabs_ops import render_page_caption, render_pagination_controls
@@ -66,6 +68,19 @@ def render_virtual_office_page(
                 for r in flow_runs
             ]
             st.dataframe(rows, use_container_width=True)
+            paused = [r for r in flow_runs if r.status == "PAUSED_HITL"]
+            if paused:
+                sel_id = int(
+                    st.selectbox(
+                        "Resume PAUSED_HITL Flow",
+                        options=[r.id for r in paused],
+                        key="office_resume_flow_id",
+                    )
+                )
+                if st.button("Resume Selected Flow", key="office_resume_flow_btn"):
+                    resumed = FlowRunner(factory, logs_dir=logs_dir).resume_flow(sel_id)
+                    st.success(f"Flow #{resumed.id} resumed -> status `{resumed.status}`.")
+                    st.rerun()
         else:
             st.info("No declarative flow runs recorded yet.")
 
@@ -85,5 +100,10 @@ def get_builtin_ui_plugins() -> tuple[UIPluginPage, ...]:
             name="Virtual Office (2D)",
             render=render_virtual_office_page,
             auto_refresh=True,
+        ),
+        UIPluginPage(
+            name="Graph & Council",
+            render=render_graph_and_council_page,
+            auto_refresh=False,
         ),
     )

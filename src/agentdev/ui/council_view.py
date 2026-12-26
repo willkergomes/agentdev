@@ -1,0 +1,210 @@
+"""Pluggable Streamlit page for Cross-Project Graph & Persona Council management."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from agentdev.application.council import PersonaCouncilService
+from agentdev.domain.council import CouncilDeliveryMode, ProjectRelation
+from agentdev.infrastructure.db.repositories import ProjectRepository
+from agentdev.infrastructure.db.repositories_council import ProjectLinkRepository
+from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
+from agentdev.ui.graph_state import (
+    build_project_graph_snapshot,
+    load_council_sessions_page,
+    load_project_links_page,
+    render_project_graph_svg,
+)
+from agentdev.ui.tabs_ops import render_page_caption, render_pagination_controls
+
+
+def render_graph_and_council_page(
+    st: Any,
+    factory: sessionmaker[Session],
+    logs_dir: Path,
+) -> None:
+    """Render visual project graph CRUD, Persona Council runner, and HITL session history."""
+    import streamlit.components.v1 as components
+
+    if st.button("Refresh Graph & Sessions", key="gc_manual_refresh"):
+        st.rerun()
+
+    with factory() as session:
+        snapshot = build_project_graph_snapshot(session)
+        slugs = [n.slug for n in snapshot.nodes]
+
+    st.subheader("Cross-Project Dependency Graph")
+    svg = render_project_graph_svg(snapshot)
+    components.html(svg, height=420, scrolling=False)
+
+    if len(slugs) >= 2:
+        with st.form("add_project_link_form"):
+            st.caption("Add Project Link")
+            c1, c2, c3 = st.columns(3)
+            src_slug = c1.selectbox("Source project", slugs, key="gc_link_src")
+            relation = c2.selectbox(
+                "Relation",
+                [r.value for r in ProjectRelation],
+                key="gc_link_rel",
+            )
+            tgt_slug = c3.selectbox("Target project", slugs, index=1, key="gc_link_tgt")
+            notes = st.text_input("Notes (optional)", key="gc_link_notes")
+            if st.form_submit_button("Create Link"):
+                if src_slug == tgt_slug:
+                    st.error("Source and target projects must be different.")
+                else:
+                    try:
+                        with factory() as session:
+                            p_repo = ProjectRepository(session)
+                            src = p_repo.get_by_slug(src_slug)
+                            tgt = p_repo.get_by_slug(tgt_slug)
+                            if src is not None and tgt is not None:
+                                ProjectLinkRepository(session).add_link(
+                                    src.id,
+                                    tgt.id,
+                                    relation,
+                                    notes=notes.strip() or None,
+                                )
+                                session.commit()
+                        st.success(f"Linked `{src_slug}` --[{relation}]--> `{tgt_slug}`.")
+                        st.rerun()
+                    except IntegrityError:
+                        st.error("This project link already exists.")
+    else:
+        st.info("Register at least two projects in Portfolio & Controls to create links.")
+
+    l_page, l_size = render_pagination_controls(
+        st, key_prefix="gc_links", default_page_size=10
+    )
+    with factory() as session:
+        link_rows, link_meta = load_project_links_page(session, page=l_page, page_size=l_size)
+    render_page_caption(st, link_meta)
+    if link_rows:
+        st.dataframe([asdict(r) for r in link_rows], use_container_width=True)
+        d1, d2 = st.columns([1, 3])
+        del_id = int(
+            d1.number_input("Link ID to delete", min_value=1, step=1, value=1, key="gc_del_id")
+        )
+        if d2.button("Delete Link", key="gc_del_btn"):
+            with factory() as session:
+                deleted = ProjectLinkRepository(session).delete_link(del_id)
+                session.commit()
+            if deleted:
+                st.success(f"Deleted link #{del_id}.")
+                st.rerun()
+            else:
+                st.warning(f"Link #{del_id} not found.")
+    else:
+        st.info("No project links configured yet.")
+
+    st.divider()
+    st.subheader("Configure & Run Persona Council")
+    if len(slugs) >= 2:
+        with st.form("run_council_form"):
+            r1, r2 = st.columns(2)
+            init_slug = r1.selectbox("Initiator project (--from)", slugs, key="gc_c_init")
+            subj_slug = r2.selectbox(
+                "Subject project (--about)", slugs, index=1, key="gc_c_subj"
+            )
+            consult = st.multiselect(
+                "Consult peer projects (empty = auto-discover from graph)",
+                options=slugs,
+                key="gc_c_consult",
+            )
+            topic = st.text_input("Topic", key="gc_c_topic")
+            objective = st.text_area("Objective / Gap description (optional)", key="gc_c_obj")
+            r3, r4 = st.columns(2)
+            delivery = r3.selectbox(
+                "Delivery mode",
+                [m.value for m in CouncilDeliveryMode],
+                index=0,
+                key="gc_c_delivery",
+            )
+            max_turns = int(
+                r4.number_input("Max turns", min_value=2, max_value=6, value=4, key="gc_c_turns")
+            )
+            use_llm = st.checkbox(
+                "Use LLM (unchecked = fast Tier 0 deterministic)",
+                value=False,
+                key="gc_c_use_llm",
+            )
+            l1, l2, l3 = st.columns(3)
+            base_url = l1.text_input("LLM Base URL", value=DEFAULT_LLAMA_BASE_URL, key="gc_c_url")
+            model = l2.text_input("Model", value="local-model", key="gc_c_model")
+            cloud_san = l3.checkbox("Sanitize for Cloud", value=False, key="gc_c_cloud")
+            if st.form_submit_button("Run Persona Council"):
+                if not topic.strip():
+                    st.error("Topic is required.")
+                else:
+                    llm = (
+                        LlamaServerClient(base_url=base_url, model=model)
+                        if use_llm
+                        else None
+                    )
+                    tier = (2 if cloud_san else 1) if use_llm else 0
+                    with st.spinner("Running Persona Council..."):
+                        sess = PersonaCouncilService(factory, logs_dir=logs_dir).run_council(
+                            initiator_slug=init_slug,
+                            subject_slug=subj_slug,
+                            topic=topic.strip(),
+                            objective=objective.strip(),
+                            consult_slugs=tuple(consult),
+                            delivery_mode=CouncilDeliveryMode(delivery),
+                            max_turns=max_turns,
+                            llm_client=llm,
+                            cloud_sanitize=cloud_san,
+                            tier=tier,
+                            model=model if use_llm else "tier0-deterministic",
+                        )
+                    st.success(f"Council #{sess.id} finished with status `{sess.status}`.")
+                    st.rerun()
+    else:
+        st.info("Register at least two projects to run a Persona Council.")
+
+    st.divider()
+    st.subheader("Council Sessions, Transcript & HITL Apply")
+    s_page, s_size = render_pagination_controls(
+        st, key_prefix="council_sessions", default_page_size=10
+    )
+    with factory() as session:
+        sessions, s_meta = load_council_sessions_page(session, page=s_page, page_size=s_size)
+    render_page_caption(st, s_meta)
+    if not sessions:
+        st.info("No Persona Council sessions recorded yet.")
+        return
+    for row in sessions:
+        header = (
+            f"Council #{row.session_id} — {row.initiator_slug} -> {row.subject_slug} "
+            f"| {row.status} | {row.topic} (tokens={row.total_tokens})"
+        )
+        with st.expander(header):
+            st.caption(
+                f"Delivery: `{row.delivery_mode}` · Tier: `T{row.tier}` · Model: `{row.model}`"
+            )
+            for msg in row.messages:
+                st.write(
+                    f"**Turn {msg.turn_no} [{msg.persona_role} / `{msg.speaker_slug}`] "
+                    f"({msg.position}):** {msg.summary}"
+                )
+            if row.synthesis_markdown:
+                st.markdown(row.synthesis_markdown)
+            b1, b2 = st.columns(2)
+            if b1.button("Apply as PLANNED Goals", key=f"gc_apply_p_{row.session_id}"):
+                ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                    row.session_id,
+                    mode=CouncilDeliveryMode.ENQUEUE_PLANNED,
+                )
+                st.success(f"Created PLANNED goal(s): {ids}")
+                st.rerun()
+            if b2.button("Apply as READY Goals", key=f"gc_apply_r_{row.session_id}"):
+                ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                    row.session_id,
+                    mode=CouncilDeliveryMode.ENQUEUE_READY,
+                )
+                st.success(f"Created READY goal(s): {ids}")
+                st.rerun()
