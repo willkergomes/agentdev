@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.5.0`)
+# agentdev User Guide (`v0.7.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Includes architecture diagrams, CLI recipes, environment configuration, screen-by-screen Streamlit Control Plane expectations, and overnight troubleshooting.
 
@@ -11,7 +11,7 @@ Complete operational reference for running `agentdev` as an autonomous, multi-pr
 ```mermaid
 flowchart TB
     subgraph Control["Control Plane (Optional)"]
-        UI["agentdev ui (Streamlit · 5 tabs)"]
+        UI["agentdev ui (Streamlit · 5 core + 2 pluggable pages)"]
         CLI["agentdev CLI (init, project, goal, logs)"]
     end
 
@@ -113,6 +113,22 @@ On Windows PowerShell 5.1, invoke via `.\.venv\Scripts\python.exe -m agentdev` (
 
 ### 3.1 Initialization & Status
 
+> **Purpose & Practical Use Case:** Run `init` once to create the centralized `~/.agentdev/` runtime home (keeping every target repository clean), and use `status` anytime to confirm the SQLite WAL database, active project count, and resolved paths before launching an overnight worker.
+
+```mermaid
+flowchart LR
+    INIT["agentdev init"] --> HOME["~/.agentdev/ (AGENTDEV_HOME)"]
+    HOME --> DB[("state.db (SQLite WAL)")]
+    HOME --> LOGS["logs/ (redacted)"]
+    HOME --> WTS["worktrees/ (isolated)"]
+
+    ADD["agentdev project add"] --> VENV["Auto-detect .venv Python"]
+    VENV --> REG["Store slug, branch, lang, max_tier"]
+    REG --> DB
+
+    STATUS["agentdev status / project list"] --> DB
+```
+
 ```powershell
 agentdev --version
 agentdev init
@@ -136,6 +152,20 @@ agentdev project list
 `project add` automatically detects the target repository's `.venv` Python interpreter and stores it as `venv_python_path`. Use `--lang pt-br` (or another locale) to customize generated prompt/output language per repository while keeping `agentdev` itself in English.
 
 ### 3.3 Creating Goals & Queues (`goal add`, `import-queue`, `plan`, `list`)
+
+> **Purpose & Practical Use Case:** Feed work into the queue using whichever path fits best — quick targeted edits (`goal add` with directory expansion), zero-friction migration of an existing `local_queue.json` (`import-queue`, UTF-8/BOM safe), or automated gap discovery (`goal plan` deterministic AST/coverage or LLM-assisted).
+
+```mermaid
+flowchart TB
+    A["goal add (single file or directory)"] --> EXP["Expand eligible .py files"]
+    B["goal import-queue (local_queue.json)"] --> BOM["Read utf-8-sig (Windows BOM safe)"]
+    C["goal plan (scope src + optional LLM)"] --> PROP["Preview type, tier, depth, priority"]
+
+    EXP --> Q[("GoalORM + TaskORM (READY) in state.db")]
+    BOM --> Q
+    PROP -->|"--enqueue or UI button"| Q
+    Q --> LIST["goal list / Live Queue UI"]
+```
 
 ```powershell
 # Single file or directory expansion (lint-fix, docstrings, coverage-tests)
@@ -164,6 +194,25 @@ When using a cloud LLM endpoint for `goal plan --with-llm`, pass `--cloud` so th
 
 ### 3.4 Running Goals (`run-once` & `worker`)
 
+> **Purpose & Practical Use Case:** Use `run-once --dry-run` during the day to validate a single goal synchronously before touching Git, and run `agentdev worker` overnight with low OS priority, an active-hours window (`22-6`), cooldowns, per-project locks (`parallel > 1`), and automatic SQLite lock retries.
+
+```mermaid
+flowchart TB
+    Q[("READY Goals in state.db")] --> MODE{"Execution Mode"}
+    MODE -->|"Daytime / smoke test"| RO["agentdev run-once --goal ID"]
+    MODE -->|"Overnight / background"| WRK["agentdev worker (low OS priority)"]
+
+    WRK --> CMD["Poll control_commands (PAUSE/RESUME/UPDATE_CONFIG)"]
+    CMD --> WIN{"Within ActiveWindow?"}
+    WIN -->|"No"| SLEEP["Sleep poll_interval (IDLE)"]
+    WIN -->|"Yes"| LOCK["Pick READY goals (distinct project_id locks)"]
+
+    RO --> RUN["SingleWorkerRunner (isolated git worktree)"]
+    LOCK --> RUN
+    RUN --> CD["Cooldown + SQLite retry-safe heartbeat"]
+    CD --> WIN
+```
+
 ```powershell
 # Execute a single goal synchronously (dry-run skips git commit/push)
 agentdev run-once --goal 1 --dry-run
@@ -181,6 +230,19 @@ Pass `--skip-health-check` to `run-once` only when running Tier 0 goals (`lint-f
 
 ### 3.5 Inspecting Logs & Launching UI (`logs` & `ui`)
 
+> **Purpose & Practical Use Case:** Monitor background runs in real time without blocking the worker daemon — tail redacted logs from any terminal via `agentdev logs --follow`, or open the Streamlit Control Plane with active-page auto-refresh (`@st.fragment`) and contextual SQL pagination (`◀ Prev` / `Next ▶` only when needed).
+
+```mermaid
+flowchart LR
+    WRK["agentdev worker / Council / Flow"] -->|"Secret-redacted events"| LOGS["~/.agentdev/logs/ (worker-*.log, task-*.log)"]
+    WRK -->|"Short WAL tx"| DB[("state.db (SQLite WAL)")]
+
+    LOGS --> CLI["agentdev logs --follow"]
+    LOGS --> UI["agentdev ui --refresh 10 (Live Logs & Diff Inspector)"]
+    DB --> UI
+    UI --> FRAG["Active-page @st.fragment + contextual pagination"]
+```
+
 ```powershell
 # List available worker and task logs
 agentdev logs --list
@@ -197,6 +259,23 @@ agentdev ui --port 8501 --refresh 10
 ```
 
 ### 3.6 Cross-Project Links & Persona Councils (`v0.6.0`)
+
+> **Purpose & Practical Use Case:** Connect repositories in a dependency graph (e.g., `agentdev` depends on `agentkit`, `wenna-web` consumes `agentkit`) so structured personas with **separate, compact Tier 0 context packs** (`<= 1.8K` tokens/repo) can evaluate improvements and consumer impact *before* modifying any code. By default, sessions stay **`propose_only` (HITL-by-default)** and force `BLOCKED_HUMAN` if any breaking change is raised.
+
+```mermaid
+sequenceDiagram
+    participant AD as "PROPOSER (agentdev)"
+    participant AK as "MAINTAINER (agentkit)"
+    participant WW as "CONSUMER (wenna-web · auto-discovered)"
+    participant AR as "ARBITER (synthesis)"
+    participant H as "Human (CLI / Graph & Council UI)"
+
+    AD->>AK: "Turn 1: Propose improvement from real gap / vendored code"
+    AK->>WW: "Turn 2: Assess API fit, scope & breaking changes"
+    WW-->>AR: "Turn 3: Consumer import audit & compatibility check"
+    AR-->>H: "Turn 4: synthesis_markdown + proposed actions (CONSENSUS or BLOCKED_HUMAN)"
+    H->>AK: "Approve via council apply or UI (PLANNED / READY goals)"
+```
 
 Connect registered repositories and run bounded, structured persona discussions (`PROPOSER` / `MAINTAINER` / `CONSUMER` / `ARBITER`) using compact Tier 0 context packs:
 
@@ -223,6 +302,24 @@ agentdev council apply 1 --mode enqueue_planned
 ```
 
 ### 3.7 Declarative Cross-Project Flows (`v0.7.0`)
+
+> **Purpose & Practical Use Case:** Turn repeatable multi-repo evolutions into a single checkpointed JSON pipeline (`utf-8-sig` BOM-safe). Each step persists its state in SQLite WAL (`flow_runs`), pausing safely at `HITL_GATE` (or if a council hits `BLOCKED_HUMAN`) so you can approve and resume from the CLI or the **`Virtual Office (2D)`** UI — even after a machine restart.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONTEXT: "agentdev flow run --file flow.json"
+    CONTEXT --> COUNCIL: "Pack repo contexts (Tier 0)"
+    COUNCIL --> PAUSED_HITL: "If COUNCIL returns BLOCKED_HUMAN"
+    COUNCIL --> HITL_GATE: "If CONSENSUS"
+    HITL_GATE --> PAUSED_HITL: "Checkpoint current_step_index in SQLite"
+    PAUSED_HITL --> ENQUEUE_GOAL: "flow resume ID (CLI or Virtual Office UI)"
+    ENQUEUE_GOAL --> RIPPLE_TEST: "Materialize goals & run consumer pytest"
+    RIPPLE_TEST --> SUCCEEDED: "All steps complete"
+    CONTEXT --> FAILED: "Unhandled error (saved in error_message)"
+    RIPPLE_TEST --> FAILED: "Execution error"
+    SUCCEEDED --> [*]
+    FAILED --> [*]
+```
 
 Chain context extraction, Persona Councils, human approval gates, goal enqueueing, and consumer ripple tests in a checkpointed JSON file (`utf-8-sig` BOM-safe):
 
@@ -308,6 +405,8 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
   - **Pause All Workers / Resume All Workers:** Enqueues declarative `PAUSE` / `RESUME` commands into `control_commands`.
   - **Parallel slots (1–8) & Cooldown (s) (0–600) + `Apply Worker Config`:** Enqueues `UPDATE_CONFIG`, picked up live by running workers on their next tick.
   - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, local LLM health (`ONLINE` / `OFFLINE`), and active parallel slot count (auto-refreshes with the configured interval).
+
+- **Contextual Pagination (all list views):** Empty lists hide pagination controls; short lists (`<= 10` rows on a single page) show only a compact caption (`Showing 1-6 of 6`); larger tables display **`◀ Prev`**, **`Showing X-Y of Z (Page P/T)`**, **`Next ▶`**, and **`Rows/page`** **directly below** the table or list they control.
 
 ### Tab 1: `Portfolio & Controls`
 

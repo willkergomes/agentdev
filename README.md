@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.5.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split and parent rollup, AI & deterministic queue planner (`goal plan`), secret-redacted live logs (`agentdev logs`), 5-tab Streamlit Control Plane (`agentdev ui`), SQLite WAL + Alembic, strict `git worktree` isolation, `agentkit v0.4.0` tiered gateway + cloud safety gate, `SEARCH/REPLACE` editing (`bugfix`/`refactor`), GitHub Issue ingestion, and optional `DockerSandboxRunner`. Next milestone: `v1.0.0`.
+> **Status:** **`v0.7.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split and parent rollup, AI & deterministic queue planner (`goal plan`), secret-redacted live logs (`agentdev logs`), Cross-Project Dependency Graph & Structured Persona Councils (`project link` / `council`), Checkpointed Declarative Flows (`agentdev flow`), SQLite WAL lock-resilient engine + Alembic (`0001`–`0003`), strict `git worktree` isolation, `agentkit v0.4.0` tiered gateway + cloud safety gate, and Streamlit Control Plane (`agentdev ui`, 5 core + 2 pluggable pages: `Virtual Office (2D)` & `Graph & Council`) with active-page auto-refresh and contextual SQL pagination. Next milestone: `v1.0.0`.
 
 ## Autonomous Feedback Loop
 
