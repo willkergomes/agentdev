@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import os
+import socket
+import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -21,6 +26,7 @@ from agentdev.infrastructure.db.repositories import (
     TaskRepository,
 )
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
+from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
 _GOAL_TYPES = ("lint-fix", "docstrings", "coverage-tests", "docs-draft")
 
@@ -100,6 +106,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip pre-flight local LLM health check.",
     )
     _add_home_arg(run_p)
+
+    worker_p = sub.add_parser("worker", help="Run the background worker daemon loop.")
+    worker_p.add_argument("--worker-id", default=f"worker-{socket.gethostname()}")
+    worker_p.add_argument("--parallel", type=int, default=1, help="Parallel project slots.")
+    worker_p.add_argument("--cooldown", type=float, default=20.0, help="Cooldown seconds.")
+    worker_p.add_argument("--window", default=None, help="Active window hours (e.g., 22-6).")
+    worker_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    worker_p.add_argument("--model", default="local-model")
+    worker_p.add_argument("--once", action="store_true", help="Run a single tick and exit.")
+    worker_p.add_argument("--no-low-priority", action="store_true")
+    _add_home_arg(worker_p)
+
+    ui_p = sub.add_parser("ui", help="Launch the optional Streamlit control plane.")
+    ui_p.add_argument("--port", type=int, default=8501)
+    _add_home_arg(ui_p)
 
     return parser
 
@@ -304,6 +325,55 @@ def _cmd_run_once(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _cmd_worker(args: argparse.Namespace) -> int:
+    paths = resolve_agentdev_home(home_override=args.home)
+    ensure_runtime_dirs(paths)
+    engine = init_database(paths.db_path)
+    try:
+        active_window = parse_active_window(args.window) if args.window else None
+        config = WorkerConfig(
+            worker_id=args.worker_id,
+            parallel_slots=args.parallel,
+            cooldown_seconds=args.cooldown,
+            active_window=active_window,
+            low_priority=not args.no_low_priority,
+            base_url=args.base_url,
+            model=args.model,
+        )
+        daemon = WorkerDaemon(
+            create_session_factory(engine),
+            worktrees_root=paths.worktrees_dir,
+            config=config,
+        )
+        if args.once:
+            res = daemon.run_single_tick()
+            print(
+                f"Worker tick: status={res.worker_status} "
+                f"commands={res.commands_applied} goals={res.goals_executed}"
+            )
+            return 0
+        daemon.run_forever()
+        return 0
+    finally:
+        engine.dispose()
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    if importlib.util.find_spec("streamlit") is None:
+        print('Error: Streamlit is not installed. Run: pip install -e ".[ui]"')
+        return 1
+    paths = resolve_agentdev_home(home_override=args.home)
+    app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
+    env = dict(os.environ)
+    env["AGENTDEV_HOME"] = str(paths.home_dir)
+    proc = subprocess.run(
+        [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(args.port)],
+        env=env,
+        check=False,
+    )
+    return int(proc.returncode)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the agentdev CLI."""
     parser = build_parser()
@@ -325,6 +395,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_goal_list(args)
     if args.command == "run-once":
         return _cmd_run_once(args)
+    if args.command == "worker":
+        return _cmd_worker(args)
+    if args.command == "ui":
+        return _cmd_ui(args)
     return 1
 
 

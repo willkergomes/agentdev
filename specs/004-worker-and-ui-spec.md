@@ -1,6 +1,6 @@
 # Spec 004 — Worker Daemon, Machine Health, IPC & Streamlit Control Plane
 
-**Status:** Planned (`Wave 3B` — target `agentdev v0.3.0`)
+**Status:** Implemented (`Wave 3B`, baseline `v0.3.0`)
 
 ## 1. Process Separation & IPC (`src/agentdev/application/control.py`)
 

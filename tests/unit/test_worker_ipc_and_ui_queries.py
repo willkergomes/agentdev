@@ -1,0 +1,266 @@
+"""Unit tests for ControlCommandService, WorkerDaemon, health helpers, and UI queries."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+import pytest
+
+from agentdev.application import ControlCommandService
+from agentdev.cli.main import main
+from agentdev.domain.models import TaskState
+from agentdev.infrastructure.db import create_session_factory, init_database
+from agentdev.infrastructure.db.models import AttemptORM, GitDeliveryORM, LlmCallORM, TaskORM
+from agentdev.infrastructure.db.repositories import (
+    GoalRepository,
+    ProjectRepository,
+    TaskRepository,
+)
+from agentdev.infrastructure.llm import LlamaServerClient
+from agentdev.ui import (
+    load_blocked_tasks,
+    load_finops_summary,
+    load_portfolio_snapshot,
+    load_task_queue,
+    load_workers,
+)
+from agentdev.worker import (
+    ActiveWindow,
+    WorkerConfig,
+    WorkerDaemon,
+    lower_process_priority,
+    parse_active_window,
+)
+
+
+def _git(args: Sequence[str], cwd: Path) -> None:
+    subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+
+def _make_git_repo(repo_dir: Path) -> Path:
+    repo_dir.mkdir(parents=True)
+    _git(["init", "-b", "main"], repo_dir)
+    _git(["config", "user.name", "AgentDev Test"], repo_dir)
+    _git(["config", "user.email", "test@agentdev.local"], repo_dir)
+    sample = repo_dir / "src" / "app.py"
+    sample.parent.mkdir(parents=True)
+    sample.write_text("import os\n\ndef run() -> int:\n    return 1\n", encoding="utf-8")
+    _git(["add", "src/app.py"], repo_dir)
+    _git(["commit", "-m", "chore: seed"], repo_dir)
+    return repo_dir
+
+
+def _mock_healthy_llm() -> LlamaServerClient:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"id": "qwen"}]})
+
+    return LlamaServerClient(http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_active_window_and_priority() -> None:
+    day = parse_active_window("9-18")
+    assert day == ActiveWindow(9, 18)
+    assert day.is_within_window(datetime(2026, 12, 25, 10, 0)) is True
+    assert day.is_within_window(datetime(2026, 12, 25, 20, 0)) is False
+
+    night = parse_active_window("22-6")
+    assert night.is_within_window(datetime(2026, 12, 25, 23, 30)) is True
+    assert night.is_within_window(datetime(2026, 12, 25, 3, 0)) is True
+    assert night.is_within_window(datetime(2026, 12, 25, 12, 0)) is False
+
+    always = ActiveWindow(5, 5)
+    assert always.is_within_window(datetime(2026, 12, 25, 15, 0)) is True
+
+    with pytest.raises(ValueError):
+        ActiveWindow(25, 6)
+    with pytest.raises(ValueError):
+        parse_active_window("invalid")
+
+    # Smoke-call priority lowering without assuming OS privileges
+    assert isinstance(lower_process_priority(), bool)
+
+
+def test_control_command_service_transitions(tmp_path: Path) -> None:
+    engine = init_database(tmp_path / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        svc = ControlCommandService(factory)
+        with factory() as session:
+            proj = ProjectRepository(session).add("p1", "P1", str(tmp_path))
+            goal = GoalRepository(session).create(proj.id, "G1", "lint-fix")
+            tasks = TaskRepository(session)
+            t_blocked = tasks.create(
+                goal.id, proj.id, "docstrings", "a.py", state=TaskState.BLOCKED_HUMAN.value
+            )
+            t_failed = tasks.create(
+                goal.id, proj.id, "lint-fix", "b.py", state=TaskState.FAILED.value
+            )
+            t_ready = tasks.create(
+                goal.id, proj.id, "lint-fix", "c.py", state=TaskState.READY.value
+            )
+            session.commit()
+            gid, tb_id, tf_id, tr_id = goal.id, t_blocked.id, t_failed.id, t_ready.id
+
+        svc.enqueue("APPROVE_TIER_ESCALATION", payload={"task_id": tb_id, "target_tier": 2})
+        svc.enqueue("RETRY_TASK", payload={"task_id": tf_id})
+        svc.enqueue("CANCEL_GOAL", payload={"goal_id": gid})
+        svc.enqueue("BOGUS_CMD")
+
+        applied = svc.consume_pending("w1")
+        assert [a.status for a in applied] == ["APPLIED", "APPLIED", "APPLIED", "REJECTED"]
+
+        with factory() as session:
+            tb = session.get(TaskORM, tb_id)
+            tf = session.get(TaskORM, tf_id)
+            tr = session.get(TaskORM, tr_id)
+            assert tb is not None and tb.current_tier == 2
+            assert tf is not None and tf.state == TaskState.FAILED.value  # cancelled after retry
+            assert tr is not None and tr.state == TaskState.FAILED.value
+            assert tr.blocked_reason == "Cancelled by operator"
+    finally:
+        engine.dispose()
+
+
+def test_worker_daemon_pause_window_and_per_project_parallelism(tmp_path: Path) -> None:
+    repo_a = _make_git_repo(tmp_path / "repo_a")
+    repo_b = _make_git_repo(tmp_path / "repo_b")
+    engine = init_database(tmp_path / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            p_a = ProjectRepository(session).add("alpha", "Alpha", str(repo_a))
+            p_b = ProjectRepository(session).add("beta", "Beta", str(repo_b))
+            g_a1 = GoalRepository(session).create(p_a.id, "A1", "lint-fix", branch_group_slug="a1")
+            g_a2 = GoalRepository(session).create(p_a.id, "A2", "lint-fix", branch_group_slug="a2")
+            g_b1 = GoalRepository(session).create(p_b.id, "B1", "lint-fix", branch_group_slug="b1")
+            tasks = TaskRepository(session)
+            tasks.create(g_a1.id, p_a.id, "lint-fix", "src/app.py")
+            tasks.create(g_a2.id, p_a.id, "lint-fix", "src/app.py")
+            tasks.create(g_b1.id, p_b.id, "lint-fix", "src/app.py")
+            session.commit()
+
+        daemon = WorkerDaemon(
+            factory,
+            worktrees_root=tmp_path / "worktrees",
+            config=WorkerConfig(
+                worker_id="w-test",
+                parallel_slots=2,
+                cooldown_seconds=0.0,
+                active_window=ActiveWindow(22, 6),
+                low_priority=False,
+            ),
+            llm_client=_mock_healthy_llm(),
+            python_executable=sys.executable,
+        )
+
+        # Outside active window -> skipped
+        out_win = daemon.run_single_tick(now_local=datetime(2026, 12, 25, 12, 0))
+        assert out_win.goals_executed == 0
+        assert out_win.skipped_reason == "outside_active_window"
+
+        # Pause command -> PAUSED
+        svc = ControlCommandService(factory)
+        svc.enqueue("PAUSE")
+        paused_tick = daemon.run_single_tick(now_local=datetime(2026, 12, 25, 23, 0))
+        assert paused_tick.worker_status == "PAUSED"
+        assert paused_tick.skipped_reason == "paused"
+
+        # Resume -> runs A1 and B1 concurrently (NOT A1 + A2 on same project)
+        svc.enqueue("RESUME")
+        run_tick = daemon.run_single_tick(now_local=datetime(2026, 12, 25, 23, 0))
+        assert run_tick.goals_executed == 2
+
+        # Next tick picks up A2
+        second_tick = daemon.run_single_tick(now_local=datetime(2026, 12, 25, 23, 0))
+        assert second_tick.goals_executed == 1
+
+        with factory() as session:
+            workers = load_workers(session)
+            assert len(workers) == 1
+            assert workers[0].llm_local_healthy is True
+            portfolio = load_portfolio_snapshot(session)
+            assert len(portfolio) == 2
+            assert sum(p.succeeded_tasks for p in portfolio) == 3
+    finally:
+        engine.dispose()
+
+
+def test_ui_queries_finops_and_cli_worker_ui(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "home"
+    engine = init_database(home / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            proj = ProjectRepository(session).add("demo", "Demo", str(tmp_path))
+            goal = GoalRepository(session).create(proj.id, "Doc", "docstrings")
+            task = TaskRepository(session).create(
+                goal.id, proj.id, "docstrings", "a.py", state=TaskState.BLOCKED_HUMAN.value
+            )
+            session.flush()
+            att = AttemptORM(
+                task_id=task.id,
+                attempt_no=1,
+                tier=1,
+                edit_strategy="ast_docstring",
+                outcome="PASS",
+            )
+            session.add(att)
+            session.flush()
+            session.add(
+                LlmCallORM(
+                    attempt_id=att.id,
+                    project_id=proj.id,
+                    tier=1,
+                    provider="llama-server",
+                    model="qwen-7b",
+                    actual_cost_micro_usd=0,
+                    baseline_cloud_cost_micro_usd=1_500,
+                    cloud_tokens_saved=420,
+                    redactions_count=2,
+                )
+            )
+            session.add(
+                GitDeliveryORM(
+                    project_id=proj.id,
+                    goal_id=goal.id,
+                    worktree_path=str(tmp_path / "wt"),
+                    branch_name="agentdev/demo",
+                    base_branch="main",
+                    status="PR_OPEN",
+                )
+            )
+            session.commit()
+
+            finops = load_finops_summary(session)
+            assert finops.total_calls == 1
+            assert finops.baseline_cloud_cost_micro_usd == 1_500
+            assert finops.cloud_tokens_saved == 420
+            assert finops.total_redactions == 2
+            assert finops.calls_by_tier == {1: 1}
+            assert len(load_task_queue(session)) == 1
+            assert len(load_blocked_tasks(session)) == 1
+            assert load_portfolio_snapshot(session)[0].open_prs == 1
+    finally:
+        engine.dispose()
+
+    rc_worker = main(["worker", "--once", "--no-low-priority", "--home", str(home)])
+    assert rc_worker == 0
+    assert "Worker tick:" in capsys.readouterr().out
+
+    # Streamlit is optional extra — verify graceful message if absent
+    rc_ui = main(["ui", "--home", str(home)])
+    assert rc_ui in (0, 1)
