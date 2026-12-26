@@ -246,9 +246,14 @@ def test_virtual_office_snapshot_and_valid_escaped_svg(tmp_path: Path) -> None:
             zones = {a.zone for a in snap.avatars}
             assert {"DESK", "QA_BENCH", "COFFEE", "HITL_DESK", "MEETING"} <= zones
 
+        from agentdev.ui.office_state import wrap_office_svg_html
+
         svg = render_office_svg(snap)
         root = ET.fromstring(svg)
         assert root.tag.endswith("svg")
+        assert 'preserveAspectRatio="xMidYMid meet"' in svg
+        wrapped = wrap_office_svg_html(svg)
+        assert "requestFullscreen" in wrapped
         assert "agentdev" in svg
         assert "Active Worker: w-desk" in svg
         assert "MEETING ROOM" in svg

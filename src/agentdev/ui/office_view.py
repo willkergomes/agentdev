@@ -11,7 +11,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.flows import FlowRunner
 from agentdev.ui.council_view import render_graph_and_council_page
-from agentdev.ui.office_state import build_office_snapshot, render_office_svg
+from agentdev.ui.office_state import (
+    build_office_snapshot,
+    render_office_svg,
+    wrap_office_svg_html,
+)
 from agentdev.ui.queries import load_flow_runs_page
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
@@ -33,18 +37,53 @@ def render_virtual_office_page(
     """Render the live SVG 2D Virtual Office plus recent council cards and flow runs."""
     import streamlit.components.v1 as components
 
-    st.caption(
-        "Live spatial view of registered projects, active workers, "
-        "Persona Council debates, and declarative flows."
-    )
-
     f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
         snapshot = build_office_snapshot(session)
         flow_runs, flow_meta = load_flow_runs_page(session, page=f_page, page_size=f_size)
 
-    svg = render_office_svg(snapshot)
-    components.html(svg, height=610, scrolling=False)
+    mode = str(st.session_state.get("office_view_mode", "normal"))
+    if mode not in ("normal", "fullscreen", "minimized"):
+        mode = "normal"
+
+    t_left, t_mid, t_right = st.columns([3.5, 0.85, 0.85])
+    if mode == "normal":
+        t_left.caption(
+            "Live spatial view of registered projects, active workers, "
+            "Persona Council debates, and declarative flows."
+        )
+        if t_mid.button("⛶ Fullscreen", key="office_btn_fs", use_container_width=True):
+            st.session_state["office_view_mode"] = "fullscreen"
+            st.rerun()
+        if t_right.button("— Minimize", key="office_btn_min", use_container_width=True):
+            st.session_state["office_view_mode"] = "minimized"
+            st.rerun()
+        svg = render_office_svg(snapshot)
+        components.html(wrap_office_svg_html(svg), height=560, scrolling=False)
+    elif mode == "fullscreen":
+        t_left.caption("Fullscreen focus mode — click Exit or use ⛶ inside the floorplan.")
+        if t_mid.button("↙ Exit", key="office_btn_norm", use_container_width=True):
+            st.session_state["office_view_mode"] = "normal"
+            st.rerun()
+        if t_right.button("— Minimize", key="office_btn_min_fs", use_container_width=True):
+            st.session_state["office_view_mode"] = "minimized"
+            st.rerun()
+        svg = render_office_svg(snapshot)
+        components.html(wrap_office_svg_html(svg), height=800, scrolling=False)
+        return
+    else:
+        with st.container(border=True):
+            m1, m2, m3 = st.columns([3.5, 0.9, 0.85])
+            m1.markdown(
+                f"**Virtual Office (2D) minimized** · `{len(snapshot.stations)}` projects · "
+                f"`{snapshot.blocked_total}` HITL blocked · updated `{snapshot.updated_at_label}`"
+            )
+            if m2.button("＋ Expand", key="office_btn_exp", use_container_width=True):
+                st.session_state["office_view_mode"] = "normal"
+                st.rerun()
+            if m3.button("⛶ Fullscreen", key="office_btn_fs_min", use_container_width=True):
+                st.session_state["office_view_mode"] = "fullscreen"
+                st.rerun()
 
     c1, c2 = st.columns([1.15, 1])
     with c1:

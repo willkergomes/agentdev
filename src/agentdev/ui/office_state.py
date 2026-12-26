@@ -157,7 +157,8 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
     esc = html.escape
     parts: list[str] = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
-        'width="100%" style="max-width:100%;height:auto;border-radius:12px;display:block" '
+        'preserveAspectRatio="xMidYMid meet" '
+        'style="width:100%;height:100%;display:block;border-radius:12px" '
         'role="img" aria-label="agentdev Virtual Office">',
         "<style>",
         "text{font-family:ui-sans-serif,system-ui,sans-serif;fill:#e2e8f0}",
@@ -380,3 +381,28 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
 
     parts.append("</svg>")
     return "\n".join(parts)
+
+
+def wrap_office_svg_html(svg: str) -> str:
+    """Wrap the 2D SVG floorplan in a clip-free container with browser fullscreen toggle."""
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'><style>"
+        "html,body{margin:0;padding:0;width:100%;height:100%;background:#0f172a;overflow:hidden}"
+        ".wrap{position:relative;width:100%;height:100vh;display:flex;align-items:center;"
+        "justify-content:center;background:#0f172a;border-radius:12px}"
+        ".fs-btn{position:absolute;top:10px;right:12px;z-index:10;border:1px solid #475569;"
+        "background:rgba(15,23,42,0.85);color:#e2e8f0;border-radius:6px;padding:4px 9px;"
+        "font-size:12px;cursor:pointer;font-family:ui-sans-serif,system-ui,sans-serif}"
+        ".fs-btn:hover{background:#334155}"
+        "</style></head><body><div class='wrap'>"
+        "<button class='fs-btn' id='fsBtn' title='Toggle monitor fullscreen'>⛶</button>"
+        f"{svg}"
+        "</div><script>"
+        "const b=document.getElementById('fsBtn');"
+        "b.addEventListener('click',()=>{"
+        "if(!document.fullscreenElement){document.documentElement.requestFullscreen?.();}"
+        "else{document.exitFullscreen?.();}});"
+        "document.addEventListener('fullscreenchange',()=>{"
+        "b.textContent=document.fullscreenElement?'✕':'⛶';});"
+        "</script></body></html>"
+    )
