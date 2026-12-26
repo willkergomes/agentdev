@@ -42,8 +42,9 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - CLI: `agentdev project link/links`, `agentdev council run/list/show/apply`.
 
 ## Wave 4.7 (`v0.7.0`) — Declarative Flows & Pluggable 2D Virtual Office
-- Lightweight declarative JSON flow runner (`context`, `council`, `hitl`, `enqueue_goal`, `ripple_test`) persisted in SQLite WAL.
-- Pluggable UI page registry + lightweight SVG/HTML5 Canvas `Virtual Office (2D)` page driven live by SQLite WAL and `@st.fragment` auto-refresh.
+- Spec: [`specs/008-virtual-office-and-flows-ui-spec.md`](../specs/008-virtual-office-and-flows-ui-spec.md).
+- Alembic `0003_flow_runs`, lightweight declarative JSON flow runner (`CONTEXT`, `COUNCIL`, `HITL_GATE`, `ENQUEUE_GOAL`, `RIPPLE_TEST`) persisted in SQLite WAL.
+- Pluggable UI page registry + lightweight pure-SVG `Virtual Office (2D)` page driven live by SQLite WAL and `@st.fragment` auto-refresh.
 
 ## Wave 5 (`v1.0.0`) — Public Stability & Multi-Language Validation
 - PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` integration, Windows Task Scheduler & Linux `systemd` templates.

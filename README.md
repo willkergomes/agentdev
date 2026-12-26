@@ -91,3 +91,4 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`specs/005-code-editing-issues-and-sandbox-spec.md`](specs/005-code-editing-issues-and-sandbox-spec.md) — Unique `SEARCH/REPLACE` editing, GitHub Issue ingestion, and optional `DockerSandboxRunner`.
 - [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](specs/006-autonomous-planner-wiring-and-logs-spec.md) — Field fixes, full autonomous runner wiring, AI queue planner, and live execution logs.
 - [`specs/007-cross-project-council-and-flows-spec.md`](specs/007-cross-project-council-and-flows-spec.md) — Cross-project dependency graph, Tier 0 context packer, and structured Persona Council (`v0.6.0`).
+- [`specs/008-virtual-office-and-flows-ui-spec.md`](specs/008-virtual-office-and-flows-ui-spec.md) — Declarative cross-project flows and pluggable SVG `Virtual Office (2D)` UI page (`v0.7.0`).

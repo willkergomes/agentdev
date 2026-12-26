@@ -184,6 +184,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/005-code-editing-issues-and-sandbox-spec.md",
         "specs/006-autonomous-planner-wiring-and-logs-spec.md",
         "specs/007-cross-project-council-and-flows-spec.md",
+        "specs/008-virtual-office-and-flows-ui-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path
