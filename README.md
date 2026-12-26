@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** Wave 0 (Bootstrap, Governance, CI & Clean Architecture Skeleton — `v0.0.1`). Next milestone: `v0.1.0` (SQLite WAL + `git worktree` + Tier 0/1 Python toolchain).
+> **Status:** **`v0.1.0`** — SQLite WAL + Alembic state store, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `goal`/`run-once` CLI, and Draft PR delivery. Next milestone: `v0.2.0` (`agentkit` tiered escalation & Smart Circuit Breaker).
 
 ## Core Principles
 
@@ -32,12 +32,14 @@ python3.11 -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]"
 ```
 
-## CLI Skeleton
+## Quick CLI Workflow (`v0.1.0`)
 
 ```powershell
 .\.venv\Scripts\python.exe -m agentdev --version
 .\.venv\Scripts\python.exe -m agentdev init
-.\.venv\Scripts\python.exe -m agentdev status
+.\.venv\Scripts\python.exe -m agentdev project add demo --path D:\path\to\repo --lang en
+.\.venv\Scripts\python.exe -m agentdev goal add demo --type lint-fix --target src/app.py
+.\.venv\Scripts\python.exe -m agentdev run-once --goal 1
 ```
 
 Override the centralized runtime directory (`~/.agentdev/` by default) with `AGENTDEV_HOME` or `--home PATH`.
