@@ -44,6 +44,35 @@ class ProjectProfileResult:
     used_llm: bool
 
 
+_PROFILE_RESPONSE_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "project_profile",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "description": {"type": "string"},
+                "purpose": {"type": "string"},
+                "tech_stack": {"type": "array", "items": {"type": "string"}},
+                "inferred_relations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "target_slug": {"type": "string"},
+                            "relation": {"type": "string"},
+                            "reason": {"type": "string"},
+                        },
+                        "required": ["target_slug", "relation"],
+                    },
+                },
+            },
+            "required": ["description", "purpose", "tech_stack"],
+        },
+    },
+}
+
+
 def _merge_llm_enrichment(
     signals: RepoSignals,
     project_slug: str,
@@ -75,6 +104,7 @@ def _merge_llm_enrichment(
             "You are a concise software architecture profiler returning strict JSON.",
             prompt,
             max_tokens=512,
+            response_format=_PROFILE_RESPONSE_FORMAT,
         )
     except Exception:
         return signals.description, signals.purpose, signals.tech_stack, [], False

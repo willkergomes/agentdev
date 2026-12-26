@@ -205,6 +205,7 @@ class PythonToolchainAdapter:
                 sys_prompt,
                 f"Signature: {format_signature(node)}\n\n{snippet}",
                 max_tokens=max_tokens,
+                stop=("\n```", "\n\ndef ", "\n\nclass "),
             )
             llm_results.append(res)
             if not res.ok:

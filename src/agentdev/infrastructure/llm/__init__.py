@@ -9,6 +9,7 @@ from .llama_server import (
     DEFAULT_UNATTENDED_TIMEOUT_SECONDS,
     LlamaServerClient,
     LlmInvocationResult,
+    ServerProps,
     strip_thinking_and_fences,
     strip_thinking_and_outer_fences,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "GatewayCallResult",
     "LlamaServerClient",
     "LlmInvocationResult",
+    "ServerProps",
     "TierProfileConfig",
     "TieredModelGateway",
     "build_code_input_guard",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,7 +28,12 @@ from agentdev.infrastructure.db.models import (
     TaskORM,
     WorkerORM,
 )
-from agentdev.infrastructure.llm import LlamaServerClient, LlmInvocationResult, sanitize_for_cloud
+from agentdev.infrastructure.llm import (
+    LlamaServerClient,
+    LlmInvocationResult,
+    ServerProps,
+    sanitize_for_cloud,
+)
 from agentdev.infrastructure.toolchains import ToolchainOutcome
 
 from .splitter import split_task_into_subtasks
@@ -163,6 +168,7 @@ def record_attempt_and_telemetry(
                 provider=provider_label,
                 model=llm_res.model,
                 input_tokens=llm_res.input_tokens,
+                cached_input_tokens=llm_res.cached_input_tokens,
                 output_tokens=llm_res.output_tokens,
                 tokens_per_sec=llm_res.tokens_per_sec,
                 latency_ms=llm_res.latency_ms,
@@ -213,7 +219,11 @@ class _SanitizedCloudClient(LlamaServerClient):
         *,
         max_tokens: int = 1536,
         timeout_seconds: float | None = None,
-        temperature: float = 0.1,
+        temperature: float | None = None,
+        cache_prompt: bool | None = None,
+        response_format: dict[str, object] | None = None,
+        seed: int | None = None,
+        stop: Sequence[str] | None = None,
     ) -> LlmInvocationResult:
         sanitized = sanitize_for_cloud(user_prompt, external_untrusted=False)
         if not sanitized.allowed:
@@ -229,7 +239,28 @@ class _SanitizedCloudClient(LlamaServerClient):
             max_tokens=max_tokens,
             timeout_seconds=timeout_seconds,
             temperature=temperature,
+            cache_prompt=cache_prompt,
+            response_format=response_format,
+            seed=seed,
+            stop=stop,
         )
+
+
+def build_retry_llm_client(client: LlamaServerClient, attempt_no: int) -> LlamaServerClient:
+    """Return a sampling-tuned client: deterministic on try 1, varied seed/temp on retries."""
+    attempt = max(1, int(attempt_no))
+    temp = 0.1 if attempt == 1 else round(min(0.35, 0.1 + 0.1 * (attempt - 1)), 2)
+    seed = 42 if attempt == 1 else 42 + attempt
+    cls = _SanitizedCloudClient if isinstance(client, _SanitizedCloudClient) else LlamaServerClient
+    return cls(
+        base_url=client.base_url,
+        model=client.model,
+        timeout_seconds=client.timeout_seconds,
+        http_client=client._http_client,
+        default_temperature=temp,
+        default_seed=seed,
+        cache_prompt=client.cache_prompt,
+    )
 
 
 def handle_oversized_scope(
@@ -260,7 +291,17 @@ def handle_oversized_scope(
     source_text = target_file.read_text(encoding="utf-8", errors="ignore")
     line_count = len(source_text.splitlines())
     task.line_count = line_count
-    if line_count <= MAX_LOCAL_FILE_LINES:
+    oversized_reason = f"{line_count} lines"
+    is_oversized = line_count > MAX_LOCAL_FILE_LINES
+    if not is_oversized:
+        props = default_llm.get_props()
+        if isinstance(props, ServerProps) and props.n_ctx > 0:
+            tok_count = default_llm.count_tokens(source_text)
+            token_limit = int(props.n_ctx * 0.65)
+            if isinstance(tok_count, int) and tok_count > token_limit:
+                is_oversized = True
+                oversized_reason = f"{tok_count} tokens > 65% of n_ctx={props.n_ctx}"
+    if not is_oversized:
         return False, ""
 
     ref = decide_reflection(
@@ -285,7 +326,7 @@ def handle_oversized_scope(
         if children:
             return (
                 True,
-                f"Auto-split {task.target_path} ({line_count} lines) "
+                f"Auto-split {task.target_path} ({oversized_reason}) "
                 f"into {len(children)} subtasks.",
             )
 
@@ -298,7 +339,7 @@ def handle_oversized_scope(
         return False, f"Escalated scope to tier {task.current_tier}."
 
     task.state = TaskState.BLOCKED_HUMAN.value
-    task.blocked_reason = f"Scope exceeds local limit ({line_count} lines): {ref.reason}"
+    task.blocked_reason = f"Scope exceeds local limit ({oversized_reason}): {ref.reason}"
     task.finished_at = datetime.now(UTC)
     rollup_parent_subtasks(session, task.parent_task_id)
     return True, f"BLOCKED_HUMAN: {task.blocked_reason}"

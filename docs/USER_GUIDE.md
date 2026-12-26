@@ -473,7 +473,11 @@ Three focused sub-tabs (`auto_refresh=False`):
   agentdev worker --console-log --log-level WARNING --parallel 1
   ```
 - **Automatic orphan recovery & self-healing:** On startup, `WorkerDaemon` recovers orphaned tasks left by stopped/dead workers back to `READY` and picks up `PLANNED`, `READY`, and `RUNNING` goals. Directory targets for `context` safely write `docs/repo_context.md`, and generated coverage tests run `ruff check --fix` before the final gate.
-- **Local LLM (`llama-server`) timeouts:** Unattended runs use a dedicated `>= 180s` timeout and explicit `max_tokens` (`1536`) tailored for `~18 tk/s` local 7B–14B models.
+- **Local LLM (`llama-server`) timeouts & turbo mode (`v0.9.0`):** Unattended runs use a dedicated `>= 180s` timeout and `max_tokens=1536`, plus `cache_prompt: true` (`timings.cache_n` persisted in `llm_calls.cached_input_tokens`), constrained JSON schema decoding (with automatic fallback on HTTP `400`/`422`), `/props` + `/tokenize` real `n_ctx` budget checks before splitting oversized files, `stop` sequences on docstrings, and deterministic-to-exploratory `seed`/`temperature` retry escalation.
+  - **Recommended speculative decoding preset (server side, ~1.5–2.2x faster):**
+    ```powershell
+    llama-server -m qwen2.5-coder-14b-instruct.gguf -md qwen2.5-coder-1.5b-instruct.gguf -c 8192 --parallel 1
+    ```
 - **Handling `BLOCKED_HUMAN` tasks:** Open **`Logs & FinOps` → `FinOps & HITL Approvals`** to inspect `blocked_reason` before approving escalation or retrying.
 - **Cleaning stale worktrees:** Use **`Projects & Queue` → `Deliveries & PRs` → `Reconcile Open PRs & Cleanup`** (or `agentdev pr reconcile` / `agentdev pr cleanup <id>`). For manual git cleanup:
   ```powershell

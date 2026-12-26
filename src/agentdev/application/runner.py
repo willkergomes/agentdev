@@ -31,6 +31,7 @@ from agentdev.infrastructure.toolchains import (
 
 from .reflection_runner import (
     build_escalation_llm_client,
+    build_retry_llm_client,
     capture_worktree_diff,
     handle_oversized_scope,
     record_attempt_and_telemetry,
@@ -277,10 +278,11 @@ class SingleWorkerRunner:
                 diff_lines = 0
 
                 for attempt_no in range(1, max_attempts + 1):
-                    active_llm = (
+                    base_llm = (
                         build_escalation_llm_client(TierLevel(task.current_tier), self._llm)
                         or self._llm
                     )
+                    active_llm = build_retry_llm_client(base_llm, attempt_no)
                     t0 = time.monotonic()
                     outcome, tier, strategy = _execute_task(
                         toolchain,

@@ -272,6 +272,7 @@ class FlowPlannerService:
             user_prompt=prompt,
             max_tokens=1024,
             temperature=0.2,
+            response_format={"type": "json_object"},
         )
         if not res.ok:
             return baseline
