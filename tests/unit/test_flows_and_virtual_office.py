@@ -238,6 +238,9 @@ def test_virtual_office_snapshot_and_valid_escaped_svg(tmp_path: Path) -> None:
         assert root.tag.endswith("svg")
         assert "agentdev" in svg
         assert "MEETING ROOM" in svg
+        assert "<title>" in svg
+        assert "PRO = Proposer" in svg
+        assert "HITL = Human-in-the-Loop" in svg
         assert "<script>" not in svg
         assert "&lt;script&gt;" in svg
     finally:

@@ -78,7 +78,7 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
         if active_task and active_task.state == TaskState.VERIFYING.value:
             zone = "QA_BENCH"
             mood = "testing"
-            bubble = f"Verifying #{active_task.id}"
+            bubble = f"Verifying #{active_task.id} ({active_task.task_type})"
         elif w.status == "BUSY":
             zone = "DESK"
             mood = "working"
@@ -129,11 +129,11 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
             avatars.append(
                 OfficeAgentAvatar(
                     agent_id=f"council-{m.id}",
-                    label=f"{sp_slug}",
+                    label=sp_slug,
                     role=m.persona_role,
                     zone="MEETING",
                     target_slug=sp_slug,
-                    speech_bubble=_short(m.summary, 42),
+                    speech_bubble=_short(m.summary, 240),
                     mood="talking" if m.position != "BLOCK" else "alert",
                 )
             )
@@ -149,33 +149,75 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
 
 
 def render_office_svg(snapshot: OfficeSnapshot) -> str:
-    """Render a crisp, dark-mode, XML-valid 2D Virtual Office floorplan in pure SVG."""
+    """Render a crisp, dark-mode, XML-valid 2D Virtual Office floorplan with tooltips & legend."""
     esc = html.escape
     parts: list[str] = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" '
-        'width="100%" height="540" role="img" aria-label="agentdev Virtual Office">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
+        'width="100%" height="600" role="img" aria-label="agentdev Virtual Office">',
         "<style>",
         "text{font-family:ui-sans-serif,system-ui,sans-serif;fill:#e2e8f0}",
         ".zone{fill:#1e293b;stroke:#334155;stroke-width:2;rx:12}",
         ".ztitle{font-size:13px;font-weight:700;fill:#94a3b8;letter-spacing:0.6px}",
+        ".tip{cursor:help}",
         "@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.45}}",
         ".pulse{animation:pulse 1.6s infinite}",
         "</style>",
-        '<rect x="0" y="0" width="960" height="540" fill="#0f172a"/>',
+        '<rect x="0" y="0" width="960" height="600" fill="#0f172a"/>',
         f'<text x="24" y="28" font-size="16" font-weight="700">'
         f"agentdev Virtual Office (2D) — Live {esc(snapshot.updated_at_label)}</text>",
-        # Zones
-        '<rect class="zone" x="20" y="48" width="560" height="250"/>',
-        '<text class="ztitle" x="36" y="72">WORKSTATIONS (PROJECTS)</text>',
-        '<rect class="zone" x="600" y="48" width="340" height="250"/>',
-        '<text class="ztitle" x="616" y="72">MEETING ROOM (COUNCIL)</text>',
-        '<rect class="zone" x="20" y="318" width="300" height="200"/>',
-        '<text class="ztitle" x="36" y="342">QA BENCH (VERIFYING)</text>',
-        '<rect class="zone" x="340" y="318" width="280" height="200"/>',
-        '<text class="ztitle" x="356" y="342">HITL DESK (APPROVALS)</text>',
-        '<rect class="zone" x="640" y="318" width="300" height="200"/>',
-        '<text class="ztitle" x="656" y="342">COFFEE LOUNGE (IDLE)</text>',
+        '<text x="936" y="28" text-anchor="end" font-size="11" fill="#64748b">'
+        "Hover any zone, desk, or avatar for details</text>",
     ]
+
+    # Labeled zones with hover tooltips
+    zones = (
+        (
+            20,
+            48,
+            560,
+            250,
+            "WORKSTATIONS (PROJECTS)",
+            "One desk per registered repository showing queued/active and HITL-blocked tasks.",
+        ),
+        (
+            600,
+            48,
+            340,
+            250,
+            "MEETING ROOM (COUNCIL)",
+            "Latest cross-project Persona Council session with structured turn summaries.",
+        ),
+        (
+            20,
+            318,
+            300,
+            200,
+            "QA BENCH (VERIFYING)",
+            "Workers currently running deterministic gates (AST Safety Guard, ruff, pytest).",
+        ),
+        (
+            340,
+            318,
+            280,
+            200,
+            "HITL DESK (APPROVALS)",
+            "Tasks awaiting Human-in-the-Loop approval (FinOps & HITL page).",
+        ),
+        (
+            640,
+            318,
+            300,
+            200,
+            "COFFEE LOUNGE (IDLE)",
+            "Workers currently idle, paused, or waiting for cooldown / active window.",
+        ),
+    )
+    for zx, zy, zw, zh, ztitle, ztip in zones:
+        parts.append(
+            f'<g class="tip"><title>{esc(ztip)}</title>'
+            f'<rect class="zone" x="{zx}" y="{zy}" width="{zw}" height="{zh}"/>'
+            f'<text class="ztitle" x="{zx + 16}" y="{zy + 24}">{esc(ztitle)}</text></g>'
+        )
 
     # Project workstation desks (up to 6 visible)
     color_map = {"BUSY": "#38bdf8", "BLOCKED": "#f59e0b", "IDLE": "#22c55e"}
@@ -190,55 +232,61 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
         dx = 38 + col * 176
         dy = 92 + row * 98
         badge_color = color_map.get(stn.status, "#64748b")
+        desk_tip = (
+            f"Project: {stn.slug} ({stn.label}) | Status: {stn.status} | "
+            f"Active/ready tasks: {stn.active_tasks} | Blocked (HITL): {stn.blocked_tasks}"
+        )
         parts.append(
+            f'<g class="tip"><title>{esc(desk_tip)}</title>'
             f'<rect x="{dx}" y="{dy}" width="160" height="80" rx="10" '
             f'fill="#0f172a" stroke="{badge_color}" stroke-width="2"/>'
-        )
-        parts.append(
             f'<text x="{dx + 12}" y="{dy + 26}" font-size="13" font-weight="700">'
             f"{esc(_short(stn.slug, 18))}</text>"
-        )
-        parts.append(
             f'<text x="{dx + 12}" y="{dy + 48}" font-size="11" fill="#94a3b8">'
             f"active: {stn.active_tasks} · blocked: {stn.blocked_tasks}</text>"
-        )
-        parts.append(
-            f'<circle cx="{dx + 142}" cy="{dy + 22}" r="6" fill="{badge_color}"/>'
+            f'<circle cx="{dx + 142}" cy="{dy + 22}" r="6" fill="{badge_color}"/></g>'
         )
 
     # Meeting room table & council topic
-    parts.append('<rect x="650" y="136" width="240" height="72" rx="34" fill="#334155"/>')
-    topic_label = _short(snapshot.recent_council_topic or "No active council", 30)
+    topic_full = snapshot.recent_council_topic or "No active council session"
+    topic_label = _short(topic_full, 30)
     parts.append(
+        f'<g class="tip"><title>{esc(f"Latest Council Topic: {topic_full}")}</title>'
+        '<rect x="650" y="136" width="240" height="72" rx="34" fill="#334155"/>'
         f'<text x="770" y="176" text-anchor="middle" font-size="11" fill="#cbd5e1">'
-        f"{esc(topic_label)}</text>"
+        f"{esc(topic_label)}</text></g>"
     )
 
     # Meeting room persona avatars + speech bubbles
     meeting = [a for a in snapshot.avatars if a.zone == "MEETING"][:4]
-    meet_pos = [(660, 108), (850, 108), (660, 240), (850, 240)]
+    meet_pos = [(660, 114), (850, 114), (660, 232), (850, 232)]
     role_colors = {
         "PROPOSER": "#38bdf8",
         "MAINTAINER": "#a78bfa",
         "CONSUMER": "#34d399",
         "ARBITER": "#fbbf24",
     }
+    role_full_names = {
+        "PROPOSER": "Proposer",
+        "MAINTAINER": "Maintainer",
+        "CONSUMER": "Consumer",
+        "ARBITER": "Arbiter",
+    }
     for (ax, ay), av in zip(meet_pos, meeting, strict=False):
         c = "#ef4444" if av.mood == "alert" else role_colors.get(av.role, "#60a5fa")
-        parts.append(f'<circle cx="{ax}" cy="{ay}" r="14" fill="{c}"/>')
+        bx = 612 if ax < 760 else 780
+        by = ay + 18 if ay > 180 else ay - 38
+        role_name = role_full_names.get(av.role, av.role)
+        av_tip = f"{role_name} ({av.label}): {av.speech_bubble}"
         parts.append(
+            f'<g class="tip"><title>{esc(av_tip)}</title>'
+            f'<circle cx="{ax}" cy="{ay}" r="14" fill="{c}"/>'
             f'<text x="{ax}" y="{ay + 4}" text-anchor="middle" font-size="9" '
             f'font-weight="700" fill="#0f172a">{esc(av.role[:3])}</text>'
-        )
-        bx = 612 if ax < 760 else 780
-        by = ay + 20 if ay > 180 else ay - 30
-        parts.append(
             f'<rect x="{bx}" y="{by}" width="150" height="22" rx="6" '
             f'fill="#e2e8f0" opacity="0.95"/>'
-        )
-        parts.append(
             f'<text x="{bx + 6}" y="{by + 15}" font-size="9" fill="#0f172a" '
-            f'style="fill:#0f172a">{esc(_short(av.speech_bubble, 24))}</text>'
+            f'style="fill:#0f172a">{esc(_short(av.speech_bubble, 24))}</text></g>'
         )
 
     # QA Bench, HITL Desk, Coffee Lounge avatars
@@ -257,15 +305,41 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
         cx = base_x + (idx % 3) * 86
         cy = base_y + (idx // 3) * 58
         cls = ' class="pulse"' if av.mood == "alert" else ""
-        parts.append(f'<circle cx="{cx}" cy="{cy}" r="18" fill="{color}"{cls}/>')
+        av_tip = f"{av.label} ({av.role}) | Zone: {av.zone} | {av.speech_bubble}"
         parts.append(
+            f'<g class="tip"><title>{esc(av_tip)}</title>'
+            f'<circle cx="{cx}" cy="{cy}" r="18" fill="{color}"{cls}/>'
             f'<text x="{cx}" y="{cy + 32}" text-anchor="middle" font-size="11">'
             f"{esc(_short(av.label, 14))}</text>"
-        )
-        parts.append(
             f'<text x="{cx}" y="{cy + 46}" text-anchor="middle" font-size="9" fill="#94a3b8">'
-            f"{esc(_short(av.speech_bubble, 18))}</text>"
+            f"{esc(_short(av.speech_bubble, 18))}</text></g>"
         )
+
+    # Bottom Legend Bar (Status Colors + Acronyms)
+    parts.append(
+        '<rect x="20" y="532" width="920" height="56" rx="10" '
+        'fill="#1e293b" stroke="#334155" stroke-width="1"/>'
+    )
+    color_legend = (
+        (42, "#22c55e", "IDLE / Ready"),
+        (170, "#38bdf8", "BUSY / Active"),
+        (310, "#f59e0b", "BLOCKED / HITL"),
+        (470, "#ef4444", "Council BLOCK"),
+        (610, "#a78bfa", "Maintainer"),
+        (730, "#34d399", "Consumer"),
+        (845, "#fbbf24", "Arbiter"),
+    )
+    for lx, lcolor, ltext in color_legend:
+        parts.append(f'<circle cx="{lx}" cy="550" r="5" fill="{lcolor}"/>')
+        parts.append(
+            f'<text x="{lx + 10}" y="554" font-size="10" fill="#cbd5e1">{esc(ltext)}</text>'
+        )
+    parts.append(
+        '<text x="36" y="576" font-size="10" fill="#94a3b8">'
+        "Acronyms: PRO = Proposer · MAI = Maintainer · CON = Consumer · ARB = Arbiter · "
+        "QA = Quality Assurance Gates (AST / ruff / pytest) · HITL = Human-in-the-Loop Approval"
+        "</text>"
+    )
 
     parts.append("</svg>")
     return "\n".join(parts)

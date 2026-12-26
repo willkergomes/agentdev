@@ -40,7 +40,7 @@ def render_virtual_office_page(
         flow_runs, flow_meta = load_flow_runs_page(session, page=f_page, page_size=f_size)
 
     svg = render_office_svg(snapshot)
-    components.html(svg, height=560, scrolling=False)
+    components.html(svg, height=615, scrolling=False)
 
     c1, c2 = st.columns(2)
     with c1:
