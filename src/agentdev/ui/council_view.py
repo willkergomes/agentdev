@@ -23,6 +23,7 @@ from agentdev.ui.graph_state import (
     load_project_links_page,
     render_project_graph_svg,
 )
+from agentdev.ui.loading import button_disabled, ui_loading_guard
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
@@ -39,8 +40,9 @@ def render_graph_and_council_page(
         "Manage cross-project dependencies, run structured Persona Councils, "
         "and design declarative flows."
     )
-    if top_c2.button("Refresh", key="gc_manual_refresh"):
-        st.rerun()
+    if top_c2.button("Refresh", key="gc_manual_refresh", disabled=button_disabled(st)):
+        with ui_loading_guard(st, "Refreshing ecosystem view..."):
+            st.rerun()
 
     with factory() as session:
         snapshot = build_project_graph_snapshot(session)
@@ -65,12 +67,19 @@ def render_graph_and_council_page(
                     )
                     tgt_slug = st.selectbox("Target project", slugs, index=1, key="gc_link_tgt")
                     notes = st.text_input("Notes (optional)", key="gc_link_notes")
-                    if st.form_submit_button("Create Link", type="primary"):
+                    if st.form_submit_button(
+                        "Create Link",
+                        type="primary",
+                        disabled=button_disabled(st),
+                    ):
                         if src_slug == tgt_slug:
                             st.error("Source and target projects must be different.")
                         else:
                             try:
-                                with factory() as session:
+                                with (
+                                    ui_loading_guard(st, f"Linking {src_slug} -> {tgt_slug}..."),
+                                    factory() as session,
+                                ):
                                     p_repo = ProjectRepository(session)
                                     src = p_repo.get_by_slug(src_slug)
                                     tgt = p_repo.get_by_slug(tgt_slug)
@@ -107,8 +116,11 @@ def render_graph_and_council_page(
                 del_id = int(
                     d1.number_input("Link ID", min_value=1, step=1, value=1, key="gc_del_id")
                 )
-                if d2.button("Delete Link", key="gc_del_btn"):
-                    with factory() as session:
+                if d2.button("Delete Link", key="gc_del_btn", disabled=button_disabled(st)):
+                    with (
+                        ui_loading_guard(st, f"Deleting link #{del_id}..."),
+                        factory() as session,
+                    ):
                         deleted = ProjectLinkRepository(session).delete_link(del_id)
                         session.commit()
                     if deleted:
@@ -157,13 +169,17 @@ def render_graph_and_council_page(
                 )
                 model = l2.text_input("Model", value="local-model", key="gc_c_model")
                 cloud_san = l3.checkbox("Sanitize for Cloud", value=False, key="gc_c_cloud")
-                if st.form_submit_button("Run Persona Council", type="primary"):
+                if st.form_submit_button(
+                    "Run Persona Council",
+                    type="primary",
+                    disabled=button_disabled(st),
+                ):
                     if not topic.strip():
                         st.error("Topic is required.")
                     else:
                         llm = LlamaServerClient(base_url=base_url, model=model) if use_llm else None
                         tier = (2 if cloud_san else 1) if use_llm else 0
-                        with st.spinner("Running Persona Council..."):
+                        with ui_loading_guard(st, "Running Persona Council..."):
                             sess = PersonaCouncilService(factory, logs_dir=logs_dir).run_council(
                                 initiator_slug=init_slug,
                                 subject_slug=subj_slug,
@@ -212,22 +228,33 @@ def render_graph_and_council_page(
                     if row.synthesis_markdown:
                         st.markdown(row.synthesis_markdown)
                     b1, b2 = st.columns(2)
-                    if b1.button("Apply as PLANNED Goals", key=f"gc_apply_p_{row.session_id}"):
-                        ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
-                            row.session_id,
-                            mode=CouncilDeliveryMode.ENQUEUE_PLANNED,
-                        )
+                    if b1.button(
+                        "Apply as PLANNED Goals",
+                        key=f"gc_apply_p_{row.session_id}",
+                        disabled=button_disabled(st),
+                    ):
+                        with ui_loading_guard(
+                            st, f"Applying Council #{row.session_id} as PLANNED goals..."
+                        ):
+                            ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                                row.session_id,
+                                mode=CouncilDeliveryMode.ENQUEUE_PLANNED,
+                            )
                         st.success(f"Created PLANNED goal(s): {ids}")
                         st.rerun()
                     if b2.button(
                         "Apply as READY Goals",
                         type="primary",
                         key=f"gc_apply_r_{row.session_id}",
+                        disabled=button_disabled(st),
                     ):
-                        ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
-                            row.session_id,
-                            mode=CouncilDeliveryMode.ENQUEUE_READY,
-                        )
+                        with ui_loading_guard(
+                            st, f"Applying Council #{row.session_id} as READY goals..."
+                        ):
+                            ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                                row.session_id,
+                                mode=CouncilDeliveryMode.ENQUEUE_READY,
+                            )
                         st.success(f"Created READY goal(s): {ids}")
                         st.rerun()
             render_table_pagination(
@@ -251,10 +278,14 @@ def render_graph_and_council_page(
                     "Planner Base URL", value=DEFAULT_LLAMA_BASE_URL, key="fb_url"
                 )
                 f_model = u2.text_input("Planner Model", value="local-model", key="fb_model")
-                if st.form_submit_button("Propose Flow", type="primary"):
+                if st.form_submit_button(
+                    "Propose Flow",
+                    type="primary",
+                    disabled=button_disabled(st),
+                ):
                     planner = FlowPlannerService()
                     with (
-                        st.spinner("Designing declarative flow..."),
+                        ui_loading_guard(st, "Designing declarative flow..."),
                         factory() as session,
                     ):
                         if f_llm:
@@ -287,14 +318,21 @@ def render_graph_and_council_page(
                 default_name = f"flows/{cached_flow.get('name', 'proposed-flow')}.json"
                 out_path_str = st.text_input("Save path", value=default_name, key="fb_save_path")
                 a1, a2 = st.columns(2)
-                if a1.button("Save Flow JSON", key="fb_save_btn"):
-                    out_p = Path(out_path_str).expanduser()
-                    out_p.parent.mkdir(parents=True, exist_ok=True)
-                    out_p.write_text(rendered + "\n", encoding="utf-8", newline="\n")
+                if a1.button("Save Flow JSON", key="fb_save_btn", disabled=button_disabled(st)):
+                    with ui_loading_guard(st, f"Saving flow JSON to {out_path_str}..."):
+                        out_p = Path(out_path_str).expanduser()
+                        out_p.parent.mkdir(parents=True, exist_ok=True)
+                        out_p.write_text(rendered + "\n", encoding="utf-8", newline="\n")
                     st.success(f"Saved flow JSON to `{out_p}`.")
-                if a2.button("Run Flow Now", type="primary", key="fb_run_btn"):
-                    defn_run = validate_flow_definition(cached_flow)
-                    run_obj = FlowRunner(factory, logs_dir=logs_dir).run_flow(defn_run)
+                if a2.button(
+                    "Run Flow Now",
+                    type="primary",
+                    key="fb_run_btn",
+                    disabled=button_disabled(st),
+                ):
+                    with ui_loading_guard(st, "Executing declarative flow..."):
+                        defn_run = validate_flow_definition(cached_flow)
+                        run_obj = FlowRunner(factory, logs_dir=logs_dir).run_flow(defn_run)
                     st.success(f"Flow #{run_obj.id} started -> status `{run_obj.status}`.")
         else:
             st.info("Register at least two projects to propose a cross-project flow.")

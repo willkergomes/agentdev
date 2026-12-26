@@ -213,6 +213,8 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 low_priority=not args.no_low_priority,
                 base_url=args.base_url,
                 model=args.model,
+                console_log=bool(args.console_log),
+                log_level=args.log_level,
             ),
         )
         if args.once:

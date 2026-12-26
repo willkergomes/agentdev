@@ -10,17 +10,17 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
-from agentdev.application.project_profiler import ProjectProfilerService
 from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
-from agentdev.infrastructure.db.repositories import ProjectRepository
-from agentdev.infrastructure.llm import LlamaServerClient
-from agentdev.infrastructure.toolchains import detect_project_venv_python
 from agentdev.ui.council_view import render_graph_and_council_page
+from agentdev.ui.loading import (
+    button_disabled,
+    render_busy_banner_if_active,
+    ui_loading_guard,
+)
 from agentdev.ui.office_view import get_builtin_ui_plugins, render_virtual_office_page
-from agentdev.ui.pagination import paginate_sequence
 from agentdev.ui.queries import (
     load_blocked_tasks,
     load_blocked_tasks_page,
@@ -42,6 +42,7 @@ from agentdev.ui.tabs_ops import (
     render_planner_tab,
     render_table_pagination,
 )
+from agentdev.ui.tabs_projects import render_projects_tab
 
 WORKSPACES = (
     "Overview & Office",
@@ -111,14 +112,19 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Pa
                 action: Literal["requeue", "fail"] = (
                     "fail" if action_label.startswith("Skip") else "requeue"
                 )
-                if st.button("Unlock Worker State", key=f"unlock_{w.worker_id}"):
-                    res = unlock_worker(
-                        factory,
-                        w.worker_id,
-                        task_action=action,
-                        force_kill=False,
-                        logs_dir=logs_dir,
-                    )
+                if st.button(
+                    "Unlock Worker State",
+                    key=f"unlock_{w.worker_id}",
+                    disabled=button_disabled(st),
+                ):
+                    with ui_loading_guard(st, f"Unlocking worker '{w.worker_id}'..."):
+                        res = unlock_worker(
+                            factory,
+                            w.worker_id,
+                            task_action=action,
+                            force_kill=False,
+                            logs_dir=logs_dir,
+                        )
                     st.success(res.note)
                     st.rerun()
                 if w.pid_alive is True:
@@ -129,30 +135,19 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Pa
                     )
                     if st.button(
                         "Force Kill PID & Unlock",
-                        disabled=not confirm,
+                        disabled=button_disabled(st, not confirm),
                         key=f"kill_{w.worker_id}",
                     ):
-                        res = unlock_worker(
-                            factory,
-                            w.worker_id,
-                            task_action=action,
-                            force_kill=True,
-                            logs_dir=logs_dir,
-                        )
+                        with ui_loading_guard(st, f"Force killing PID {w.pid} & unlocking..."):
+                            res = unlock_worker(
+                                factory,
+                                w.worker_id,
+                                task_action=action,
+                                force_kill=True,
+                                logs_dir=logs_dir,
+                            )
                         st.success(res.note)
                         st.rerun()
-
-
-def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
-    page, page_size = get_pagination_state(st, key_prefix="portfolio_list", default_page_size=25)
-    with factory() as session:
-        portfolio = load_portfolio_snapshot(session)
-    if portfolio:
-        page_rows, meta = paginate_sequence(portfolio, page=page, page_size=page_size)
-        st.dataframe([asdict(p) for p in page_rows], use_container_width=True, hide_index=True)
-        render_table_pagination(st, key_prefix="portfolio_list", meta=meta, default_page_size=25)
-    else:
-        st.info("No projects registered yet.")
 
 
 def _render_queue_live(
@@ -201,17 +196,28 @@ def _render_finops_and_hitl_live(
         with st.expander(label):
             st.write(f"Reason: {item.blocked_reason or 'Unknown'}")
             c1, c2 = st.columns(2)
-            if c1.button("Approve Next Tier", type="primary", key=f"approve-{item.task_id}"):
-                commands.enqueue(
-                    "APPROVE_TIER_ESCALATION",
-                    payload={
-                        "task_id": item.task_id,
-                        "target_tier": min(3, item.current_tier + 1),
-                    },
-                )
+            if c1.button(
+                "Approve Next Tier",
+                type="primary",
+                key=f"approve-{item.task_id}",
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(st, f"Approving tier escalation for task #{item.task_id}..."):
+                    commands.enqueue(
+                        "APPROVE_TIER_ESCALATION",
+                        payload={
+                            "task_id": item.task_id,
+                            "target_tier": min(3, item.current_tier + 1),
+                        },
+                    )
                 st.success("Queued escalation approval.")
-            if c2.button("Retry Same Tier", key=f"retry-{item.task_id}"):
-                commands.enqueue("RETRY_TASK", payload={"task_id": item.task_id})
+            if c2.button(
+                "Retry Same Tier",
+                key=f"retry-{item.task_id}",
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(st, f"Queueing retry for task #{item.task_id}..."):
+                    commands.enqueue("RETRY_TASK", payload={"task_id": item.task_id})
                 st.success("Queued retry.")
     render_table_pagination(st, key_prefix="hitl_list", meta=meta, default_page_size=10)
 
@@ -221,6 +227,7 @@ def render_app() -> None:
     import streamlit as st
 
     st.set_page_config(page_title="agentdev Control Plane", layout="wide")
+    render_busy_banner_if_active(st)
     st.title("agentdev Control Plane")
 
     paths = resolve_agentdev_home()
@@ -254,26 +261,39 @@ def render_app() -> None:
                 disabled=not auto_enabled,
                 key="ui_auto_refresh_interval",
             )
-            if st.button("Refresh Now", use_container_width=True):
-                st.rerun()
+            if st.button(
+                "Refresh Now",
+                use_container_width=True,
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(st, "Refreshing control plane..."):
+                    st.rerun()
         run_every = compute_run_every(bool(auto_enabled), int(interval_sec))
 
         st.markdown("**Worker Controls**")
         wc1, wc2 = st.columns(2)
-        if wc1.button("Pause All", use_container_width=True):
-            commands.enqueue("PAUSE")
+        if wc1.button("Pause All", use_container_width=True, disabled=button_disabled(st)):
+            with ui_loading_guard(st, "Queueing PAUSE command..."):
+                commands.enqueue("PAUSE")
             st.success("Queued PAUSE.")
-        if wc2.button("Resume All", use_container_width=True):
-            commands.enqueue("RESUME")
+        if wc2.button("Resume All", use_container_width=True, disabled=button_disabled(st)):
+            with ui_loading_guard(st, "Queueing RESUME command..."):
+                commands.enqueue("RESUME")
             st.success("Queued RESUME.")
         with st.expander("Worker Settings"):
             new_p = st.number_input("Parallel slots", min_value=1, max_value=8, value=1)
             new_cd = st.number_input("Cooldown (s)", min_value=0, max_value=600, value=20)
-            if st.button("Apply Config", type="primary", use_container_width=True):
-                commands.enqueue(
-                    "UPDATE_CONFIG",
-                    payload={"parallel_slots": int(new_p), "cooldown_seconds": int(new_cd)},
-                )
+            if st.button(
+                "Apply Config",
+                type="primary",
+                use_container_width=True,
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(st, "Applying worker configuration..."):
+                    commands.enqueue(
+                        "UPDATE_CONFIG",
+                        payload={"parallel_slots": int(new_p), "cooldown_seconds": int(new_cd)},
+                    )
                 st.success("Queued UPDATE_CONFIG.")
 
         st.divider()
@@ -325,86 +345,12 @@ def render_app() -> None:
             )
             with st.expander("Cancel a Goal"):
                 cancel_id = st.number_input("Goal ID to cancel", min_value=1, step=1, value=1)
-                if st.button("Cancel Goal"):
-                    commands.enqueue("CANCEL_GOAL", payload={"goal_id": int(cancel_id)})
+                if st.button("Cancel Goal", disabled=button_disabled(st)):
+                    with ui_loading_guard(st, f"Cancelling goal #{int(cancel_id)}..."):
+                        commands.enqueue("CANCEL_GOAL", payload={"goal_id": int(cancel_id)})
                     st.warning(f"Queued CANCEL_GOAL for #{int(cancel_id)}.")
         with tab_p:
-            _run_fragment(st, run_every, lambda: _render_portfolio_live(st, factory))
-            if prof_fb := st.session_state.pop("profile_last_feedback", None):
-                st.success(prof_fb)
-            with factory() as session:
-                prof_slugs = [p.slug for p in load_portfolio_snapshot(session)]
-            pc1, pc2, pc3, pc4 = st.columns([2, 1.5, 1.5, 1.5])
-            sel_prof = pc1.selectbox(
-                "Project to re-profile",
-                prof_slugs or ["(none)"],
-                key="profile_sel_slug",
-                label_visibility="collapsed",
-            )
-            prof_llm = pc2.checkbox("Enrich with LLM", value=False, key="profile_use_llm")
-            if pc3.button("Re-profile Selected", disabled=not prof_slugs, use_container_width=True):
-                with st.spinner(f"Profiling '{sel_prof}' & detecting links..."):
-                    llm_c = LlamaServerClient() if prof_llm else None
-                    with factory() as session:
-                        proj_obj = ProjectRepository(session).get_by_slug(sel_prof)
-                        if proj_obj is not None:
-                            pr = ProjectProfilerService().profile_project(
-                                session, proj_obj, llm_client=llm_c
-                            )
-                            session.commit()
-                            st.session_state["profile_last_feedback"] = (
-                                f"Profiled `{pr.project_slug}` ({pr.toolchain}) · "
-                                f"stack={list(pr.tech_stack)} · "
-                                f"links_created={len(pr.links_created)}"
-                            )
-                st.rerun()
-            if pc4.button("Re-profile All", disabled=not prof_slugs, use_container_width=True):
-                with st.spinner("Profiling all projects & detecting links..."):
-                    llm_c = LlamaServerClient() if prof_llm else None
-                    res_list = ProjectProfilerService().profile_all(factory, llm_client=llm_c)
-                    total_links = sum(len(r.links_created) for r in res_list)
-                    st.session_state["profile_last_feedback"] = (
-                        f"Profiled {len(res_list)} project(s) · "
-                        f"new links created: {total_links}"
-                    )
-                st.rerun()
-            with st.expander("Register New Repository"), st.form("register_project_form"):
-                slug = st.text_input("Slug")
-                local_path = st.text_input("Local path")
-                lang = st.selectbox("Prompt language", ["en", "pt-br", "es"])
-                max_tier = st.selectbox("Max tier", [0, 1, 2, 3], index=1)
-                auto_profile = st.checkbox("Auto-profile repo & detect links", value=True)
-                enrich_llm = st.checkbox("Enrich with LLM (local fallback)", value=False)
-                if (
-                    st.form_submit_button("Register Project", type="primary")
-                    and slug
-                    and local_path
-                ):
-                    repo = Path(local_path).expanduser().resolve()
-                    if repo.is_dir():
-                        with factory() as session:
-                            proj_obj = ProjectRepository(session).add(
-                                slug=slug,
-                                name=slug,
-                                local_path=str(repo),
-                                venv_python_path=detect_project_venv_python(repo),
-                                prompt_language=lang,
-                                max_tier_allowed=int(max_tier),
-                            )
-                            prof_msg = ""
-                            if auto_profile or enrich_llm:
-                                llm_c = LlamaServerClient() if enrich_llm else None
-                                pr = ProjectProfilerService().profile_project(
-                                    session, proj_obj, llm_client=llm_c
-                                )
-                                prof_msg = (
-                                    f" Profiled ({pr.toolchain}), stack={list(pr.tech_stack)}, "
-                                    f"links={len(pr.links_created)}."
-                                )
-                            session.commit()
-                        st.success(f"Registered `{slug}`.{prof_msg}")
-                    else:
-                        st.error(f"Directory not found: {repo}")
+            render_projects_tab(st, factory, run_every, _run_fragment)
         with tab_pr:
             render_deliveries_tab(st, factory, paths.worktrees_dir, paths.logs_dir)
 

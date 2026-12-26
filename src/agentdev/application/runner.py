@@ -144,6 +144,7 @@ class SingleWorkerRunner:
         limits: RunLimits | None = None,
         python_executable: str | None = None,
         logs_dir: Path | None = None,
+        logger: ExecutionLogger | None = None,
         worker_id: str | None = None,
         cooldown_seconds: float = 0.0,
     ) -> None:
@@ -153,13 +154,17 @@ class SingleWorkerRunner:
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._limits = limits or RunLimits()
         self._python_executable = python_executable
-        self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
+        self._logger = (
+            logger
+            if logger is not None
+            else (ExecutionLogger(logs_dir) if logs_dir is not None else None)
+        )
         self._worker_id = worker_id
         self._cooldown_seconds = max(0.0, cooldown_seconds)
 
-    def _log_task(self, task_id: int, message: str) -> None:
+    def _log_task(self, task_id: int, message: str, *, level: str = "INFO") -> None:
         if self._logger is not None:
-            self._logger.log_task(task_id, message, worker_id=self._worker_id)
+            self._logger.log_task(task_id, message, worker_id=self._worker_id, level=level)
 
     def run_goal(self, goal_id: int, *, dry_run: bool = False) -> GoalRunSummary:
         """Run a goal dynamically: Execute -> Verify -> Reflect -> Split/Retry/Escalate/Commit."""

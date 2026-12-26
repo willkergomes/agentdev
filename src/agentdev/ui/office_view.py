@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.flows import FlowRunner
 from agentdev.ui.council_view import render_graph_and_council_page
+from agentdev.ui.loading import button_disabled, ui_loading_guard
 from agentdev.ui.office_state import (
     build_office_snapshot,
     render_office_svg,
@@ -52,20 +53,40 @@ def render_virtual_office_page(
             "Live spatial view of registered projects, active workers, "
             "Persona Council debates, and declarative flows."
         )
-        if t_mid.button("⛶ Fullscreen", key="office_btn_fs", use_container_width=True):
+        if t_mid.button(
+            "⛶ Fullscreen",
+            key="office_btn_fs",
+            use_container_width=True,
+            disabled=button_disabled(st),
+        ):
             st.session_state["office_view_mode"] = "fullscreen"
             st.rerun()
-        if t_right.button("— Minimize", key="office_btn_min", use_container_width=True):
+        if t_right.button(
+            "— Minimize",
+            key="office_btn_min",
+            use_container_width=True,
+            disabled=button_disabled(st),
+        ):
             st.session_state["office_view_mode"] = "minimized"
             st.rerun()
         svg = render_office_svg(snapshot)
         components.html(wrap_office_svg_html(svg), height=560, scrolling=False)
     elif mode == "fullscreen":
         t_left.caption("Fullscreen focus mode — click Exit or use ⛶ inside the floorplan.")
-        if t_mid.button("↙ Exit", key="office_btn_norm", use_container_width=True):
+        if t_mid.button(
+            "↙ Exit",
+            key="office_btn_norm",
+            use_container_width=True,
+            disabled=button_disabled(st),
+        ):
             st.session_state["office_view_mode"] = "normal"
             st.rerun()
-        if t_right.button("— Minimize", key="office_btn_min_fs", use_container_width=True):
+        if t_right.button(
+            "— Minimize",
+            key="office_btn_min_fs",
+            use_container_width=True,
+            disabled=button_disabled(st),
+        ):
             st.session_state["office_view_mode"] = "minimized"
             st.rerun()
         svg = render_office_svg(snapshot)
@@ -78,10 +99,20 @@ def render_virtual_office_page(
                 f"**Virtual Office (2D) minimized** · `{len(snapshot.stations)}` projects · "
                 f"`{snapshot.blocked_total}` HITL blocked · updated `{snapshot.updated_at_label}`"
             )
-            if m2.button("＋ Expand", key="office_btn_exp", use_container_width=True):
+            if m2.button(
+                "＋ Expand",
+                key="office_btn_exp",
+                use_container_width=True,
+                disabled=button_disabled(st),
+            ):
                 st.session_state["office_view_mode"] = "normal"
                 st.rerun()
-            if m3.button("⛶ Fullscreen", key="office_btn_fs_min", use_container_width=True):
+            if m3.button(
+                "⛶ Fullscreen",
+                key="office_btn_fs_min",
+                use_container_width=True,
+                disabled=button_disabled(st),
+            ):
                 st.session_state["office_view_mode"] = "fullscreen"
                 st.rerun()
 
@@ -126,8 +157,14 @@ def render_virtual_office_page(
                         key="office_resume_flow_id",
                     )
                 )
-                if st.button("Resume Selected Flow", type="primary", key="office_resume_flow_btn"):
-                    resumed = FlowRunner(factory, logs_dir=logs_dir).resume_flow(sel_id)
+                if st.button(
+                    "Resume Selected Flow",
+                    type="primary",
+                    key="office_resume_flow_btn",
+                    disabled=button_disabled(st),
+                ):
+                    with ui_loading_guard(st, f"Resuming declarative flow #{sel_id}..."):
+                        resumed = FlowRunner(factory, logs_dir=logs_dir).resume_flow(sel_id)
                     st.success(f"Flow #{resumed.id} resumed -> status `{resumed.status}`.")
                     st.rerun()
         else:

@@ -409,6 +409,7 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
 ### Global Header & Sidebar
 
 - **Top KPI Bar (4 metrics):** `Cloud Tokens Saved`, `Actual Spend` (`micro_usd`), `Frontier Avoided`, and `Blocked (HITL)`.
+- **Global Loading Overlay & Button Lock:** Clicking any action button across the sidebar, tabs, forms, or ecosystem views mounts a full-screen translucent loading overlay with a spinner and locks all buttons (`disabled` + `pointer-events: none`) until the operation completes (always released in `finally` even on errors).
 - **Sidebar (`Live Auto-Refresh`, `Worker Controls` & `Workers`):**
   - **Live Auto-Refresh:** Toggle active-view auto-refresh (`@st.fragment`), choose interval (`5s`–`60s`), or click `Refresh Now`.
   - **Worker Controls:** Side-by-side **`Pause All`** / **`Resume All`** buttons plus a collapsible **`Worker Settings`** expander (`Parallel slots`, `Cooldown (s)`, `Apply Config`).
@@ -466,6 +467,11 @@ Three focused sub-tabs (`auto_refresh=False`):
 
 - **Protected branch & path invariants:** `agentdev` never mutates your main working tree and refuses to push or delete `main`, `master`, `production`, or `develop`. Changes always land on `agentdev/<date>-<group>` inside `~/.agentdev/worktrees/<slug>/`.
 - **SQLite WAL lock resilience:** Engine uses `NullPool`, `PRAGMA busy_timeout=30000`, and `run_with_sqlite_retry`; Persona Council uses strictly short-lived transactions (no open DB lock during LLM calls).
+- **Worker Console Logging & Levels:** Pass `--console-log` and `--log-level {DEBUG,INFO,WARNING,ERROR}` to `agentdev worker` to stream redacted worker and task logs directly to the terminal while keeping file logs under `~/.agentdev/logs/`:
+  ```powershell
+  agentdev worker --console-log --log-level DEBUG
+  agentdev worker --console-log --log-level WARNING --parallel 1
+  ```
 - **Automatic orphan recovery & self-healing:** On startup, `WorkerDaemon` recovers orphaned tasks left by stopped/dead workers back to `READY` and picks up `PLANNED`, `READY`, and `RUNNING` goals. Directory targets for `context` safely write `docs/repo_context.md`, and generated coverage tests run `ruff check --fix` before the final gate.
 - **Local LLM (`llama-server`) timeouts:** Unattended runs use a dedicated `>= 180s` timeout and explicit `max_tokens` (`1536`) tailored for `~18 tk/s` local 7B–14B models.
 - **Handling `BLOCKED_HUMAN` tasks:** Open **`Logs & FinOps` → `FinOps & HITL Approvals`** to inspect `blocked_reason` before approving escalation or retrying.

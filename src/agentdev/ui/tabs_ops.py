@@ -17,6 +17,7 @@ from agentdev.infrastructure.db.repositories import (
 )
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
+from agentdev.ui.loading import button_disabled, ui_loading_guard
 from agentdev.ui.pagination import PAGE_SIZE_OPTIONS, PageMeta, paginate_sequence
 from agentdev.ui.queries import ProjectSnapshot, load_recent_attempts_page
 
@@ -68,7 +69,7 @@ def render_table_pagination(
     c_prev, c_info, c_next, c_size = st.columns([1, 2.5, 1, 1.5])
     if c_prev.button(
         "◀ Prev",
-        disabled=meta.page <= 1,
+        disabled=button_disabled(st, meta.page <= 1),
         key=f"{key_prefix}_prev_btn",
     ):
         st.session_state[page_key] = max(1, meta.page - 1)
@@ -79,7 +80,7 @@ def render_table_pagination(
     )
     if c_next.button(
         "Next ▶",
-        disabled=meta.page >= meta.total_pages,
+        disabled=button_disabled(st, meta.page >= meta.total_pages),
         key=f"{key_prefix}_next_btn",
     ):
         st.session_state[page_key] = min(meta.total_pages, meta.page + 1)
@@ -147,9 +148,16 @@ def render_planner_tab(
         target = st.text_input("Target file or directory", value="src")
         group = st.text_input("Branch group", value="default")
         push_pr = st.checkbox("Push branch & open Draft PR", value=True)
-        submitted = st.form_submit_button("Enqueue Goal", type="primary")
+        submitted = st.form_submit_button(
+            "Enqueue Goal",
+            type="primary",
+            disabled=button_disabled(st),
+        )
         if submitted:
-            with factory() as session:
+            with (
+                ui_loading_guard(st, f"Enqueueing goal '{g_type}' on {slug}..."),
+                factory() as session,
+            ):
                 proj = ProjectRepository(session).get_by_slug(slug)
                 if proj is not None:
                     targets = (
@@ -185,8 +193,15 @@ def render_planner_tab(
         use_llm = st.checkbox("Use LLM planner (with Tier 0 fallback)", value=False)
         llm_url = st.text_input("Planner LLM Base URL", value=DEFAULT_LLAMA_BASE_URL)
         llm_model = st.text_input("Planner LLM Model", value="local-model")
-        if st.button("Analyze & Propose Queue", type="primary"):
-            with factory() as session:
+        if st.button(
+            "Analyze & Propose Queue",
+            type="primary",
+            disabled=button_disabled(st),
+        ):
+            with (
+                ui_loading_guard(st, f"Analyzing '{p_slug}' and proposing task queue..."),
+                factory() as session,
+            ):
                 proj = ProjectRepository(session).get_by_slug(p_slug)
                 if proj is not None:
                     planner = QueuePlannerService()
@@ -217,8 +232,15 @@ def render_planner_tab(
                 meta=meta,
                 default_page_size=25,
             )
-            if st.button("Enqueue Proposed Queue", type="primary"):
-                with factory() as session:
+            if st.button(
+                "Enqueue Proposed Queue",
+                type="primary",
+                disabled=button_disabled(st),
+            ):
+                with (
+                    ui_loading_guard(st, f"Enqueueing proposed queue for '{c_slug}'..."),
+                    factory() as session,
+                ):
                     proj = ProjectRepository(session).get_by_slug(c_slug)
                     if proj is not None:
                         gid, tids = QueuePlannerService().enqueue_proposals(
@@ -341,8 +363,9 @@ def render_deliveries_tab(
         type="primary",
         help="Syncs disk/git counts, checks PR_OPEN on GitHub, and cleans merged/closed worktrees.",
         key="pr_reconcile_btn",
+        disabled=button_disabled(st),
     ):
-        with st.spinner("Syncing git state and checking open PRs on GitHub..."):
+        with ui_loading_guard(st, "Syncing git state and checking open PRs on GitHub..."):
             synced = pr_svc.sync_deliveries()
             reconciled = pr_svc.reconcile_open_prs(auto_cleanup=True)
         parts = [f"#{r.delivery_id}: {r.status} ({r.detail})" for r in (*synced, *reconciled)]
@@ -354,8 +377,9 @@ def render_deliveries_tab(
         "Sync Disk & Git State",
         help="Marks missing worktrees CLEANED and refreshes commits_count from git.",
         key="pr_sync_btn",
+        disabled=button_disabled(st),
     ):
-        with st.spinner("Scanning worktrees and git commit counts..."):
+        with ui_loading_guard(st, "Scanning worktrees and git commit counts..."):
             synced = pr_svc.sync_deliveries()
         parts = [f"#{r.delivery_id}: {r.status} ({r.detail})" for r in synced]
         st.session_state["pr_last_feedback"] = (
@@ -367,8 +391,13 @@ def render_deliveries_tab(
     sel_del_id = int(
         pc1.number_input("Delivery ID", min_value=1, step=1, value=1, key="pr_del_id")
     )
-    if pc2.button("Push & Open PR", help="Push branch & open Draft PR.", key="pr_push_btn"):
-        with st.spinner(f"Pushing delivery #{sel_del_id} and opening Draft PR..."):
+    if pc2.button(
+        "Push & Open PR",
+        help="Push branch & open Draft PR.",
+        key="pr_push_btn",
+        disabled=button_disabled(st),
+    ):
+        with ui_loading_guard(st, f"Pushing delivery #{sel_del_id} and opening Draft PR..."):
             r_push = pr_svc.push_and_open_pr(sel_del_id)
         st.session_state["pr_last_feedback"] = (
             f"#{r_push.delivery_id}: {r_push.status} — {r_push.detail}"
@@ -379,8 +408,9 @@ def render_deliveries_tab(
         "Clean Worktree & Branch",
         help="Removes worktree & deletes branch (blocks unpushed commits unless forced).",
         key="pr_clean_btn",
+        disabled=button_disabled(st),
     ):
-        with st.spinner(f"Cleaning delivery #{sel_del_id}..."):
+        with ui_loading_guard(st, f"Cleaning delivery #{sel_del_id}..."):
             r_cln = pr_svc.cleanup_delivery(sel_del_id, force=force_del)
         st.session_state["pr_last_feedback"] = (
             f"#{r_cln.delivery_id}: {r_cln.status} — {r_cln.detail}"

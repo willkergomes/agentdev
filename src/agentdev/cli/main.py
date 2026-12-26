@@ -233,6 +233,18 @@ def build_parser() -> argparse.ArgumentParser:
     worker_p.add_argument("--model", default="local-model")
     worker_p.add_argument("--once", action="store_true")
     worker_p.add_argument("--no-low-priority", action="store_true")
+    worker_p.add_argument(
+        "--console-log",
+        action="store_true",
+        help="Mirror redacted worker and task logs to the console in real time.",
+    )
+    worker_p.add_argument(
+        "--log-level",
+        default="INFO",
+        type=str.upper,
+        choices=("DEBUG", "INFO", "WARNING", "ERROR"),
+        help="Minimum log level for worker/task logs (default: INFO).",
+    )
     worker_p.add_argument("--unlock", default=None, help="Unlock a stuck worker ID and recover.")
     worker_p.add_argument("--skip-task", action="store_true", help="Mark stuck task FAILED.")
     worker_p.add_argument("--force-kill", action="store_true", help="Kill local worker PID tree.")

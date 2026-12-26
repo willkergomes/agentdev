@@ -24,7 +24,7 @@ from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sql
 from agentdev.infrastructure.db.models import ControlCommandORM, GoalORM, TaskORM, WorkerORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
-from agentdev.infrastructure.logging_store import ExecutionLogger
+from agentdev.infrastructure.logging_store import ExecutionLogger, normalize_log_level
 
 from .health import ActiveWindow, lower_process_priority
 
@@ -42,12 +42,15 @@ class WorkerConfig:
     low_priority: bool = True
     base_url: str = DEFAULT_LLAMA_BASE_URL
     model: str = "local-model"
+    console_log: bool = False
+    log_level: str = "INFO"
 
     def __post_init__(self) -> None:
         if self.parallel_slots < 1:
             raise ValueError("parallel_slots must be >= 1")
         if self.cooldown_seconds < 0:
             raise ValueError("cooldown_seconds must be >= 0")
+        object.__setattr__(self, "log_level", normalize_log_level(self.log_level))
 
 
 @dataclass(frozen=True)
@@ -81,7 +84,15 @@ class WorkerDaemon:
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._python_executable = python_executable
         self._logs_dir = logs_dir
-        self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
+        self._logger = (
+            ExecutionLogger(
+                logs_dir,
+                console=config.console_log,
+                log_level=config.log_level,
+            )
+            if (logs_dir is not None or config.console_log)
+            else None
+        )
         self._commands = ControlCommandService(session_factory)
         self._paused = False
         self._last_pr_check_mono: float = 0.0
@@ -93,9 +104,9 @@ class WorkerDaemon:
         """Return current worker configuration."""
         return self._config
 
-    def _log(self, message: str) -> None:
+    def _log(self, message: str, *, level: str = "INFO") -> None:
         if self._logger is not None:
-            self._logger.log_worker(self._config.worker_id, message)
+            self._logger.log_worker(self._config.worker_id, message, level=level)
 
     def _upsert_heartbeat(self, status: str, *, llm_healthy: bool) -> None:
         now = datetime.now(UTC)
@@ -192,7 +203,7 @@ class WorkerDaemon:
 
         count = run_with_sqlite_retry(_recover)
         if count > 0:
-            self._log(f"Recovered {count} orphaned task(s) back to READY.")
+            self._log(f"Recovered {count} orphaned task(s) back to READY.", level="WARNING")
         return count
 
     def _select_ready_goal_ids(self) -> list[int]:
@@ -233,6 +244,7 @@ class WorkerDaemon:
             pr_adapter=self._pr_adapter,
             python_executable=self._python_executable,
             logs_dir=self._logs_dir,
+            logger=self._logger,
             worker_id=self._config.worker_id,
             cooldown_seconds=self._config.cooldown_seconds,
         )
@@ -282,10 +294,14 @@ class WorkerDaemon:
                     if res.cleaned or res.status in ("MERGED", "CLOSED"):
                         self._log(f"PR reconcile #{res.delivery_id}: {res.detail}")
             except Exception as exc:
-                self._log(f"PR reconciliation skipped: {exc}")
+                self._log(f"PR reconciliation skipped: {exc}", level="WARNING")
 
         if self._paused:
             self._upsert_heartbeat("PAUSED", llm_healthy=llm_healthy)
+            self._log(
+                f"Tick completed: status=PAUSED skipped=paused llm_healthy={llm_healthy}",
+                level="DEBUG",
+            )
             return TickResult("PAUSED", len(applied), 0, skipped_reason="paused")
 
         if (
@@ -293,11 +309,20 @@ class WorkerDaemon:
             and not self._config.active_window.is_within_window(now_local)
         ):
             self._upsert_heartbeat("IDLE", llm_healthy=llm_healthy)
+            self._log(
+                "Tick completed: status=IDLE skipped=outside_active_window "
+                f"llm_healthy={llm_healthy}",
+                level="DEBUG",
+            )
             return TickResult("IDLE", len(applied), 0, skipped_reason="outside_active_window")
 
         goal_ids = self._select_ready_goal_ids()
         if not goal_ids:
             self._upsert_heartbeat("IDLE", llm_healthy=llm_healthy)
+            self._log(
+                f"Tick completed: status=IDLE skipped=no_ready_goals llm_healthy={llm_healthy}",
+                level="DEBUG",
+            )
             return TickResult("IDLE", len(applied), 0, skipped_reason="no_ready_goals")
 
         self._upsert_heartbeat("BUSY", llm_healthy=llm_healthy)
@@ -325,12 +350,13 @@ class WorkerDaemon:
             lower_process_priority()
         self._log(
             f"Worker started (parallel={self._config.parallel_slots}, "
-            f"cooldown={self._config.cooldown_seconds}s)"
+            f"cooldown={self._config.cooldown_seconds}s, "
+            f"console_log={self._config.console_log}, log_level={self._config.log_level})"
         )
         try:
             self.recover_orphaned_tasks()
         except OperationalError as exc:
-            self._log(f"Could not recover orphaned tasks on startup: {exc}")
+            self._log(f"Could not recover orphaned tasks on startup: {exc}", level="WARNING")
         ticks = 0
         try:
             while True:
@@ -346,7 +372,10 @@ class WorkerDaemon:
                 except OperationalError as exc:
                     if not is_sqlite_lock_error(exc):
                         raise
-                    self._log(f"Transient SQLite lock on tick: {exc}; retrying next tick.")
+                    self._log(
+                        f"Transient SQLite lock on tick: {exc}; retrying next tick.",
+                        level="WARNING",
+                    )
                     delay = self._config.poll_interval_seconds
                 ticks += 1
                 if max_ticks is not None and ticks >= max_ticks:
@@ -360,4 +389,4 @@ class WorkerDaemon:
             try:
                 self._upsert_heartbeat("STOPPING", llm_healthy=False)
             except OperationalError as exc:
-                self._log(f"Could not persist STOPPING heartbeat: {exc}")
+                self._log(f"Could not persist STOPPING heartbeat: {exc}", level="WARNING")

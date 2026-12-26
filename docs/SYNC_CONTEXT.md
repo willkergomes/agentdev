@@ -34,6 +34,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 4.7A (`v0.7.0` Spec):** Executable spec [`008-virtual-office-and-flows-ui-spec.md`](../specs/008-virtual-office-and-flows-ui-spec.md) cross-linked across roadmap, README, and governance test.
 - [x] **Wave 4.7B (`v0.7.0` Core):** Alembic `0003_flow_runs`, pure `domain/flows.py`, checkpointed `FlowRunner` (`agentdev flow run/list/resume`), pluggable `UIPluginPage` registry, and pure-SVG `Virtual Office (2D)` page driven live by SQLite WAL.
 - [x] **Smart Repo Onboarding (`v0.7.0`):** Alembic `0004_project_profiles` (+ idempotent legacy upgrade in `init_database()`), `ProjectProfilerService` (Tier 0 multi-manifest extraction + optional LLM enrichment with `cloud_sanitize` fallback + bidirectional auto-linking), CLI `project add --auto-profile` & `project profile`, UI `Re-profile` controls, and enriched SVG desk/graph tooltips.
+- [x] **UI Loading Lock & Worker Console Logs (`v0.7.0`):** Full-screen translucent loading overlay + global button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`) across all Streamlit buttons/forms, plus `--console-log` and `--log-level {DEBUG,INFO,WARNING,ERROR}` in `ExecutionLogger`, `WorkerConfig`/`WorkerDaemon`, and `agentdev worker`.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
