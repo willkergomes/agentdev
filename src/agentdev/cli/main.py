@@ -38,6 +38,7 @@ from .commands_goal import (
     cmd_project_list,
 )
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
+from .commands_pr import cmd_pr_cleanup, cmd_pr_list, cmd_pr_push, cmd_pr_reconcile
 
 _GOAL_TYPES = (
     "context",
@@ -267,6 +268,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_home_arg(ui_p)
 
+    pr_p = sub.add_parser("pr", help="Manage git deliveries, Draft PRs, and worktree cleanup.")
+    pr_sub = pr_p.add_subparsers(dest="pr_command", required=True)
+    _add_home_arg(pr_sub.add_parser("list", help="List tracked git deliveries and PRs."))
+    pr_push = pr_sub.add_parser("push", help="Push a delivery branch and open a Draft PR.")
+    pr_push.add_argument("delivery_id", type=int)
+    _add_home_arg(pr_push)
+    pr_rec = pr_sub.add_parser("reconcile", help="Check open PRs and cleanup merged/closed ones.")
+    pr_rec.add_argument("--no-cleanup", action="store_true")
+    _add_home_arg(pr_rec)
+    pr_clean = pr_sub.add_parser("cleanup", help="Remove a delivery worktree and local branch.")
+    pr_clean.add_argument("delivery_id", type=int)
+    _add_home_arg(pr_clean)
+
     return parser
 
 
@@ -417,6 +431,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_worker(args)
     if args.command == "ui":
         return _cmd_ui(args)
+    if args.command == "pr":
+        if args.pr_command == "list":
+            return cmd_pr_list(args)
+        if args.pr_command == "push":
+            return cmd_pr_push(args)
+        if args.pr_command == "reconcile":
+            return cmd_pr_reconcile(args)
+        if args.pr_command == "cleanup":
+            return cmd_pr_cleanup(args)
     return 1
 
 

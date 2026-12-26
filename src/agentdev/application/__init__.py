@@ -5,6 +5,7 @@ from __future__ import annotations
 from .context_packer import CrossProjectContextPacker
 from .control import AppliedCommand, ControlCommandService
 from .council import PersonaCouncilService
+from .delivery import DeliveryActionResult, DeliveryLifecycleService
 from .flow_planner import FlowPlannerService
 from .flows import FlowRunner
 from .planner import ProposedTask, QueuePlannerService
@@ -17,6 +18,8 @@ __all__ = [
     "AppliedCommand",
     "ControlCommandService",
     "CrossProjectContextPacker",
+    "DeliveryActionResult",
+    "DeliveryLifecycleService",
     "FlowPlannerService",
     "FlowRunner",
     "GoalRunSummary",

@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
+from agentdev.application.delivery import DeliveryLifecycleService
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sqlite_retry
@@ -36,6 +37,7 @@ class WorkerConfig:
     parallel_slots: int = 1
     cooldown_seconds: float = 20.0
     poll_interval_seconds: float = 5.0
+    pr_poll_interval_seconds: float = 60.0
     active_window: ActiveWindow | None = None
     low_priority: bool = True
     base_url: str = DEFAULT_LLAMA_BASE_URL
@@ -82,6 +84,7 @@ class WorkerDaemon:
         self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
         self._commands = ControlCommandService(session_factory)
         self._paused = False
+        self._last_pr_check_mono: float = 0.0
         self._hostname = socket.gethostname()
         self._pid = os.getpid()
 
@@ -258,6 +261,28 @@ class WorkerDaemon:
                 self._apply_config_update(item.command_id)
 
         llm_healthy = self._llm.check_health()
+
+        now_mono = time.monotonic()
+        if (
+            not dry_run
+            and (
+                self._last_pr_check_mono == 0.0
+                or (now_mono - self._last_pr_check_mono) >= self._config.pr_poll_interval_seconds
+            )
+        ):
+            self._last_pr_check_mono = now_mono
+            try:
+                pr_svc = DeliveryLifecycleService(
+                    self._session_factory,
+                    worktrees_root=self._worktrees_root,
+                    pr_adapter=self._pr_adapter,
+                    logs_dir=self._logs_dir,
+                )
+                for res in pr_svc.reconcile_open_prs(auto_cleanup=True):
+                    if res.cleaned or res.status in ("MERGED", "CLOSED"):
+                        self._log(f"PR reconcile #{res.delivery_id}: {res.detail}")
+            except Exception as exc:
+                self._log(f"PR reconciliation skipped: {exc}")
 
         if self._paused:
             self._upsert_heartbeat("PAUSED", llm_healthy=llm_healthy)

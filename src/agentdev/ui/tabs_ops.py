@@ -146,7 +146,7 @@ def render_planner_tab(
         )
         target = st.text_input("Target file or directory", value="src")
         group = st.text_input("Branch group", value="default")
-        push_pr = st.checkbox("Push branch & open Draft PR", value=False)
+        push_pr = st.checkbox("Push branch & open Draft PR", value=True)
         submitted = st.form_submit_button("Enqueue Goal", type="primary")
         if submitted:
             with factory() as session:

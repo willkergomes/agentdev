@@ -5,6 +5,7 @@ from __future__ import annotations
 from .issues import GitHubIssue, GitHubIssueIngestor, IssueIngestionReport
 from .pull_request import (
     GhCliPullRequestAdapter,
+    PrStatus,
     build_draft_pr_body,
     extract_github_owner_repo,
     resolve_github_compare_url,
@@ -24,6 +25,7 @@ __all__ = [
     "GitHubIssueIngestor",
     "GitWorktreeAdapter",
     "IssueIngestionReport",
+    "PrStatus",
     "build_branch_name",
     "build_conventional_commit",
     "build_draft_pr_body",

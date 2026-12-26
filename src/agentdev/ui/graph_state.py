@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from agentdev.infrastructure.db.models import ProjectORM
+from agentdev.infrastructure.db.models import GitDeliveryORM, ProjectORM
 from agentdev.infrastructure.db.models_council import (
     CouncilMessageORM,
     CouncilSessionORM,
@@ -311,3 +311,49 @@ def render_project_graph_svg(snapshot: ProjectGraphSnapshot) -> str:
 
     parts.append("</svg>")
     return "\n".join(parts)
+
+
+@dataclass(frozen=True)
+class DeliveryRow:
+    """Compact git delivery / Draft PR row for the Deliveries & PRs UI tab."""
+
+    delivery_id: int
+    project_slug: str
+    goal_id: int
+    branch_name: str
+    commits_count: int
+    pushed: bool
+    status: str
+    pr_url: str | None
+
+
+def load_deliveries_page(
+    session: Session,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[DeliveryRow], PageMeta]:
+    """Load a SQL-paginated slice of `git_deliveries` newest first."""
+    total = int(session.scalar(select(func.count(GitDeliveryORM.id))) or 0)
+    meta = compute_page_meta(total, page=page, page_size=page_size)
+    slug_by_id = {p.id: p.slug for p in session.scalars(select(ProjectORM)).all()}
+    stmt = (
+        select(GitDeliveryORM)
+        .order_by(GitDeliveryORM.id.desc())
+        .offset(meta.offset)
+        .limit(meta.page_size)
+    )
+    rows = [
+        DeliveryRow(
+            delivery_id=d.id,
+            project_slug=slug_by_id.get(d.project_id, f"#{d.project_id}"),
+            goal_id=d.goal_id,
+            branch_name=d.branch_name,
+            commits_count=d.commits_count,
+            pushed=d.pushed,
+            status=d.status,
+            pr_url=d.pr_url,
+        )
+        for d in session.scalars(stmt).all()
+    ]
+    return rows, meta

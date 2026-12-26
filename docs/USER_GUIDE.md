@@ -228,6 +228,12 @@ agentdev worker --worker-id night-1 --parallel 1 --cooldown 20 --window 22-6 `
 # Emergency unlock of a stuck worker (re-queue task to READY, or add --skip-task / --force-kill)
 agentdev worker --unlock worker-DESKTOP-1UI7SHV
 agentdev worker --unlock worker-DESKTOP-1UI7SHV --skip-task --force-kill
+
+# Git deliveries, Draft PR creation, PR reconciliation & worktree cleanup
+agentdev pr list
+agentdev pr push 1
+agentdev pr reconcile
+agentdev pr cleanup 1
 ```
 
 Pass `--skip-health-check` to `run-once` only when running Tier 0 goals (`lint-fix`, `context`) or testing with a mock endpoint. Pass `--no-low-priority` to `worker` if you want normal OS scheduling priority.

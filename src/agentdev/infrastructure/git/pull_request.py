@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -22,6 +23,16 @@ _SSH_GITHUB_RE = re.compile(
     re.IGNORECASE,
 )
 _URL_RE = re.compile(r"https?://\S+")
+
+
+@dataclass(frozen=True)
+class PrStatus:
+    """Normalized Pull Request state returned by `gh` CLI or GitHub REST API."""
+
+    state: str
+    review_decision: str | None = None
+    url: str | None = None
+    merged: bool = False
 
 
 def _default_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -271,3 +282,73 @@ class GhCliPullRequestAdapter:
         if compare_url:
             return compare_url, "compare-fallback"
         return f"compare {base_branch}...{branch}", "local-fallback"
+
+    def get_pr_status(self, repo_or_worktree: Path, *, branch: str) -> PrStatus:
+        """Query PR lifecycle state (`OPEN`, `MERGED`, `CLOSED`, `UNKNOWN`) for `branch`."""
+        try:
+            view_res = self._runner(
+                ["gh", "pr", "view", branch, "--json", "state,url,reviewDecision,mergedAt"],
+                repo_or_worktree,
+            )
+            if view_res.returncode == 0:
+                payload = json.loads(view_res.stdout or "{}")
+                if isinstance(payload, dict):
+                    raw_state = str(payload.get("state") or "").upper().strip()
+                    merged = raw_state == "MERGED" or bool(payload.get("mergedAt"))
+                    norm_state = "MERGED" if merged else raw_state
+                    if norm_state in ("OPEN", "MERGED", "CLOSED"):
+                        return PrStatus(
+                            state=norm_state,
+                            review_decision=(
+                                str(payload["reviewDecision"])
+                                if payload.get("reviewDecision")
+                                else None
+                            ),
+                            url=str(payload["url"]) if payload.get("url") else None,
+                            merged=merged,
+                        )
+        except (OSError, json.JSONDecodeError):
+            pass
+
+        pat = self._get_pat()
+        if not pat:
+            return PrStatus(state="UNKNOWN")
+
+        remote_res = self._runner(["git", "remote", "get-url", "origin"], repo_or_worktree)
+        if remote_res.returncode != 0:
+            return PrStatus(state="UNKNOWN")
+        owner_repo = extract_github_owner_repo(remote_res.stdout)
+        if owner_repo is None:
+            return PrStatus(state="UNKNOWN")
+
+        owner, repo = owner_repo
+        url = (
+            f"https://api.github.com/repos/{owner}/{repo}/pulls"
+            f"?head={owner}:{branch}&state=all"
+        )
+        headers = {
+            "Authorization": f"Bearer {pat}",
+            "Accept": "application/vnd.github+json",
+        }
+        try:
+            if self._http_client is not None:
+                resp = self._http_client.get(url, headers=headers, timeout=15.0)
+            else:
+                with httpx.Client(timeout=15.0) as client:
+                    resp = client.get(url, headers=headers)
+            if resp.status_code == 200:
+                items = resp.json()
+                if isinstance(items, list) and items and isinstance(items[0], dict):
+                    pr = items[0]
+                    merged = bool(pr.get("merged_at"))
+                    raw_state = str(pr.get("state") or "").upper().strip()
+                    norm_state = "MERGED" if merged else raw_state
+                    if norm_state in ("OPEN", "MERGED", "CLOSED"):
+                        return PrStatus(
+                            state=norm_state,
+                            url=str(pr["html_url"]) if pr.get("html_url") else None,
+                            merged=merged,
+                        )
+        except httpx.HTTPError:
+            return PrStatus(state="UNKNOWN")
+        return PrStatus(state="UNKNOWN")

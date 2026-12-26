@@ -10,6 +10,7 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
+from agentdev.application.delivery import DeliveryLifecycleService
 from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import resolve_agentdev_home
@@ -17,6 +18,7 @@ from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.toolchains import detect_project_venv_python
 from agentdev.ui.council_view import render_graph_and_council_page
+from agentdev.ui.graph_state import load_deliveries_page
 from agentdev.ui.office_view import get_builtin_ui_plugins, render_virtual_office_page
 from agentdev.ui.pagination import paginate_sequence
 from agentdev.ui.queries import (
@@ -300,7 +302,9 @@ def render_app() -> None:
         )
 
     elif active_page == "Projects & Queue":
-        tab_q, tab_p = st.tabs(["Live Queue & Subtasks", "Registered Projects"])
+        tab_q, tab_p, tab_pr = st.tabs(
+            ["Live Queue & Subtasks", "Registered Projects", "Deliveries & PRs"]
+        )
         with tab_q:
             with factory() as session:
                 slug_opts = ["All", *(p.slug for p in load_portfolio_snapshot(session))]
@@ -350,6 +354,40 @@ def render_app() -> None:
                         st.success(f"Registered `{slug}`.")
                     else:
                         st.error(f"Directory not found: {repo}")
+        with tab_pr:
+            d_page, d_size = get_pagination_state(
+                st, key_prefix="deliveries_list", default_page_size=20
+            )
+            with factory() as session:
+                del_rows, del_meta = load_deliveries_page(session, page=d_page, page_size=d_size)
+            if del_rows:
+                st.dataframe(
+                    [asdict(r) for r in del_rows], use_container_width=True, hide_index=True
+                )
+                render_table_pagination(
+                    st, key_prefix="deliveries_list", meta=del_meta, default_page_size=20
+                )
+            else:
+                st.info("No git deliveries recorded yet.")
+            pr_svc = DeliveryLifecycleService(
+                factory, worktrees_root=paths.worktrees_dir, logs_dir=paths.logs_dir
+            )
+            if st.button("Reconcile Open PRs & Cleanup", type="primary", key="pr_reconcile_btn"):
+                res_list = pr_svc.reconcile_open_prs(auto_cleanup=True)
+                st.success(f"Reconciled {len(res_list)} open PR delivery(s).")
+                st.rerun()
+            pc1, pc2, pc3 = st.columns([1, 1.2, 1.2])
+            sel_del_id = int(
+                pc1.number_input("Delivery ID", min_value=1, step=1, value=1, key="pr_del_id")
+            )
+            if pc2.button("Push & Open PR", key="pr_push_btn"):
+                r_push = pr_svc.push_and_open_pr(sel_del_id)
+                st.info(f"#{r_push.delivery_id}: {r_push.status} — {r_push.detail}")
+                st.rerun()
+            if pc3.button("Clean Worktree & Branch", key="pr_clean_btn"):
+                r_cln = pr_svc.cleanup_delivery(sel_del_id)
+                st.info(f"#{r_cln.delivery_id}: {r_cln.status} — {r_cln.detail}")
+                st.rerun()
 
     elif active_page == "Plan & Build":
         with factory() as session:

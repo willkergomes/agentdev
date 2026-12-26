@@ -374,27 +374,35 @@ class SingleWorkerRunner:
             pushed = False
             pr_url: str | None = None
             pr_mode: str | None = None
-            if goal.push_and_pr and not dry_run and commits_count >= 1:
-                self._worktrees.push_branch(worktree, branch)
-                pushed = True
-                pr_body = build_draft_pr_body(
-                    group_slug=goal.branch_group_slug,
-                    branch=branch,
-                    base_branch=goal.base_branch,
-                    commits_count=commits_count,
-                    task_rows=task_rows,
+            if goal.push_and_pr and not dry_run:
+                ahead = commits_count or self._worktrees.count_commits_ahead(
+                    worktree, goal.base_branch
                 )
-                pr_url, pr_mode = self._pr_adapter.create_or_get_draft_pr(
-                    worktree,
-                    branch=branch,
-                    base_branch=goal.base_branch,
-                    title=f"chore(agentdev): {goal.title}",
-                    body=pr_body,
-                )
-                delivery.pushed = True
-                delivery.pr_url = pr_url
-                delivery.pr_mode = pr_mode
-                delivery.status = "PR_OPEN"
+                if ahead >= 1:
+                    try:
+                        self._worktrees.push_branch(worktree, branch)
+                        pushed = True
+                        pr_body = build_draft_pr_body(
+                            group_slug=goal.branch_group_slug,
+                            branch=branch,
+                            base_branch=goal.base_branch,
+                            commits_count=ahead,
+                            task_rows=task_rows,
+                        )
+                        pr_url, pr_mode = self._pr_adapter.create_or_get_draft_pr(
+                            worktree,
+                            branch=branch,
+                            base_branch=goal.base_branch,
+                            title=f"chore(agentdev): {goal.title}",
+                            body=pr_body,
+                        )
+                        delivery.pushed = True
+                        delivery.pr_url = pr_url
+                        delivery.pr_mode = pr_mode
+                        delivery.status = "PR_OPEN"
+                    except Exception as exc:
+                        delivery.status = "PUSH_FAILED"
+                        self._log_task(0, f"Push/PR failed for {branch}: {exc}")
 
             delivery.commits_count = commits_count
             all_tasks = task_repo.list_by_goal(goal.id)

@@ -176,3 +176,78 @@ class GitWorktreeAdapter:
             detail = (res.stderr or res.stdout or "git worktree remove failed").strip()
             raise GitError(f"Failed to remove worktree {worktree}: {detail}")
         _run_git(["worktree", "prune"], cwd=repo_resolved)
+
+    def count_commits_ahead(self, worktree: Path, base_branch: str) -> int:
+        """Count commits on HEAD ahead of `base_branch` inside `worktree`."""
+        res = _run_git(["rev-list", "--count", f"{base_branch}..HEAD"], cwd=worktree.resolve())
+        if res.returncode != 0:
+            return 0
+        try:
+            return max(0, int((res.stdout or "0").strip()))
+        except ValueError:
+            return 0
+
+    def delete_local_branch(
+        self,
+        repo_path: Path,
+        branch: str,
+        *,
+        base_branch: str = "main",
+        force: bool = True,
+    ) -> bool:
+        """Delete a non-protected local branch, switching clean main repo back first if needed."""
+        clean_branch = branch.strip()
+        if clean_branch in PROTECTED_BRANCHES:
+            raise ValueError(f"Deletion blocked on protected branch: {clean_branch}")
+
+        repo_resolved = repo_path.resolve()
+        if _current_branch(repo_resolved) == clean_branch:
+            status_res = _run_git(["status", "--porcelain"], cwd=repo_resolved)
+            if status_res.returncode == 0 and not (status_res.stdout or "").strip():
+                _run_git(["checkout", base_branch], cwd=repo_resolved)
+            else:
+                return False
+
+        check_res = _run_git(
+            ["show-ref", "--verify", "--quiet", f"refs/heads/{clean_branch}"],
+            cwd=repo_resolved,
+        )
+        if check_res.returncode != 0:
+            return True
+
+        flag = "-D" if force else "-d"
+        del_res = _run_git(["branch", flag, clean_branch], cwd=repo_resolved)
+        return del_res.returncode == 0
+
+    def cleanup_worktree_and_branch(
+        self,
+        repo_path: Path,
+        worktree: Path,
+        branch: str,
+        *,
+        base_branch: str = "main",
+        force: bool = True,
+    ) -> tuple[bool, bool]:
+        """Remove an isolated worktree, prune metadata, and delete the local agent branch."""
+        clean_branch = branch.strip()
+        if clean_branch in PROTECTED_BRANCHES:
+            raise ValueError(f"Cleanup blocked on protected branch: {clean_branch}")
+
+        repo_resolved = repo_path.resolve()
+        wt_removed = True
+        if worktree.exists():
+            try:
+                self.remove_worktree(repo_resolved, worktree, force=force)
+            except GitError:
+                wt_removed = False
+                _run_git(["worktree", "prune"], cwd=repo_resolved)
+        else:
+            _run_git(["worktree", "prune"], cwd=repo_resolved)
+
+        branch_deleted = self.delete_local_branch(
+            repo_resolved,
+            clean_branch,
+            base_branch=base_branch,
+            force=force,
+        )
+        return wt_removed, branch_deleted
