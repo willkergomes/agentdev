@@ -1,0 +1,31 @@
+# ROADMAP.md (`agentdev`)
+
+Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_CONTEXT.md`](SYNC_CONTEXT.md).
+
+## Wave 0 (`v0.0.1`) — Bootstrap, Governance & CI
+- Repository foundation, `pyproject.toml`, `.gitignore`, `AGENTS.md`, `.agents/` roles, `docs/` Hot/Warm/Cold, GitHub Actions CI (`ruff`, `mypy`, `pytest --cov`, `pip-audit`).
+- Clean Architecture package skeleton (`domain/`, `application/`, `infrastructure/`, `worker/`, `ui/`, `cli/`), CLI skeleton (`init`, `status`, `--version`), and guardrail tests (`<= 450` lines/file, pure `domain/`).
+
+## Wave 1 (`v0.1.0`) — Single-Worker Core, Worktrees & Tier 0/1
+- SQLAlchemy 2.0 + Alembic SQLite WAL schema (`projects`, `goals`, `tasks`, `attempts`, `llm_calls`, `gate_runs`, `git_deliveries`, `workers`, `control_commands`).
+- `GitWorktreeAdapter`, Conventional Commit builder, `GhCliPullRequestAdapter` (with REST and Compare URL fallbacks).
+- `PythonToolchainAdapter` (`context` AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + dedicated unattended `llama-server` timeout (`>= 180s`).
+- **Exit criterion:** Run an unattended overnight queue cleanly against `wenna-web` and `agentkit` via isolated worktrees.
+
+## Wave 2 (`v0.2.0`) — `agentkit` Tiered Escalation, AST Auto-Split & Smart Breaker
+- Per-tier `BudgetRouter` instances sharing `SQLiteQuotaLedger` (preventing silent infra-to-paid jumps).
+- Code-aware `InputGuard` + `CodeAndEnvRedactor` before any Tier 2/3 cloud call.
+- AST auto-split of files `> 400` lines into subtasks (`depth <= max_subtask_depth`), Smart Circuit Breaker, and `cloud_tokens_saved` / `baseline_cloud_cost_micro_usd` telemetry.
+
+## Wave 3 (`v0.3.0`) — Streamlit Control Plane & Machine Health
+- Multi-page `agentdev ui` dashboard (Portfolio, Live Queue & Subtask Tree, FinOps & Tier Analytics, Diff Inspector & `BLOCKED_HUMAN` Approval).
+- IPC via `control_commands`, low process priority (`BELOW_NORMAL` / `os.nice`), active-hours windows, and configurable `parallel >= 1` with per-repo/target locks.
+
+## Wave 4 (`v0.4.0`) — General Code Editing & Optional Sandbox
+- Unique `SEARCH/REPLACE` editing for localized `bugfix` and `refactor` tasks behind `ruff + mypy + pytest`.
+- Optional GitHub Issue ingestion (label-filtered, strict prompt-injection guard).
+- Optional `DockerSandboxRunner` behind `CommandRunnerPort`.
+
+## Wave 5 (`v1.0.0`) — Public Stability & Multi-Language Validation
+- PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` integration, Windows Task Scheduler & Linux `systemd` templates.
+- Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
