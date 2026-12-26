@@ -151,6 +151,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     ui_p = sub.add_parser("ui", help="Launch the optional Streamlit control plane.")
     ui_p.add_argument("--port", type=int, default=8501)
+    ui_p.add_argument(
+        "--refresh",
+        type=int,
+        default=None,
+        help="Auto-refresh interval in seconds for the active UI page (0 disables; default: 10).",
+    )
     _add_home_arg(ui_p)
 
     return parser
@@ -276,6 +282,8 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     env = dict(os.environ)
     env["AGENTDEV_HOME"] = str(paths.home_dir)
+    if args.refresh is not None:
+        env["AGENTDEV_UI_REFRESH_SECONDS"] = str(args.refresh)
     proc = subprocess.run(
         [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(args.port)],
         env=env,

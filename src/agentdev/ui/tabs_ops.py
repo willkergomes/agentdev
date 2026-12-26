@@ -133,14 +133,14 @@ def render_logs_and_diffs_tab(
     with c1:
         st.subheader("Worker Logs")
         if available["workers"]:
-            sel_w = st.selectbox("Worker", available["workers"])
+            sel_w = st.selectbox("Worker", available["workers"], key="logs_worker_select")
             st.code(logger.read_worker_log(sel_w, lines=120) or "(empty)", language="log")
         else:
             st.info("No worker logs recorded yet.")
     with c2:
         st.subheader("Task Logs")
         if available["tasks"]:
-            sel_t = st.selectbox("Task ID", available["tasks"])
+            sel_t = st.selectbox("Task ID", available["tasks"], key="logs_task_select")
             st.code(logger.read_task_log(int(sel_t), lines=120) or "(empty)", language="log")
         else:
             st.info("No task logs recorded yet.")

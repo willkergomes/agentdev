@@ -45,9 +45,12 @@
   - `load_task_queue(session, *, limit=100) -> list[TaskRow]`
   - `load_blocked_tasks(session) -> list[TaskRow]`
   - `load_workers(session) -> list[WorkerSnapshot]`
+- **Auto-refresh configuration (`src/agentdev/ui/refresh.py`):**
+  Pure zero-Streamlit helpers (`resolve_default_refresh_seconds`, `select_interval_options`, `compute_run_every`) reading `AGENTDEV_UI_REFRESH_SECONDS` (default `10s`, `0` disables).
 - **Optional Streamlit UI (`src/agentdev/ui/app.py`):**
   - Requires `[ui]` extra (`streamlit>=1.38`).
-  - Four tabs: `Portfolio`, `Live Queue & Subtasks`, `FinOps & Tiers`, `Review / HITL` (Approve Tier Escalation, Retry, Cancel Goal, Pause/Resume Worker).
+  - Five active pages selected via horizontal `st.radio` (`Portfolio & Controls`, `Queue Builder & AI Planner`, `Live Queue & Subtasks`, `Live Logs & Diff Inspector`, `FinOps & HITL`) so only the visible page runs `@st.fragment(run_every=...)` polling; forms stay outside fragments.
+  - SQLite `sessionmaker` is cached via `@st.cache_resource` so independent fragment ticks never hit a disposed engine.
 - **CLI entrypoints (`src/agentdev/cli/main.py`):**
   - `agentdev worker [--parallel 1] [--cooldown 20] [--window 22-6] [--once] [--home PATH]`
-  - `agentdev ui [--port 8501] [--home PATH]`
+  - `agentdev ui [--port 8501] [--refresh SECONDS] [--home PATH]`

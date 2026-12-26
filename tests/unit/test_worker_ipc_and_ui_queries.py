@@ -23,11 +23,17 @@ from agentdev.infrastructure.db.repositories import (
 )
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.ui import (
+    DEFAULT_REFRESH_SECONDS,
+    REFRESH_ENV_VAR,
+    REFRESH_INTERVAL_OPTIONS,
+    compute_run_every,
     load_blocked_tasks,
     load_finops_summary,
     load_portfolio_snapshot,
     load_task_queue,
     load_workers,
+    resolve_default_refresh_seconds,
+    select_interval_options,
 )
 from agentdev.worker import (
     ActiveWindow,
@@ -270,3 +276,46 @@ def test_ui_queries_finops_and_cli_worker_ui(
         assert "Streamlit is not installed" in capsys.readouterr().out
     finally:
         monkeypatch.undo()
+
+
+def test_ui_refresh_config_helpers_and_cli_env(tmp_path: Path) -> None:
+    assert resolve_default_refresh_seconds(env={}) == DEFAULT_REFRESH_SECONDS
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "   "}) == DEFAULT_REFRESH_SECONDS
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "bad"}) == DEFAULT_REFRESH_SECONDS
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "0"}) == 0
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "-5"}) == 0
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "15"}) == 15
+    assert resolve_default_refresh_seconds(env={REFRESH_ENV_VAR: "9999"}) == 3600
+
+    assert select_interval_options(10) == REFRESH_INTERVAL_OPTIONS
+    assert select_interval_options(0) == REFRESH_INTERVAL_OPTIONS
+    assert select_interval_options(12) == (5, 10, 12, 15, 30, 60)
+
+    assert compute_run_every(True, 10) == 10
+    assert compute_run_every(False, 10) is None
+    assert compute_run_every(True, 0) is None
+
+    captured: dict[str, object] = {}
+
+    class _DummyProc:
+        returncode = 0
+
+    def _fake_run(cmd: list[str], *, env: dict[str, str], check: bool) -> _DummyProc:
+        captured["cmd"] = cmd
+        captured["env"] = env
+        captured["check"] = check
+        return _DummyProc()
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr("agentdev.cli.main.importlib.util.find_spec", lambda _name: object())
+        monkeypatch.setattr("agentdev.cli.main.subprocess.run", _fake_run)
+        rc = main(["ui", "--port", "8502", "--refresh", "5", "--home", str(tmp_path)])
+        assert rc == 0
+    finally:
+        monkeypatch.undo()
+
+    env_passed = captured["env"]
+    assert isinstance(env_passed, dict)
+    assert env_passed[REFRESH_ENV_VAR] == "5"
+    assert env_passed["AGENTDEV_HOME"] == str(tmp_path.resolve())

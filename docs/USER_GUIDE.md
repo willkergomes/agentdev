@@ -192,8 +192,8 @@ agentdev logs --task 12 --lines 100
 # Follow live updates (Ctrl+C to stop)
 agentdev logs --worker night-1 --follow
 
-# Launch the optional 5-tab Streamlit Control Plane (requires .[ui])
-agentdev ui --port 8501
+# Launch the optional 5-page Streamlit Control Plane (requires .[ui]; auto-refreshes active page every 10s by default)
+agentdev ui --port 8501 --refresh 10
 ```
 
 ---
@@ -235,6 +235,7 @@ sequenceDiagram
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENTDEV_HOME` | `~/.agentdev` | Root directory for `state.db`, `logs/`, and `worktrees/`. |
+| `AGENTDEV_UI_REFRESH_SECONDS` | `10` | Default auto-refresh period in seconds for the active UI page (`0` starts disabled; clamped to `1..3600`). |
 | `AGENTDEV_DB_URL` | *(derived from `AGENTDEV_HOME`)* | Optional SQLAlchemy/Alembic database URL override. |
 | `AGENTDEV_GITHUB_PAT` | *(unset)* | Optional GitHub PAT for REST API fallback when `gh` CLI is unavailable (PRs & Issue ingestion). |
 | `AGENTDEV_TIER2_BASE_URL` | *(unset)* | OpenAI-compatible base URL for Tier 2 (free/budget cloud). |
@@ -266,10 +267,11 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
   - **Actual Spend:** Total recorded spend in USD (converted from integer `micro_usd`).
   - **Frontier Avoided:** Estimated frontier cloud cost avoided by completing work locally.
   - **Blocked (HITL):** Count of tasks currently in `BLOCKED_HUMAN` awaiting your decision.
-- **Sidebar (`Worker Controls`):**
+- **Sidebar (`Live Auto-Refresh` & `Worker Controls`):**
+  - **Auto-refresh active page toggle + Interval selector (`5s`, `10s`, `15s`, `30s`, `60s`) + `Refresh Now`:** Uses Streamlit's native `@st.fragment(run_every=...)` on a single active page selector (`st.radio`), so only the visible page refreshes while forms (`Register New Repository`, `Manual Goal`, `AI Planner`, `Cancel Goal`) preserve user input.
   - **Pause All Workers / Resume All Workers:** Enqueues declarative `PAUSE` / `RESUME` commands into `control_commands`.
   - **Parallel slots (1–8) & Cooldown (s) (0–600) + `Apply Worker Config`:** Enqueues `UPDATE_CONFIG`, picked up live by running workers on their next tick.
-  - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, local LLM health (`ONLINE` / `OFFLINE`), and active parallel slot count.
+  - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, local LLM health (`ONLINE` / `OFFLINE`), and active parallel slot count (auto-refreshes with the configured interval).
 
 ### Tab 1: `Portfolio & Controls`
 
