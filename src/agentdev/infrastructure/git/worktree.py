@@ -1,0 +1,178 @@
+"""Isolated git worktree management and Conventional Commit helpers."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from agentdev.domain.policies import PROTECTED_BRANCHES
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+_TASK_TYPE_COMMIT_PREFIX: dict[str, str] = {
+    "docstrings": "docs",
+    "docs-draft": "docs",
+    "coverage-tests": "test",
+    "lint-fix": "style",
+    "bugfix": "fix",
+    "refactor": "refactor",
+}
+
+
+class GitError(RuntimeError):
+    """Raised when a git command fails or violates branch safety invariants."""
+
+
+def slugify_branch_segment(raw: str) -> str:
+    """Sanitize a branch/group/project label to lowercase `[a-z0-9-]`."""
+    slug = _SLUG_RE.sub("-", (raw or "").strip().lower()).strip("-")
+    return slug or "default"
+
+
+def build_branch_name(group_slug: str, *, date_utc: datetime | None = None) -> str:
+    """Build a dedicated non-protected branch name `agentdev/<YYYY-MM-DD>-<slug>`."""
+    dt = date_utc or datetime.now(UTC)
+    stamp = dt.astimezone(UTC).strftime("%Y-%m-%d")
+    return f"agentdev/{stamp}-{slugify_branch_segment(group_slug)}"
+
+
+def build_conventional_commit(task_type: str, scope: str, summary: str) -> str:
+    """Format an English Conventional Commit message for a completed task."""
+    prefix = _TASK_TYPE_COMMIT_PREFIX.get(task_type.strip().lower(), "chore")
+    clean_scope = slugify_branch_segment(scope)
+    clean_summary = " ".join((summary or task_type).split()).strip()
+    return f"{prefix}({clean_scope}): {clean_summary}"
+
+
+def _run_git(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="ignore",
+        check=False,
+    )
+
+
+def _current_branch(worktree: Path) -> str | None:
+    res = _run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=worktree)
+    if res.returncode != 0:
+        return None
+    name = res.stdout.strip()
+    return name or None
+
+
+class GitWorktreeAdapter:
+    """Manages isolated git worktrees outside monitored repositories' main trees."""
+
+    def __init__(self, worktrees_root: Path) -> None:
+        self._worktrees_root = worktrees_root.resolve()
+
+    def ensure_worktree(
+        self,
+        repo_path: Path,
+        branch: str,
+        base_branch: str,
+        *,
+        project_slug: str | None = None,
+    ) -> Path:
+        """Create or reuse an isolated worktree checkout for a non-protected branch."""
+        clean_branch = branch.strip()
+        if not clean_branch:
+            raise ValueError("Branch name must not be empty.")
+        if clean_branch in PROTECTED_BRANCHES:
+            raise ValueError(f"Protected branch is forbidden for worktrees: {clean_branch}")
+
+        repo_resolved = repo_path.resolve()
+        proj_dir = slugify_branch_segment(project_slug or repo_resolved.name)
+        branch_dir = slugify_branch_segment(clean_branch)
+        target = (self._worktrees_root / proj_dir / branch_dir).resolve()
+
+        if target.exists() and (target / ".git").exists():
+            active = _current_branch(target)
+            if active != clean_branch:
+                raise GitError(
+                    f"Existing worktree at {target} is on '{active}', expected '{clean_branch}'."
+                )
+            return target
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        branch_check = _run_git(
+            ["show-ref", "--verify", "--quiet", f"refs/heads/{clean_branch}"],
+            cwd=repo_resolved,
+        )
+        if branch_check.returncode == 0:
+            add_args = ["worktree", "add", str(target), clean_branch]
+        else:
+            add_args = ["worktree", "add", "-b", clean_branch, str(target), base_branch]
+
+        res = _run_git(add_args, cwd=repo_resolved)
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout or "git worktree add failed").strip()
+            raise GitError(f"Failed to create worktree for '{clean_branch}': {detail}")
+        return target
+
+    def commit_changes(
+        self,
+        worktree: Path,
+        paths: Sequence[Path],
+        message: str,
+    ) -> str | None:
+        """Stage and commit `paths` inside `worktree`, returning short SHA or None."""
+        wt_resolved = worktree.resolve()
+        active_branch = _current_branch(wt_resolved)
+        if active_branch is None or active_branch in PROTECTED_BRANCHES:
+            raise GitError(f"Commit blocked on protected or unknown branch: {active_branch}")
+
+        if not paths:
+            return None
+
+        rel_paths: list[str] = []
+        for path in paths:
+            resolved = path.resolve() if path.is_absolute() else (wt_resolved / path).resolve()
+            rel_paths.append(resolved.relative_to(wt_resolved).as_posix())
+
+        add_res = _run_git(["add", "--", *rel_paths], cwd=wt_resolved)
+        if add_res.returncode != 0:
+            detail = (add_res.stderr or add_res.stdout or "git add failed").strip()
+            raise GitError(f"git add failed: {detail}")
+
+        staged_res = _run_git(["diff", "--cached", "--quiet"], cwd=wt_resolved)
+        if staged_res.returncode == 0:
+            return None
+
+        commit_res = _run_git(["commit", "-m", message], cwd=wt_resolved)
+        if commit_res.returncode != 0:
+            detail = (commit_res.stderr or commit_res.stdout or "git commit failed").strip()
+            raise GitError(f"git commit failed: {detail}")
+
+        rev_res = _run_git(["rev-parse", "--short", "HEAD"], cwd=wt_resolved)
+        return rev_res.stdout.strip() if rev_res.returncode == 0 else "committed"
+
+    def push_branch(self, worktree: Path, branch: str, *, remote: str = "origin") -> None:
+        """Push a non-protected branch to `remote`."""
+        if branch in PROTECTED_BRANCHES:
+            raise ValueError(f"Push blocked on protected branch: {branch}")
+
+        res = _run_git(["push", "-u", remote, branch], cwd=worktree.resolve())
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout or "git push failed").strip()
+            raise GitError(f"git push failed for '{branch}': {detail}")
+
+    def remove_worktree(self, repo_path: Path, worktree: Path, *, force: bool = False) -> None:
+        """Remove an isolated worktree and prune stale git worktree metadata."""
+        repo_resolved = repo_path.resolve()
+        args = ["worktree", "remove"]
+        if force:
+            args.append("--force")
+        args.append(str(worktree.resolve()))
+
+        res = _run_git(args, cwd=repo_resolved)
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout or "git worktree remove failed").strip()
+            raise GitError(f"Failed to remove worktree {worktree}: {detail}")
+        _run_git(["worktree", "prune"], cwd=repo_resolved)
