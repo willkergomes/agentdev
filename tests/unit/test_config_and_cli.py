@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -161,3 +162,25 @@ def test_architecture_guardrail_domain_pure_imports() -> None:
                 assert top not in FORBIDDEN_DOMAIN_IMPORTS, (
                     f"Forbidden import-from '{node.module}' in {py_file.relative_to(REPO_ROOT)}"
                 )
+
+
+def test_version_consistency_and_specs_governance() -> None:
+    pyproject_data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject_data["project"]["version"] == __version__
+
+    required_files = (
+        "AGENTS.md",
+        "README.md",
+        "docs/SYNC_CONTEXT.md",
+        "docs/SECURITY_GUIDELINES.md",
+        "docs/ARCHITECTURE_DECISIONS.md",
+        "docs/ROADMAP.md",
+        "specs/000-architecture-and-governance.md",
+        "specs/001-persistence-and-worktree-spec.md",
+        "specs/002-python-toolchain-and-runner-spec.md",
+        "specs/003-escalation-safety-and-breaker-spec.md",
+    )
+    for rel_path in required_files:
+        path = REPO_ROOT / rel_path
+        assert path.is_file(), f"Missing required governance/spec file: {rel_path}"
+        assert path.stat().st_size > 0, f"Empty governance/spec file: {rel_path}"

@@ -3,16 +3,19 @@
 Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_CONTEXT.md`](SYNC_CONTEXT.md).
 
 ## Wave 0 (`v0.0.1`) — Bootstrap, Governance & CI
+- Spec: [`specs/000-architecture-and-governance.md`](../specs/000-architecture-and-governance.md).
 - Repository foundation, `pyproject.toml`, `.gitignore`, `AGENTS.md`, `.agents/` roles, `docs/` Hot/Warm/Cold, GitHub Actions CI (`ruff`, `mypy`, `pytest --cov`, `pip-audit`).
 - Clean Architecture package skeleton (`domain/`, `application/`, `infrastructure/`, `worker/`, `ui/`, `cli/`), CLI skeleton (`init`, `status`, `--version`), and guardrail tests (`<= 450` lines/file, pure `domain/`).
 
 ## Wave 1 (`v0.1.0`) — Single-Worker Core, Worktrees & Tier 0/1
+- Specs: [`specs/001-persistence-and-worktree-spec.md`](../specs/001-persistence-and-worktree-spec.md), [`specs/002-python-toolchain-and-runner-spec.md`](../specs/002-python-toolchain-and-runner-spec.md).
 - SQLAlchemy 2.0 + Alembic SQLite WAL schema (`projects`, `goals`, `tasks`, `attempts`, `llm_calls`, `gate_runs`, `git_deliveries`, `workers`, `control_commands`).
 - `GitWorktreeAdapter`, Conventional Commit builder, `GhCliPullRequestAdapter` (with REST and Compare URL fallbacks).
 - `PythonToolchainAdapter` (`context` AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + dedicated unattended `llama-server` timeout (`>= 180s`).
 - **Exit criterion:** Run an unattended overnight queue cleanly against `wenna-web` and `agentkit` via isolated worktrees.
 
 ## Wave 2 (`v0.2.0`) — `agentkit` Tiered Escalation, AST Auto-Split & Smart Breaker
+- Spec: [`specs/003-escalation-safety-and-breaker-spec.md`](../specs/003-escalation-safety-and-breaker-spec.md).
 - Per-tier `BudgetRouter` instances sharing `SQLiteQuotaLedger` (preventing silent infra-to-paid jumps).
 - Code-aware `InputGuard` + `CodeAndEnvRedactor` before any Tier 2/3 cloud call.
 - AST auto-split of files `> 400` lines into subtasks (`depth <= max_subtask_depth`), Smart Circuit Breaker, and `cloud_tokens_saved` / `baseline_cloud_cost_micro_usd` telemetry.

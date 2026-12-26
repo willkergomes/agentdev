@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.1.0` (Wave 1 complete — ready for Wave 2 `agentkit` integration)
+- **Version:** `0.1.0` (Wave 2A specs complete — ready for Wave 2B implementation)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 2 (v0.2.0)`** — Full `agentkit` tiered escalation (`Tier 0 -> 1 -> 2 -> 3`), code-aware `InputGuard` + `CodeAndEnvRedactor`, AST auto-split (`> 400` lines), and Smart Circuit Breaker.
+- **Next Milestone:** **`Wave 2B (v0.2.0)`** — Implement [`specs/003-escalation-safety-and-breaker-spec.md`](../specs/003-escalation-safety-and-breaker-spec.md) (`agentkit` vendoring, per-tier `BudgetRouter` gateway, `CodeAndEnvRedactor`, pure `domain/escalation.py`, AST auto-split, and FinOps baseline telemetry).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -20,14 +20,13 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 1B (`v0.1.0` Part B):** `GitWorktreeAdapter`, Conventional Commit builder, `GhCliPullRequestAdapter` (with REST + Compare URL fallbacks).
 - [x] **Wave 1C (`v0.1.0` Part C):** `PythonToolchainAdapter` (AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + unattended `llama-server` client (`>= 180s` timeout).
 - [x] **Wave 1D (`v0.1.0` Part D):** Single-worker `run-once` / `goal` CLI loop tying DB + worktree + Tier 0/1 + Draft PR.
-- [ ] **Wave 2 (`v0.2.0`):** Full `agentkit` tiered escalation (`Tier 0 -> 1 -> 2 -> 3`), `InputGuard` + `CodeAndEnvRedactor`, AST auto-split (`> 400` lines), Smart Circuit Breaker, `cloud_tokens_saved` FinOps telemetry.
+- [x] **Wave 2A (`v0.2.0` Specs):** Executable specs [`000`](../specs/000-architecture-and-governance.md)–[`003`](../specs/003-escalation-safety-and-breaker-spec.md), cross-linked governance docs, and `test_version_consistency_and_specs_governance`.
+- [ ] **Wave 2B (`v0.2.0` Core):** Full `agentkit` tiered escalation (`Tier 0 -> 1 -> 2 -> 3`), `InputGuard` + `CodeAndEnvRedactor`, AST auto-split (`> 400` lines), Smart Circuit Breaker, `cloud_tokens_saved` FinOps telemetry.
 - [ ] **Wave 3 (`v0.3.0`):** Streamlit Control Plane (`agentdev ui`), `control_commands` IPC, low process priority (Windows/Linux), active-hours scheduling, `parallel >= 1` locks.
 - [ ] **Wave 4 (`v0.4.0`):** General `SEARCH/REPLACE` code tasks (`bugfix`/`refactor`), optional GitHub Issue ingestion, optional `DockerSandboxRunner`.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
-- `pip install -e ".[dev]" --no-deps` — `agentdev-0.1.0` (zero warnings).
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 26 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 48 passed (`90.89%` coverage).
-- `python -m agentdev --version` — `agentdev 0.1.0`.
+- `pytest --cov=agentdev --cov-fail-under=80` — 49 passed (`90.89%` coverage, incl. `test_version_consistency_and_specs_governance`).

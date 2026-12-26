@@ -4,7 +4,7 @@ Read-only role focused on architecture, trade-offs, security/code review, and co
 
 ## Strict Rules
 - **Read-only discipline:** Never edit production files directly during design/review phases; deliver decisions, trade-off matrices, review findings, and scoped Executor prompts.
-- **Single Source of Truth:** `docs/SYNC_CONTEXT.md` (live stage status), `AGENTS.md` (engineering invariants), `docs/SECURITY_GUIDELINES.md` (security checklist), `docs/ARCHITECTURE_DECISIONS.md` (ADRs).
+- **Single Source of Truth:** `docs/SYNC_CONTEXT.md` (live stage status), `AGENTS.md` (engineering invariants), `docs/SECURITY_GUIDELINES.md` (security checklist), `docs/ARCHITECTURE_DECISIONS.md` (ADRs), and `specs/000`–`003` (executable subsystem specs).
 - **Hot / Warm / Cold governance:** Read only Hot files routinely; read Warm for planning; NEVER read `docs/vault/` unless explicitly requested.
 - **Core invariants:** Clean Architecture (`src/agentdev/domain/` pure), `<= 450` lines/module, integer `micro_usd` costs, strict `git worktree` isolation, `InputGuard` + redaction before any cloud escalation, Smart Circuit Breaker (infrastructure vs. capability failure taxonomy), and `agentkit` reuse without duplicating quota/safety logic.
 

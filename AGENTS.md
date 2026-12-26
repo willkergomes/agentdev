@@ -29,7 +29,8 @@ Role separation: [`.agents/ORCHESTRATOR_ARCHITECT.md`](.agents/ORCHESTRATOR_ARCH
 4. Update `docs/SYNC_CONTEXT.md` upon completing each wave/stage.
 5. Create **1 atomic Conventional Commit in English** (e.g., `feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `chore(scope): ...`).
 
-## 5. Documentation Governance (Hot / Warm / Cold)
+## 5. Documentation Governance (Hot / Warm / Specs / Cold)
 - **Hot (routine reading):** `AGENTS.md`, `docs/SYNC_CONTEXT.md`, `docs/SECURITY_GUIDELINES.md`.
 - **Warm (planning/resumption):** `docs/ROADMAP.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/DEVELOPMENT_GUIDE.md`.
+- **Executable Specs (`specs/`):** Read the relevant `specs/00X-*.md` contract before implementing or modifying its subsystem; keep specs synced with code and enforced by `test_version_consistency_and_specs_governance`.
 - **Cold (`docs/vault/`):** NEVER read automatically during implementation, bugfix, or refactoring tasks. Consult only when explicitly requested by the user.

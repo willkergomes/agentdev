@@ -52,3 +52,10 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-005`).
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Phased roadmap from Wave 0 to `v1.0.0`.
 - [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md) — Local development, verification gates, and `agentkit` linking.
+
+### Executable Specifications (`specs/`)
+
+- [`specs/000-architecture-and-governance.md`](specs/000-architecture-and-governance.md) — Layer topology, hard invariants, automated AST/spec checks, and gates.
+- [`specs/001-persistence-and-worktree-spec.md`](specs/001-persistence-and-worktree-spec.md) — SQLite WAL schema, Alembic, repositories, `git worktree`, and Draft PR delivery.
+- [`specs/002-python-toolchain-and-runner-spec.md`](specs/002-python-toolchain-and-runner-spec.md) — `LlamaServerClient`, AST Safety Guard, `PythonToolchainAdapter`, and `SingleWorkerRunner`.
+- [`specs/003-escalation-safety-and-breaker-spec.md`](specs/003-escalation-safety-and-breaker-spec.md) — `agentkit` tiered escalation, cloud safety gate, AST auto-split, and Smart Circuit Breaker.
