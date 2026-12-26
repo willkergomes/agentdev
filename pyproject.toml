@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentdev"
-version = "0.1.0"
+version = "0.2.0"
 description = "Autonomous multi-project local-first software development agent with tiered model escalation and SQLite WAL control plane."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,6 +35,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["src/agentdev/_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -43,6 +44,14 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
+exclude = ["src/agentdev/_vendor"]
+
+[[tool.mypy.overrides]]
+module = "agentdev._vendor.*"
+ignore_errors = true
+
+[tool.coverage.run]
+omit = ["src/agentdev/_vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

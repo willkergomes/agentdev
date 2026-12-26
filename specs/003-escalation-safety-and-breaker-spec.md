@@ -1,6 +1,6 @@
 # Spec 003 — `agentkit` Escalation Ladder, Cloud Safety Gate, AST Auto-Split & Smart Breaker
 
-**Status:** Planned (`Wave 2B` — target `agentdev v0.2.0`)
+**Status:** Implemented (`Wave 2B`, baseline `v0.2.0`)
 
 ## 1. `agentkit` Integration Boundary (`ADR-005`)
 

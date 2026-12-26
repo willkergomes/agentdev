@@ -135,7 +135,7 @@ def test_cli_project_add_list_and_errors(
 
 
 def test_architecture_guardrail_module_line_limit() -> None:
-    py_files = sorted(SRC_ROOT.rglob("*.py"))
+    py_files = sorted(p for p in SRC_ROOT.rglob("*.py") if "_vendor" not in p.parts)
     assert py_files, "Expected Python modules under src/agentdev/"
     for py_file in py_files:
         line_count = len(py_file.read_text(encoding="utf-8").splitlines())

@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.1.0` (Wave 2A specs complete — ready for Wave 2B implementation)
+- **Version:** `0.2.0` (Wave 2 complete — ready for Wave 3 Streamlit Control Plane)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 2B (v0.2.0)`** — Implement [`specs/003-escalation-safety-and-breaker-spec.md`](../specs/003-escalation-safety-and-breaker-spec.md) (`agentkit` vendoring, per-tier `BudgetRouter` gateway, `CodeAndEnvRedactor`, pure `domain/escalation.py`, AST auto-split, and FinOps baseline telemetry).
+- **Next Milestone:** **`Wave 3 (v0.3.0)`** — Streamlit Control Plane (`agentdev ui`), `control_commands` IPC, low OS process priority (Windows/Linux), active-hours scheduling, and configurable `parallel >= 1` locks.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -21,12 +21,14 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 1C (`v0.1.0` Part C):** `PythonToolchainAdapter` (AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + unattended `llama-server` client (`>= 180s` timeout).
 - [x] **Wave 1D (`v0.1.0` Part D):** Single-worker `run-once` / `goal` CLI loop tying DB + worktree + Tier 0/1 + Draft PR.
 - [x] **Wave 2A (`v0.2.0` Specs):** Executable specs [`000`](../specs/000-architecture-and-governance.md)–[`003`](../specs/003-escalation-safety-and-breaker-spec.md), cross-linked governance docs, and `test_version_consistency_and_specs_governance`.
-- [ ] **Wave 2B (`v0.2.0` Core):** Full `agentkit` tiered escalation (`Tier 0 -> 1 -> 2 -> 3`), `InputGuard` + `CodeAndEnvRedactor`, AST auto-split (`> 400` lines), Smart Circuit Breaker, `cloud_tokens_saved` FinOps telemetry.
+- [x] **Wave 2B (`v0.2.0` Core):** Vendored `agentkit v0.4.0` (`budget`, `safety`, `structured`), per-tier `TieredModelGateway`, `CodeAndEnvRedactor` + code-aware `InputGuard`, pure `domain/escalation.py` Smart Circuit Breaker, AST auto-splitter, and `micro_usd` FinOps baseline telemetry.
 - [ ] **Wave 3 (`v0.3.0`):** Streamlit Control Plane (`agentdev ui`), `control_commands` IPC, low process priority (Windows/Linux), active-hours scheduling, `parallel >= 1` locks.
 - [ ] **Wave 4 (`v0.4.0`):** General `SEARCH/REPLACE` code tasks (`bugfix`/`refactor`), optional GitHub Issue ingestion, optional `DockerSandboxRunner`.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
+- `pip install -e ".[dev]" --no-deps` — `agentdev-0.2.0` (zero warnings).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 26 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 49 passed (`90.89%` coverage, incl. `test_version_consistency_and_specs_governance`).
+- `mypy src` — passed (strict mode, 0 issues in 30 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 55 passed (`91.70%` coverage).
+- `python -m agentdev --version` — `agentdev 0.2.0`.

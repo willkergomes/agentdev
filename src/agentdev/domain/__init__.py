@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from .escalation import (
+    ReflectionContext,
+    ReflectionDecision,
+    ReflectionOutcome,
+    compute_baseline_cloud_cost_micro_usd,
+    decide_reflection,
+)
 from .models import FailureCategory, RunLimits, RuntimePaths, TaskState, TierLevel
 from .policies import (
     MAX_LOCAL_FILE_LINES,
@@ -26,10 +33,15 @@ __all__ = [
     "PROTECTED_BRANCHES",
     "ProtectedPathPolicy",
     "PullRequestPort",
+    "ReflectionContext",
+    "ReflectionDecision",
+    "ReflectionOutcome",
     "RunLimits",
     "RuntimePaths",
     "TaskState",
     "TierLevel",
     "ToolchainPort",
     "VcsWorktreePort",
+    "compute_baseline_cloud_cost_micro_usd",
+    "decide_reflection",
 ]

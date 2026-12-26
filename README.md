@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.1.0`** — SQLite WAL + Alembic state store, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `goal`/`run-once` CLI, and Draft PR delivery. Next milestone: `v0.2.0` (`agentkit` tiered escalation & Smart Circuit Breaker).
+> **Status:** **`v0.2.0`** — SQLite WAL + Alembic state store, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `agentkit v0.4.0` vendored tiered gateway, cloud safety gate, AST auto-splitter, Smart Circuit Breaker, and Draft PR delivery. Next milestone: `v0.3.0` (Streamlit Control Plane).
 
 ## Core Principles
 

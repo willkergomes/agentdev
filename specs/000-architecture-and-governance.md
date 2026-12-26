@@ -1,7 +1,6 @@
 # Spec 000 — Architecture, Module Topology & Governance
 
-**Baseline:** `agentdev v0.1.0` (`pyproject.toml` and `agentdev.__version__`)
-**Target:** `agentdev v0.2.0` (see [003-escalation-safety-and-breaker-spec.md](003-escalation-safety-and-breaker-spec.md))
+**Baseline:** `agentdev v0.2.0` (`pyproject.toml` and `agentdev.__version__`)
 
 ## 1. Layer Topology (Pragmatic Clean Architecture)
 
