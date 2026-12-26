@@ -8,6 +8,8 @@ from .engine import (
     create_session_factory,
     create_sqlite_engine,
     init_database,
+    is_sqlite_lock_error,
+    run_with_sqlite_retry,
 )
 
 __all__ = [
@@ -16,4 +18,6 @@ __all__ = [
     "create_session_factory",
     "create_sqlite_engine",
     "init_database",
+    "is_sqlite_lock_error",
+    "run_with_sqlite_retry",
 ]

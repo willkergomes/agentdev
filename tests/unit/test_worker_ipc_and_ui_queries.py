@@ -405,3 +405,65 @@ def test_ui_pagination_helpers_and_sql_pages(tmp_path: Path) -> None:
             assert len(flow_rows) == 5 and flow_meta.total_items == 12
     finally:
         engine.dispose()
+
+
+def test_sqlite_retry_helper_and_worker_lock_resilience(tmp_path: Path) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    from agentdev.infrastructure.db import run_with_sqlite_retry
+
+    attempts = {"count": 0}
+
+    def _flaky_locked() -> str:
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise OperationalError("UPDATE workers", {}, Exception("database is locked"))
+        return "ok"
+
+    assert run_with_sqlite_retry(_flaky_locked, max_retries=4, base_delay_seconds=0.001) == "ok"
+    assert attempts["count"] == 3
+
+    def _non_lock_error() -> str:
+        raise OperationalError("SELECT 1", {}, Exception("no such table: foo"))
+
+    with pytest.raises(OperationalError, match="no such table"):
+        run_with_sqlite_retry(_non_lock_error, max_retries=3, base_delay_seconds=0.001)
+
+    engine = init_database(tmp_path / "worker_lock.db")
+    try:
+        daemon = WorkerDaemon(
+            create_session_factory(engine),
+            worktrees_root=tmp_path / "wt",
+            logs_dir=tmp_path / "logs",
+            config=WorkerConfig(
+                worker_id="w-resilient",
+                poll_interval_seconds=0.001,
+                cooldown_seconds=0.0,
+                low_priority=False,
+            ),
+            llm_client=_mock_healthy_llm(),
+        )
+        orig_tick = daemon.run_single_tick
+        tick_calls = {"n": 0}
+
+        def _tick_with_lock() -> object:
+            tick_calls["n"] += 1
+            if tick_calls["n"] == 1:
+                raise OperationalError("UPDATE workers", {}, Exception("database is locked"))
+            return orig_tick()
+
+        def _locked_stop(status: str, *, llm_healthy: bool) -> None:
+            if status == "STOPPING":
+                raise OperationalError("UPDATE workers", {}, Exception("database is locked"))
+            WorkerDaemon._upsert_heartbeat(daemon, status, llm_healthy=llm_healthy)
+
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            monkeypatch.setattr(daemon, "run_single_tick", _tick_with_lock)
+            monkeypatch.setattr(daemon, "_upsert_heartbeat", _locked_stop)
+            daemon.run_forever(max_ticks=2)
+        finally:
+            monkeypatch.undo()
+        assert tick_calls["n"] == 2
+    finally:
+        engine.dispose()

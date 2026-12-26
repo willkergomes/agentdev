@@ -32,10 +32,10 @@ from agentdev.ui.refresh import (
     select_interval_options,
 )
 from agentdev.ui.tabs_ops import (
+    get_pagination_state,
     render_logs_and_diffs_tab,
-    render_page_caption,
-    render_pagination_controls,
     render_planner_tab,
+    render_table_pagination,
 )
 
 PAGES = (
@@ -84,19 +84,16 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session]) -> None:
         st.write(f"**{w.worker_id}** · `{w.status}` · LLM: `{health}` (P={w.parallel_slots})")
 
 
-def _render_portfolio_live(
-    st: Any,
-    factory: sessionmaker[Session],
-    *,
-    page: int,
-    page_size: int,
-) -> None:
+def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
+    page, page_size = get_pagination_state(st, key_prefix="portfolio_list", default_page_size=25)
     with factory() as session:
         portfolio = load_portfolio_snapshot(session)
     if portfolio:
         page_rows, meta = paginate_sequence(portfolio, page=page, page_size=page_size)
-        render_page_caption(st, meta)
         st.dataframe([asdict(p) for p in page_rows], use_container_width=True)
+        render_table_pagination(
+            st, key_prefix="portfolio_list", meta=meta, default_page_size=25
+        )
     else:
         st.info("No projects registered yet.")
 
@@ -105,11 +102,10 @@ def _render_queue_live(
     st: Any,
     factory: sessionmaker[Session],
     *,
-    page: int,
-    page_size: int,
     project_slug: str | None,
     state: str | None,
 ) -> None:
+    page, page_size = get_pagination_state(st, key_prefix="queue_list", default_page_size=25)
     with factory() as session:
         queue, meta = load_task_queue_page(
             session,
@@ -118,9 +114,9 @@ def _render_queue_live(
             project_slug=project_slug,
             state=state,
         )
-    render_page_caption(st, meta)
     if queue:
         st.dataframe([asdict(t) for t in queue], use_container_width=True)
+        render_table_pagination(st, key_prefix="queue_list", meta=meta, default_page_size=25)
     else:
         st.info("No tasks match the current filter.")
 
@@ -129,10 +125,8 @@ def _render_finops_and_hitl_live(
     st: Any,
     factory: sessionmaker[Session],
     commands: ControlCommandService,
-    *,
-    page: int,
-    page_size: int,
 ) -> None:
+    page, page_size = get_pagination_state(st, key_prefix="hitl_list", default_page_size=10)
     with factory() as session:
         finops = load_finops_summary(session)
         blocked, meta = load_blocked_tasks_page(session, page=page, page_size=page_size)
@@ -142,7 +136,6 @@ def _render_finops_and_hitl_live(
         st.bar_chart({f"Tier {k}": v for k, v in sorted(finops.calls_by_tier.items())})
     st.divider()
     st.subheader("Human-in-the-Loop Approvals")
-    render_page_caption(st, meta)
     if not blocked:
         st.success("No tasks awaiting human approval.")
     for item in blocked:
@@ -162,6 +155,7 @@ def _render_finops_and_hitl_live(
             if c2.button("Retry Same Tier", key=f"retry-{item.task_id}"):
                 commands.enqueue("RETRY_TASK", payload={"task_id": item.task_id})
                 st.success("Queued retry.")
+    render_table_pagination(st, key_prefix="hitl_list", meta=meta, default_page_size=10)
 
 
 def render_app() -> None:
@@ -240,14 +234,7 @@ def render_app() -> None:
     )
 
     if active_page == "Portfolio & Controls":
-        p_page, p_size = render_pagination_controls(
-            st, key_prefix="portfolio_list", default_page_size=25
-        )
-        _run_fragment(
-            st,
-            run_every,
-            lambda: _render_portfolio_live(st, factory, page=p_page, page_size=p_size),
-        )
+        _run_fragment(st, run_every, lambda: _render_portfolio_live(st, factory))
 
         with st.form("register_project_form"):
             st.caption("Register New Repository")
@@ -284,17 +271,12 @@ def render_app() -> None:
         c_proj, c_state = st.columns(2)
         sel_proj = c_proj.selectbox("Filter Project", slug_opts, key="queue_filter_project")
         sel_state = c_state.selectbox("Filter State", state_opts, key="queue_filter_state")
-        q_page, q_size = render_pagination_controls(
-            st, key_prefix="queue_list", default_page_size=25
-        )
         _run_fragment(
             st,
             run_every,
             lambda: _render_queue_live(
                 st,
                 factory,
-                page=q_page,
-                page_size=q_size,
                 project_slug=None if sel_proj == "All" else sel_proj,
                 state=None if sel_state == "All" else sel_state,
             ),
@@ -313,16 +295,7 @@ def render_app() -> None:
         )
 
     elif active_page == "FinOps & HITL":
-        h_page, h_size = render_pagination_controls(
-            st, key_prefix="hitl_list", default_page_size=10
-        )
-        _run_fragment(
-            st,
-            run_every,
-            lambda: _render_finops_and_hitl_live(
-                st, factory, commands, page=h_page, page_size=h_size
-            ),
-        )
+        _run_fragment(st, run_every, lambda: _render_finops_and_hitl_live(st, factory, commands))
 
     elif active_page in plugin_map:
         plugin = plugin_map[active_page]

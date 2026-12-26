@@ -13,7 +13,7 @@ from agentdev.application.flows import FlowRunner
 from agentdev.ui.council_view import render_graph_and_council_page
 from agentdev.ui.office_state import build_office_snapshot, render_office_svg
 from agentdev.ui.queries import load_flow_runs_page
-from agentdev.ui.tabs_ops import render_page_caption, render_pagination_controls
+from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
 @dataclass(frozen=True)
@@ -34,9 +34,7 @@ def render_virtual_office_page(
     _ = logs_dir
     import streamlit.components.v1 as components
 
-    f_page, f_size = render_pagination_controls(
-        st, key_prefix="office_flows", default_page_size=10
-    )
+    f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
         snapshot = build_office_snapshot(session)
         flow_runs, flow_meta = load_flow_runs_page(session, page=f_page, page_size=f_size)
@@ -54,7 +52,6 @@ def render_virtual_office_page(
             st.info("No Persona Council sessions recorded yet.")
     with c2:
         st.subheader("Recent Declarative Flow Runs")
-        render_page_caption(st, flow_meta)
         if flow_runs:
             rows = [
                 asdict(
@@ -68,6 +65,9 @@ def render_virtual_office_page(
                 for r in flow_runs
             ]
             st.dataframe(rows, use_container_width=True)
+            render_table_pagination(
+                st, key_prefix="office_flows", meta=flow_meta, default_page_size=10
+            )
             paused = [r for r in flow_runs if r.status == "PAUSED_HITL"]
             if paused:
                 sel_id = int(

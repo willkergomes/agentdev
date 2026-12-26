@@ -1,12 +1,18 @@
-"""SQLAlchemy 2.0 SQLite WAL engine factory and declarative base."""
+"""SQLAlchemy 2.0 SQLite WAL engine factory, retry helper, and declarative base."""
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
+
+T = TypeVar("T")
 
 
 class Base(DeclarativeBase):
@@ -25,17 +31,43 @@ def apply_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA busy_timeout=30000")
     finally:
         cursor.close()
 
 
+def is_sqlite_lock_error(exc: OperationalError) -> bool:
+    """Return True when `exc` represents a transient SQLite lock/busy contention error."""
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def run_with_sqlite_retry(
+    fn: Callable[[], T],
+    *,
+    max_retries: int = 5,
+    base_delay_seconds: float = 0.15,
+) -> T:
+    """Execute `fn` retrying transient SQLite lock/busy errors with exponential backoff."""
+    attempt = 0
+    while True:
+        try:
+            return fn()
+        except OperationalError as exc:
+            if attempt >= max_retries or not is_sqlite_lock_error(exc):
+                raise
+            time.sleep(base_delay_seconds * (2**attempt))
+            attempt += 1
+
+
 def create_sqlite_engine(db_path: Path) -> Engine:
-    """Create a SQLite WAL engine ensuring the parent directory exists."""
+    """Create a SQLite WAL engine using `NullPool` so idle handles never block writers."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(
         build_sqlite_url(db_path),
         future=True,
+        poolclass=NullPool,
+        connect_args={"timeout": 30, "check_same_thread": False},
     )
     event.listen(engine, "connect", apply_sqlite_pragmas)
     return engine

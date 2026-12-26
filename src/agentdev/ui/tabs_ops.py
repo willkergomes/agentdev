@@ -21,38 +21,92 @@ from agentdev.ui.pagination import PAGE_SIZE_OPTIONS, PageMeta, paginate_sequenc
 from agentdev.ui.queries import ProjectSnapshot, load_recent_attempts_page
 
 
+def get_pagination_state(
+    st: Any,
+    *,
+    key_prefix: str,
+    default_page_size: int = 25,
+) -> tuple[int, int]:
+    """Read `(page, page_size)` from `st.session_state` with safe defaults."""
+    page_key = f"{key_prefix}_page"
+    size_key = f"{key_prefix}_page_size"
+    raw_page = st.session_state.get(page_key, 1)
+    raw_size = st.session_state.get(size_key, default_page_size)
+    try:
+        page = max(1, int(raw_page))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = int(raw_size)
+    except (TypeError, ValueError):
+        page_size = default_page_size
+    if page_size not in PAGE_SIZE_OPTIONS:
+        page_size = default_page_size
+    return page, page_size
+
+
+def render_table_pagination(
+    st: Any,
+    *,
+    key_prefix: str,
+    meta: PageMeta,
+    default_page_size: int = 25,
+) -> None:
+    """Render intuitive Prev/Next pagination below a table only when needed."""
+    if meta.total_items == 0:
+        return
+    if meta.total_pages <= 1 and meta.total_items <= 10:
+        st.caption(f"Showing {meta.start_item}-{meta.end_item} of {meta.total_items}")
+        return
+
+    page_key = f"{key_prefix}_page"
+    size_key = f"{key_prefix}_page_size"
+    size_options = list(PAGE_SIZE_OPTIONS)
+    cur_size = meta.page_size if meta.page_size in size_options else default_page_size
+    size_idx = size_options.index(cur_size)
+
+    c_prev, c_info, c_next, c_size = st.columns([1, 2.5, 1, 1.5])
+    if c_prev.button(
+        "◀ Prev",
+        disabled=meta.page <= 1,
+        key=f"{key_prefix}_prev_btn",
+    ):
+        st.session_state[page_key] = max(1, meta.page - 1)
+        st.rerun()
+    c_info.caption(
+        f"Showing {meta.start_item}-{meta.end_item} of {meta.total_items} "
+        f"(Page {meta.page}/{meta.total_pages})"
+    )
+    if c_next.button(
+        "Next ▶",
+        disabled=meta.page >= meta.total_pages,
+        key=f"{key_prefix}_next_btn",
+    ):
+        st.session_state[page_key] = min(meta.total_pages, meta.page + 1)
+        st.rerun()
+    selected_size = int(
+        c_size.selectbox(
+            "Rows/page",
+            options=size_options,
+            index=size_idx,
+            label_visibility="collapsed",
+            key=f"{key_prefix}_size_select",
+        )
+    )
+    if selected_size != meta.page_size:
+        st.session_state[size_key] = selected_size
+        st.session_state[page_key] = 1
+        st.rerun()
+
+
 def render_pagination_controls(
     st: Any,
     *,
     key_prefix: str,
     default_page_size: int = 25,
 ) -> tuple[int, int]:
-    """Render compact Page + Rows/page controls with stable keys across auto-refresh."""
-    size_options = list(PAGE_SIZE_OPTIONS)
-    default_idx = (
-        size_options.index(default_page_size)
-        if default_page_size in size_options
-        else 1
-    )
-    c_page, c_size, _ = st.columns([1, 1, 4])
-    page = int(
-        c_page.number_input(
-            "Page",
-            min_value=1,
-            step=1,
-            value=1,
-            key=f"{key_prefix}_page",
-        )
-    )
-    page_size = int(
-        c_size.selectbox(
-            "Rows/page",
-            options=size_options,
-            index=default_idx,
-            key=f"{key_prefix}_page_size",
-        )
-    )
-    return page, page_size
+    """Legacy helper returning `(page, page_size)` from `st.session_state`."""
+    return get_pagination_state(st, key_prefix=key_prefix, default_page_size=default_page_size)
 
 
 def render_page_caption(st: Any, meta: PageMeta) -> None:
@@ -148,14 +202,19 @@ def render_planner_tab(
     cached = st.session_state.get("last_proposals")
     if cached:
         c_slug, c_scope, proposals = cached
-        p_page, p_size = render_pagination_controls(
+        p_page, p_size = get_pagination_state(
             st,
             key_prefix="planner_proposals",
             default_page_size=25,
         )
         page_rows, meta = paginate_sequence(proposals, page=p_page, page_size=p_size)
-        render_page_caption(st, meta)
         st.dataframe([asdict(p) for p in page_rows], use_container_width=True)
+        render_table_pagination(
+            st,
+            key_prefix="planner_proposals",
+            meta=meta,
+            default_page_size=25,
+        )
         if st.button("Enqueue Proposed Queue"):
             with factory() as session:
                 proj = ProjectRepository(session).get_by_slug(c_slug)
@@ -206,7 +265,7 @@ def render_logs_and_diffs_tab(
             key="attempts_filter_task_id",
         )
     )
-    a_page, a_size = render_pagination_controls(
+    a_page, a_size = get_pagination_state(
         st,
         key_prefix="attempts_list",
         default_page_size=10,
@@ -218,7 +277,6 @@ def render_logs_and_diffs_tab(
             page_size=a_size,
             task_id=filter_tid if filter_tid > 0 else None,
         )
-    render_page_caption(st, meta)
     if not attempts:
         st.info("No execution attempts recorded yet.")
         return
@@ -244,3 +302,4 @@ def render_logs_and_diffs_tab(
                 )
                 if g.stderr_excerpt:
                     st.code(g.stderr_excerpt, language="text")
+    render_table_pagination(st, key_prefix="attempts_list", meta=meta, default_page_size=10)

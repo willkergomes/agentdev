@@ -230,15 +230,15 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             f'<text x="{ax}" y="{ay + 4}" text-anchor="middle" font-size="9" '
             f'font-weight="700" fill="#0f172a">{esc(av.role[:3])}</text>'
         )
-        bx = ax - 54 if ax < 760 else ax - 116
+        bx = 612 if ax < 760 else 780
         by = ay + 20 if ay > 180 else ay - 30
         parts.append(
-            f'<rect x="{bx}" y="{by}" width="170" height="22" rx="6" '
+            f'<rect x="{bx}" y="{by}" width="150" height="22" rx="6" '
             f'fill="#e2e8f0" opacity="0.95"/>'
         )
         parts.append(
             f'<text x="{bx + 6}" y="{by + 15}" font-size="9" fill="#0f172a" '
-            f'style="fill:#0f172a">{esc(_short(av.speech_bubble, 28))}</text>'
+            f'style="fill:#0f172a">{esc(_short(av.speech_bubble, 24))}</text>'
         )
 
     # QA Bench, HITL Desk, Coffee Lounge avatars

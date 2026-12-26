@@ -19,6 +19,7 @@ from agentdev.domain.council import (
     evaluate_council_outcome,
 )
 from agentdev.domain.models import TaskState
+from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.models import ProjectORM
 from agentdev.infrastructure.db.models_council import CouncilSessionORM
 from agentdev.infrastructure.db.repositories import (
@@ -87,7 +88,7 @@ def _materialize_actions(
 
 
 class PersonaCouncilService:
-    """Runs bounded, structured cross-project Persona Councils with HITL defaults."""
+    """Runs bounded, structured cross-project Persona Councils with short SQLite tx."""
 
     def __init__(
         self,
@@ -115,147 +116,183 @@ class PersonaCouncilService:
         tier: int = 1,
         model: str = "local-model",
     ) -> CouncilSessionORM:
-        """Execute a bounded Persona Council session and persist all turns in SQLite."""
+        """Execute a bounded Persona Council keeping DB locks strictly short-lived."""
         effective_max_turns = max(2, min(max_turns, 8))
-        with self._session_factory() as session:
-            p_repo = ProjectRepository(session)
-            initiator = p_repo.get_by_slug(initiator_slug)
-            subject = p_repo.get_by_slug(subject_slug)
-            if initiator is None:
-                raise ValueError(f"Unknown initiator project '{initiator_slug}'.")
-            if subject is None:
-                raise ValueError(f"Unknown subject project '{subject_slug}'.")
 
-            peers = self._resolve_peers(session, initiator, subject, consult_slugs)
-            subject_pack = self._packer.pack(Path(subject.local_path), project_slug=subject.slug)
-            packs: dict[str, ProjectContextPack] = {subject.slug: subject_pack}
-            for repo in (initiator, *peers):
-                if repo.slug not in packs:
-                    packs[repo.slug] = self._packer.pack(
-                        Path(repo.local_path),
-                        project_slug=repo.slug,
-                        subject_package=subject_pack.package_name,
-                    )
+        # Transaction 1: read participating projects & create session row, then release lock.
+        def _init_session() -> tuple[
+            int,
+            tuple[int, str, str],
+            tuple[int, str, str],
+            list[tuple[int, str, str]],
+        ]:
+            with self._session_factory() as session:
+                p_repo = ProjectRepository(session)
+                initiator = p_repo.get_by_slug(initiator_slug)
+                subject = p_repo.get_by_slug(subject_slug)
+                if initiator is None:
+                    raise ValueError(f"Unknown initiator project '{initiator_slug}'.")
+                if subject is None:
+                    raise ValueError(f"Unknown subject project '{subject_slug}'.")
+                peers = self._resolve_peers(session, initiator, subject, consult_slugs)
+                sess_row = CouncilRepository(session).create_session(
+                    initiator_project_id=initiator.id,
+                    subject_project_id=subject.id,
+                    topic=topic,
+                    objective=objective or topic,
+                    delivery_mode=delivery_mode.value,
+                    tier=0 if llm_client is None else tier,
+                    model="tier0-deterministic" if llm_client is None else model,
+                    max_turns=effective_max_turns,
+                )
+                session.commit()
+                return (
+                    sess_row.id,
+                    (initiator.id, initiator.slug, initiator.local_path),
+                    (subject.id, subject.slug, subject.local_path),
+                    [(p.id, p.slug, p.local_path) for p in peers],
+                )
 
-            c_repo = CouncilRepository(session)
-            sess_row = c_repo.create_session(
-                initiator_project_id=initiator.id,
-                subject_project_id=subject.id,
+        session_id, init_ref, subj_ref, peer_refs = run_with_sqlite_retry(_init_session)
+
+        # Pack Tier 0 contexts outside any DB transaction.
+        subject_pack = self._packer.pack(Path(subj_ref[2]), project_slug=subj_ref[1])
+        packs: dict[str, ProjectContextPack] = {subj_ref[1]: subject_pack}
+        for _pid, slug, local_path in (init_ref, *peer_refs):
+            if slug not in packs:
+                packs[slug] = self._packer.pack(
+                    Path(local_path),
+                    project_slug=slug,
+                    subject_package=subject_pack.package_name,
+                )
+
+        plan: list[tuple[PersonaRole, tuple[int, str, str]]] = [
+            (PersonaRole.PROPOSER, init_ref),
+            (PersonaRole.MAINTAINER, subj_ref),
+        ]
+        for peer_ref in peer_refs:
+            if len(plan) >= effective_max_turns - 1:
+                break
+            plan.append((PersonaRole.CONSUMER, peer_ref))
+        plan.append((PersonaRole.ARBITER, subj_ref))
+
+        turns: list[CouncilTurnPayload] = []
+        total_tokens = 0
+        safety_blocked: str | None = None
+
+        # Turn loop: ZERO open DB session during LLM network calls.
+        for turn_no, (role, (proj_id, proj_slug, _proj_path)) in enumerate(plan, start=1):
+            pack = packs[proj_slug]
+            fallback = build_deterministic_turn(
+                role=role,
+                pack=pack,
+                subject_slug=subj_ref[1],
                 topic=topic,
-                objective=objective or topic,
-                delivery_mode=delivery_mode.value,
-                tier=0 if llm_client is None else tier,
-                model="tier0-deterministic" if llm_client is None else model,
-                max_turns=effective_max_turns,
+                prior_turns=turns,
             )
-
-            plan: list[tuple[PersonaRole, ProjectORM]] = [
-                (PersonaRole.PROPOSER, initiator),
-                (PersonaRole.MAINTAINER, subject),
-            ]
-            for peer in peers:
-                if len(plan) >= effective_max_turns - 1:
-                    break
-                plan.append((PersonaRole.CONSUMER, peer))
-            plan.append((PersonaRole.ARBITER, subject))
-
-            turns: list[CouncilTurnPayload] = []
-            total_tokens = 0
-            safety_blocked: str | None = None
-
-            for turn_no, (role, proj) in enumerate(plan, start=1):
-                pack = packs[proj.slug]
-                fallback = build_deterministic_turn(
+            tokens_in = 0
+            tokens_out = 0
+            if llm_client is not None:
+                prompt = build_turn_prompt(
                     role=role,
                     pack=pack,
-                    subject_slug=subject.slug,
                     topic=topic,
+                    objective=objective or topic,
                     prior_turns=turns,
                 )
-                tokens_in = 0
-                tokens_out = 0
-                if llm_client is not None:
-                    prompt = build_turn_prompt(
-                        role=role,
-                        pack=pack,
-                        topic=topic,
-                        objective=objective or topic,
-                        prior_turns=turns,
-                    )
-                    if cloud_sanitize:
-                        san = sanitize_for_cloud(prompt)
-                        if not san.allowed:
-                            safety_blocked = (
-                                f"Cloud safety gate rejected turn {turn_no}: "
-                                f"{san.rejection_reason}"
-                            )
-                            break
-                        prompt = san.sanitized_text
-                    res = llm_client.chat(
-                        system_prompt="Return ONLY strict JSON for the persona council turn.",
-                        user_prompt=prompt,
-                        max_tokens=768,
-                        temperature=0.2,
-                    )
-                    tokens_in = res.input_tokens
-                    tokens_out = res.output_tokens
-                    total_tokens += tokens_in + tokens_out
-                    payload = parse_turn_json(
-                        res.text,
-                        role=role,
-                        project_slug=proj.slug,
-                        fallback=fallback,
-                    )
-                else:
-                    payload = fallback
-
-                turns.append(payload)
-                c_repo.add_message(
-                    session_id=sess_row.id,
-                    turn_no=turn_no,
-                    speaker_project_id=proj.id,
-                    persona_role=role.value,
-                    position=payload.position.value,
-                    summary=payload.summary,
-                    structured_payload_json=json.dumps(asdict(payload), default=str),
-                    tokens_in=tokens_in,
-                    tokens_out=tokens_out,
+                if cloud_sanitize:
+                    san = sanitize_for_cloud(prompt)
+                    if not san.allowed:
+                        safety_blocked = (
+                            f"Cloud safety gate rejected turn {turn_no}: {san.rejection_reason}"
+                        )
+                        break
+                    prompt = san.sanitized_text
+                res = llm_client.chat(
+                    system_prompt="Return ONLY strict JSON for the persona council turn.",
+                    user_prompt=prompt,
+                    max_tokens=768,
+                    temperature=0.2,
                 )
-                if self._logger is not None:
-                    msg_line = (
-                        f"[turn {turn_no}] {role.value}({proj.slug}) "
-                        f"{payload.position.value}: {payload.summary}"
-                    )
-                    self._logger.log_worker(f"council-{sess_row.id}", msg_line)
-
-            actions = self._collect_actions(turns)
-            blocked_reason: str | None
-            if safety_blocked is not None:
-                status = CouncilStatus.BLOCKED_HUMAN
-                blocked_reason = safety_blocked
+                tokens_in = res.input_tokens
+                tokens_out = res.output_tokens
+                total_tokens += tokens_in + tokens_out
+                payload = parse_turn_json(
+                    res.text,
+                    role=role,
+                    project_slug=proj_slug,
+                    fallback=fallback,
+                )
             else:
-                status, blocked_reason = evaluate_council_outcome(
-                    turns, delivery_mode=delivery_mode
-                )
+                payload = fallback
 
-            sess_row.total_tokens = total_tokens
-            sess_row.proposed_actions_json = json.dumps([asdict(a) for a in actions])
-            sess_row.synthesis_markdown = render_synthesis_markdown(
-                topic, status, turns, actions, blocked_reason
+            turns.append(payload)
+
+            def _save_turn(
+                *,
+                _turn_no: int = turn_no,
+                _proj_id: int = proj_id,
+                _role: PersonaRole = role,
+                _payload: CouncilTurnPayload = payload,
+                _tin: int = tokens_in,
+                _tout: int = tokens_out,
+            ) -> None:
+                with self._session_factory() as session:
+                    CouncilRepository(session).add_message(
+                        session_id=session_id,
+                        turn_no=_turn_no,
+                        speaker_project_id=_proj_id,
+                        persona_role=_role.value,
+                        position=_payload.position.value,
+                        summary=_payload.summary,
+                        structured_payload_json=json.dumps(asdict(_payload), default=str),
+                        tokens_in=_tin,
+                        tokens_out=_tout,
+                    )
+                    session.commit()
+
+            run_with_sqlite_retry(_save_turn)
+
+            if self._logger is not None:
+                msg_line = (
+                    f"[turn {turn_no}] {role.value}({proj_slug}) "
+                    f"{payload.position.value}: {payload.summary}"
+                )
+                self._logger.log_worker(f"council-{session_id}", msg_line)
+
+        actions = self._collect_actions(turns)
+        blocked_reason: str | None
+        if safety_blocked is not None:
+            status = CouncilStatus.BLOCKED_HUMAN
+            blocked_reason = safety_blocked
+        else:
+            status, blocked_reason = evaluate_council_outcome(
+                turns, delivery_mode=delivery_mode
             )
-            sess_row.finished_at = datetime.now(UTC)
 
-            if (
-                status == CouncilStatus.CONSENSUS
-                and delivery_mode != CouncilDeliveryMode.PROPOSE_ONLY
-            ):
-                _materialize_actions(session, actions, mode=delivery_mode)
-                sess_row.status = CouncilStatus.APPLIED.value
-            else:
-                sess_row.status = status.value
+        synthesis = render_synthesis_markdown(topic, status, turns, actions, blocked_reason)
 
-            session.commit()
-            return sess_row
+        # Final short transaction: persist synthesis, status, and optional materialized goals.
+        def _finalize() -> CouncilSessionORM:
+            with self._session_factory() as session:
+                sess_row = CouncilRepository(session).get_session(session_id)
+                assert sess_row is not None
+                sess_row.total_tokens = total_tokens
+                sess_row.proposed_actions_json = json.dumps([asdict(a) for a in actions])
+                sess_row.synthesis_markdown = synthesis
+                sess_row.finished_at = datetime.now(UTC)
+                if (
+                    status == CouncilStatus.CONSENSUS
+                    and delivery_mode != CouncilDeliveryMode.PROPOSE_ONLY
+                ):
+                    _materialize_actions(session, actions, mode=delivery_mode)
+                    sess_row.status = CouncilStatus.APPLIED.value
+                else:
+                    sess_row.status = status.value
+                session.commit()
+                return sess_row
+
+        return run_with_sqlite_retry(_finalize)
 
     def apply_session(
         self,
@@ -264,16 +301,20 @@ class PersonaCouncilService:
         mode: CouncilDeliveryMode = CouncilDeliveryMode.ENQUEUE_PLANNED,
     ) -> list[int]:
         """Explicitly materialize a council session's proposed actions into queued goals."""
-        with self._session_factory() as session:
-            sess_row = CouncilRepository(session).get_session(session_id)
-            if sess_row is None:
-                raise ValueError(f"Council session #{session_id} not found.")
-            raw = json.loads(sess_row.proposed_actions_json or "[]")
-            actions = list(parse_actions(raw, ""))
-            created = _materialize_actions(session, actions, mode=mode)
-            sess_row.status = CouncilStatus.APPLIED.value
-            session.commit()
-            return created
+
+        def _apply() -> list[int]:
+            with self._session_factory() as session:
+                sess_row = CouncilRepository(session).get_session(session_id)
+                if sess_row is None:
+                    raise ValueError(f"Council session #{session_id} not found.")
+                raw = json.loads(sess_row.proposed_actions_json or "[]")
+                actions = list(parse_actions(raw, ""))
+                created = _materialize_actions(session, actions, mode=mode)
+                sess_row.status = CouncilStatus.APPLIED.value
+                session.commit()
+                return created
+
+        return run_with_sqlite_retry(_apply)
 
     def _resolve_peers(
         self,

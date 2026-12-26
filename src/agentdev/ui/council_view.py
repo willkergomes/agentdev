@@ -20,7 +20,7 @@ from agentdev.ui.graph_state import (
     load_project_links_page,
     render_project_graph_svg,
 )
-from agentdev.ui.tabs_ops import render_page_caption, render_pagination_controls
+from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
 def render_graph_and_council_page(
@@ -78,14 +78,12 @@ def render_graph_and_council_page(
     else:
         st.info("Register at least two projects in Portfolio & Controls to create links.")
 
-    l_page, l_size = render_pagination_controls(
-        st, key_prefix="gc_links", default_page_size=10
-    )
+    l_page, l_size = get_pagination_state(st, key_prefix="gc_links", default_page_size=10)
     with factory() as session:
         link_rows, link_meta = load_project_links_page(session, page=l_page, page_size=l_size)
-    render_page_caption(st, link_meta)
     if link_rows:
         st.dataframe([asdict(r) for r in link_rows], use_container_width=True)
+        render_table_pagination(st, key_prefix="gc_links", meta=link_meta, default_page_size=10)
         d1, d2 = st.columns([1, 3])
         del_id = int(
             d1.number_input("Link ID to delete", min_value=1, step=1, value=1, key="gc_del_id")
@@ -168,12 +166,11 @@ def render_graph_and_council_page(
 
     st.divider()
     st.subheader("Council Sessions, Transcript & HITL Apply")
-    s_page, s_size = render_pagination_controls(
+    s_page, s_size = get_pagination_state(
         st, key_prefix="council_sessions", default_page_size=10
     )
     with factory() as session:
         sessions, s_meta = load_council_sessions_page(session, page=s_page, page_size=s_size)
-    render_page_caption(st, s_meta)
     if not sessions:
         st.info("No Persona Council sessions recorded yet.")
         return
@@ -208,3 +205,6 @@ def render_graph_and_council_page(
                 )
                 st.success(f"Created READY goal(s): {ids}")
                 st.rerun()
+    render_table_pagination(
+        st, key_prefix="council_sessions", meta=s_meta, default_page_size=10
+    )

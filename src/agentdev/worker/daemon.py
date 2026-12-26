@@ -13,11 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
+from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sqlite_retry
 from agentdev.infrastructure.db.models import ControlCommandORM, GoalORM, TaskORM, WorkerORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
@@ -94,29 +96,33 @@ class WorkerDaemon:
 
     def _upsert_heartbeat(self, status: str, *, llm_healthy: bool) -> None:
         now = datetime.now(UTC)
-        with self._session_factory() as session:
-            worker = session.get(WorkerORM, self._config.worker_id)
-            if worker is None:
-                worker = WorkerORM(
-                    worker_id=self._config.worker_id,
-                    hostname=self._hostname,
-                    pid=self._pid,
-                    status=status,
-                    parallel_slots=self._config.parallel_slots,
-                    cooldown_seconds=int(self._config.cooldown_seconds),
-                    last_heartbeat_at=now,
-                    llm_local_healthy=llm_healthy,
-                )
-                session.add(worker)
-            else:
-                worker.hostname = self._hostname
-                worker.pid = self._pid
-                worker.status = status
-                worker.parallel_slots = self._config.parallel_slots
-                worker.cooldown_seconds = int(self._config.cooldown_seconds)
-                worker.last_heartbeat_at = now
-                worker.llm_local_healthy = llm_healthy
-            session.commit()
+
+        def _write() -> None:
+            with self._session_factory() as session:
+                worker = session.get(WorkerORM, self._config.worker_id)
+                if worker is None:
+                    worker = WorkerORM(
+                        worker_id=self._config.worker_id,
+                        hostname=self._hostname,
+                        pid=self._pid,
+                        status=status,
+                        parallel_slots=self._config.parallel_slots,
+                        cooldown_seconds=int(self._config.cooldown_seconds),
+                        last_heartbeat_at=now,
+                        llm_local_healthy=llm_healthy,
+                    )
+                    session.add(worker)
+                else:
+                    worker.hostname = self._hostname
+                    worker.pid = self._pid
+                    worker.status = status
+                    worker.parallel_slots = self._config.parallel_slots
+                    worker.cooldown_seconds = int(self._config.cooldown_seconds)
+                    worker.last_heartbeat_at = now
+                    worker.llm_local_healthy = llm_healthy
+                session.commit()
+
+        run_with_sqlite_retry(_write)
 
     def _apply_config_update(self, command_id: int) -> None:
         with self._session_factory() as session:
@@ -260,19 +266,28 @@ class WorkerDaemon:
             while True:
                 if stop_event is not None and stop_event.is_set():
                     break
-                result = self.run_single_tick()
+                try:
+                    result = self.run_single_tick()
+                    delay = (
+                        self._config.cooldown_seconds
+                        if result.goals_executed > 0
+                        else self._config.poll_interval_seconds
+                    )
+                except OperationalError as exc:
+                    if not is_sqlite_lock_error(exc):
+                        raise
+                    self._log(f"Transient SQLite lock on tick: {exc}; retrying next tick.")
+                    delay = self._config.poll_interval_seconds
                 ticks += 1
                 if max_ticks is not None and ticks >= max_ticks:
                     break
-                delay = (
-                    self._config.cooldown_seconds
-                    if result.goals_executed > 0
-                    else self._config.poll_interval_seconds
-                )
                 if stop_event is not None:
                     stop_event.wait(delay)
                 else:
                     time.sleep(delay)
         finally:
             self._log("Worker stopping.")
-            self._upsert_heartbeat("STOPPING", llm_healthy=False)
+            try:
+                self._upsert_heartbeat("STOPPING", llm_healthy=False)
+            except OperationalError as exc:
+                self._log(f"Could not persist STOPPING heartbeat: {exc}")
