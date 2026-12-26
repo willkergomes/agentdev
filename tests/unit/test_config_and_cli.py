@@ -171,6 +171,7 @@ def test_version_consistency_and_specs_governance() -> None:
     required_files = (
         "AGENTS.md",
         "README.md",
+        "docs/USER_GUIDE.md",
         "docs/SYNC_CONTEXT.md",
         "docs/SECURITY_GUIDELINES.md",
         "docs/ARCHITECTURE_DECISIONS.md",

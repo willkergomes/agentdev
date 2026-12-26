@@ -2,50 +2,78 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.4.0`** — SQLite WAL + Alembic, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `agentkit v0.4.0` tiered gateway + cloud safety gate + AST auto-splitter, background `agentdev worker` daemon + optional Streamlit UI, unique `SEARCH/REPLACE` editing (`bugfix`/`refactor`), GitHub Issue ingestion, and optional `DockerSandboxRunner`. Next milestone: `v1.0.0`.
+> **Status:** **`v0.5.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split and parent rollup, AI & deterministic queue planner (`goal plan`), secret-redacted live logs (`agentdev logs`), 5-tab Streamlit Control Plane (`agentdev ui`), SQLite WAL + Alembic, strict `git worktree` isolation, `agentkit v0.4.0` tiered gateway + cloud safety gate, `SEARCH/REPLACE` editing (`bugfix`/`refactor`), GitHub Issue ingestion, and optional `DockerSandboxRunner`. Next milestone: `v1.0.0`.
 
-## Core Principles
+## Autonomous Feedback Loop
+
+```mermaid
+flowchart LR
+    G["Goal / Queue (add, import-queue, plan)"] --> W["agentdev worker (low priority, window)"]
+    W --> WT["Isolated git worktree"]
+    WT --> E["Execute (Tier 0 -> 1 -> 2 -> 3)"]
+    E --> V["Verify (AST Guard, ruff, pytest, diff)"]
+    V -->|"Pass"| C["Atomic Commit -> Draft PR"]
+    V -->|"Fail / Oversized"| R["Reflect (Retry, AST Auto-Split, Escalate, HITL)"]
+    R -->|"Re-queue"| W
+```
+
+## Core Capabilities
 
 - **4-Tier Cost-Minimizing Escalation Ladder:**
-  - **Tier 0 (Deterministic · 0 tokens):** AST repo-map, `ruff --fix`, `pytest-cov` gap discovery, AST Safety Guard.
-  - **Tier 1 (Local / LAN · \$0 marginal):** `llama-server` / Ollama (`Qwen2.5-Coder 7B/14B/32B`).
-  - **Tier 2 (Cloud Free / Budget):** Gemini Flash, Groq, OpenRouter `:free` behind `agentkit.safety.InputGuard` + redaction and `BudgetRouter` quotas.
+  - **Tier 0 (Deterministic · 0 tokens):** AST repo-map (`context`), `ruff --fix` (`lint-fix`), `pytest-cov` gap discovery, AST Safety Guard.
+  - **Tier 1 (Local / LAN · \$0 marginal):** `llama-server` / Ollama (`Qwen2.5-Coder 7B/14B/32B`) with `>= 180s` unattended timeouts.
+  - **Tier 2 (Cloud Free / Budget):** Gemini Flash, Groq, OpenRouter `:free` behind `CodeAndEnvRedactor` + `agentkit.safety.InputGuard` and per-tier `BudgetRouter` quotas.
   - **Tier 3 (Frontier under Hard Cap):** Disabled by default in unattended mode (`BLOCKED_HUMAN` approval gate).
+- **Dynamic Queue & AI Planner:** Import existing `local_queue.json` files (`utf-8-sig` BOM-safe), expand directories into per-file tasks, or run `agentdev goal plan` (deterministic or LLM-assisted) to propose and enqueue prioritized tasks with recommended tier and depth.
 - **Strict `git worktree` Isolation:** Never modifies the developer's main working tree or pushes to protected branches (`main`, `master`, `production`, `develop`).
-- **Process Separation:** Independent `agentdev worker` daemon and optional `agentdev ui` (Streamlit) communicating exclusively through SQLite in WAL mode (SQLAlchemy 2.0 + Alembic).
+- **Process Separation & Live Observability:** Independent `agentdev worker` daemon and optional 5-tab `agentdev ui` (Streamlit) communicating via SQLite WAL + secret-redacted logs (`~/.agentdev/logs/`).
 - **Pragmatic Clean Architecture:** `domain/` is 100% pure Python (zero third-party or I/O imports). Every `.py` module stays `<= 450` lines so local `8K`-context models can safely operate on `agentdev` itself.
-- **Language Policy:** Open-source codebase, CLI, UI, commits, and docs are in English; target projects can configure their own prompt/output language (e.g., `pt-BR` or `en`).
+- **Language Policy:** Open-source codebase, CLI, UI, commits, and docs are in English; target projects can configure their own prompt/output language (e.g., `pt-br` or `en`).
 
-## Quick Setup
+## Quick Start
 
-### Windows (PowerShell)
+### Windows (PowerShell 5.1)
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev]"
 ```
 
 ### Linux / macOS
 
 ```bash
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m pip install -e ".[ui,dev]"
 ```
 
-## Quick CLI Workflow (`v0.1.0`)
+*(Omit `ui,` if you only need the headless CLI and worker daemon.)*
+
+## End-to-End CLI + UI Workflow (`v0.5.0`)
 
 ```powershell
-.\.venv\Scripts\python.exe -m agentdev --version
-.\.venv\Scripts\python.exe -m agentdev init
-.\.venv\Scripts\python.exe -m agentdev project add demo --path D:\path\to\repo --lang en
-.\.venv\Scripts\python.exe -m agentdev goal add demo --type lint-fix --target src/app.py
-.\.venv\Scripts\python.exe -m agentdev run-once --goal 1
+# 1. Initialize runtime home (~/.agentdev/) and register a repo
+agentdev init
+agentdev project add demo --path D:\path\to\repo --lang en --max-tier 1
+
+# 2. Preview or enqueue work (manual, directory expansion, JSON import, or AI planner)
+agentdev goal add demo --type lint-fix --target src/demo
+agentdev goal import-queue demo --file local_queue.json --push-and-pr
+agentdev goal plan demo --scope src --with-llm --enqueue
+
+# 3. Run once, or start the overnight background worker daemon
+agentdev run-once --goal 1
+agentdev worker --worker-id night-1 --parallel 1 --cooldown 20 --window 22-6
+
+# 4. Inspect live logs or launch the 5-tab Streamlit Control Plane
+agentdev logs --worker night-1 --follow
+agentdev ui --port 8501
 ```
 
 Override the centralized runtime directory (`~/.agentdev/` by default) with `AGENTDEV_HOME` or `--home PATH`.
 
 ## Documentation
 
+- **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)** — **Complete User Guide**: Mermaid diagrams, full CLI reference, environment variables, screen-by-screen Streamlit UI guide, and overnight troubleshooting.
 - [`AGENTS.md`](AGENTS.md) — Hot engineering rules and invariants.
 - [`docs/SYNC_CONTEXT.md`](docs/SYNC_CONTEXT.md) — Live project status and locked ADRs (SSoT).
 - [`docs/SECURITY_GUIDELINES.md`](docs/SECURITY_GUIDELINES.md) — Security checklist and path/secret guardrails.

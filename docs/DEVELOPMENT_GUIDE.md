@@ -1,6 +1,6 @@
 # DEVELOPMENT_GUIDE.md (`agentdev`)
 
-Developer setup and verification guide (Warm document).
+Developer setup and verification guide (Warm document). For end-user CLI recipes, Mermaid architecture diagrams, and screen-by-screen Streamlit UI instructions, see [`docs/USER_GUIDE.md`](USER_GUIDE.md).
 
 ## 1. Local Environment Setup
 
