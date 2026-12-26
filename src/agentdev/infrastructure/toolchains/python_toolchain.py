@@ -168,6 +168,7 @@ class PythonToolchainAdapter:
         dry_run: bool = False,
         allowed_symbols: frozenset[str] | None = None,
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
+        use_fim: bool | None = None,
     ) -> ToolchainOutcome:
         """Insert wrapped docstrings guarded by AST equivalence proof and byte-exact rollback."""
         try:
@@ -197,16 +198,36 @@ class PythonToolchainAdapter:
             "keep lines under 90 characters)."
         )
 
+        eff_fim = (
+            (os.environ.get("AGENTDEV_USE_FIM", "").strip() == "1")
+            if use_fim is None
+            else bool(use_fim)
+        )
         for node in targets:
             snippet = ast.get_source_segment(original, node)
             if not snippet:
                 continue
-            res = llm.chat(
-                sys_prompt,
-                f"Signature: {format_signature(node)}\n\n{snippet}",
-                max_tokens=max_tokens,
-                stop=("\n```", "\n\ndef ", "\n\nclass "),
-            )
+            res: LlmInvocationResult | None = None
+            if eff_fim:
+                indent = " " * (node.col_offset + 4)
+                prefix = f"def {format_signature(node)}:\n{indent}\"\"\""
+                body_lines = snippet.splitlines()[1:]
+                suffix = '"""\n' + "\n".join(body_lines)
+                fim_res = llm.infill(
+                    prefix,
+                    suffix,
+                    max_tokens=256,
+                    stop=('"""', "\n\ndef ", "\n\nclass "),
+                )
+                if fim_res.ok and fim_res.text.strip():
+                    res = fim_res
+            if res is None:
+                res = llm.chat(
+                    sys_prompt,
+                    f"Signature: {format_signature(node)}\n\n{snippet}",
+                    max_tokens=max_tokens,
+                    stop=("\n```", "\n\ndef ", "\n\nclass "),
+                )
             llm_results.append(res)
             if not res.ok:
                 return ToolchainOutcome(

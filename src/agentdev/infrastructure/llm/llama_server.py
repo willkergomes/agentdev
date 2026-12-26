@@ -60,6 +60,31 @@ class ServerProps:
 
 
 @dataclass(frozen=True)
+class SlotTelemetry:
+    """Live per-slot state exposed by `llama-server` `/slots` endpoint."""
+
+    slot_id: int
+    state: str
+    n_ctx: int
+    kv_cached_tokens: int
+    tokens_per_sec: float | None = None
+
+
+@dataclass(frozen=True)
+class ServerLiveTelemetry:
+    """Aggregated live GPU/slot/KV-cache telemetry from `llama-server`."""
+
+    online: bool
+    model: str = ""
+    n_ctx: int = 0
+    total_slots: int = 0
+    busy_slots: int = 0
+    kv_cached_tokens: int = 0
+    tokens_per_sec: float | None = None
+    slots: tuple[SlotTelemetry, ...] = ()
+
+
+@dataclass(frozen=True)
 class LlmInvocationResult:
     """Normalized response and telemetry from a local LLM call."""
 
@@ -182,6 +207,128 @@ class LlamaServerClient:
         if isinstance(data, dict) and isinstance(data.get("tokens"), list):
             return len(data["tokens"])
         return None
+
+    def get_live_telemetry(self, *, timeout_seconds: float = 2.0) -> ServerLiveTelemetry:
+        """Fetch live slot, KV-cache, and `tk/s` metrics from `/props` and `/slots`."""
+        props = self.get_props(timeout_seconds=timeout_seconds)
+        slots_data: list[SlotTelemetry] = []
+        slots_ok = False
+        try:
+            resp = self._get(f"{_origin_url(self.base_url)}/slots", timeout_seconds)
+            resp.raise_for_status()
+            raw_slots = resp.json()
+            if isinstance(raw_slots, list):
+                slots_ok = True
+                for idx, entry in enumerate(raw_slots):
+                    if not isinstance(entry, dict):
+                        continue
+                    slot_id = int(entry.get("id", idx))
+                    is_busy = bool(entry.get("is_processing") or entry.get("state") == 1)
+                    n_ctx = int(entry.get("n_ctx") or 0)
+                    kv = int(entry.get("n_past") or entry.get("cache_n") or 0)
+                    timings = entry.get("timings")
+                    tps: float | None = None
+                    if (
+                        isinstance(timings, dict)
+                        and timings.get("predicted_per_second") is not None
+                    ):
+                        tps = round(float(timings["predicted_per_second"]), 2)
+                    slots_data.append(
+                        SlotTelemetry(
+                            slot_id=slot_id,
+                            state="BUSY" if is_busy else "IDLE",
+                            n_ctx=max(0, n_ctx),
+                            kv_cached_tokens=max(0, kv),
+                            tokens_per_sec=tps,
+                        )
+                    )
+        except (httpx.HTTPError, ValueError, TypeError):
+            slots_ok = False
+
+        if (
+            props is None
+            and not slots_ok
+            and not self.check_health(timeout_seconds=timeout_seconds)
+        ):
+            return ServerLiveTelemetry(online=False)
+
+        busy_slots = sum(1 for s in slots_data if s.state == "BUSY")
+        kv_total = sum(s.kv_cached_tokens for s in slots_data)
+        tps_vals = [s.tokens_per_sec for s in slots_data if s.tokens_per_sec is not None]
+        avg_tps = round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else None
+        total_slots = len(slots_data) or (props.total_slots if props else 0)
+        n_ctx_val = props.n_ctx if props else (slots_data[0].n_ctx if slots_data else 0)
+        model_label = props.model_path if props else self.model
+        return ServerLiveTelemetry(
+            online=True,
+            model=model_label,
+            n_ctx=n_ctx_val,
+            total_slots=total_slots,
+            busy_slots=busy_slots,
+            kv_cached_tokens=kv_total,
+            tokens_per_sec=avg_tps,
+            slots=tuple(slots_data),
+        )
+
+    def infill(
+        self,
+        prefix: str,
+        suffix: str,
+        *,
+        max_tokens: int = 256,
+        temperature: float | None = None,
+        stop: Sequence[str] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> LlmInvocationResult:
+        """Invoke `llama-server` `/infill` (Fill-In-the-Middle) for surgical code completion."""
+        eff_timeout = self.timeout_seconds if timeout_seconds is None else timeout_seconds
+        eff_temp = self.default_temperature if temperature is None else temperature
+        payload: dict[str, Any] = {
+            "input_prefix": prefix,
+            "input_suffix": suffix,
+            "n_predict": max_tokens,
+            "temperature": eff_temp,
+            "cache_prompt": True,
+        }
+        if stop:
+            payload["stop"] = list(stop)
+
+        t0 = time.monotonic()
+        try:
+            resp = self._post(f"{_origin_url(self.base_url)}/infill", payload, eff_timeout)
+            resp.raise_for_status()
+            data = resp.json()
+            content = str(data.get("content") or "").strip() if isinstance(data, dict) else ""
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return LlmInvocationResult(
+                ok=False,
+                text="",
+                model=self.model,
+                latency_ms=elapsed,
+                error=f"FIM /infill request failed: {exc}",
+            )
+
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        in_tok = int(data.get("tokens_evaluated") or 0) if isinstance(data, dict) else 0
+        out_tok = int(data.get("tokens_predicted") or 0) if isinstance(data, dict) else 0
+        cached_tok = _extract_cached_tokens(data)
+        timings = data.get("timings") if isinstance(data, dict) else None
+        tps: float | None = None
+        if isinstance(timings, dict) and timings.get("predicted_per_second") is not None:
+            tps = float(timings["predicted_per_second"])
+        elif out_tok > 0 and latency_ms > 0:
+            tps = round(out_tok / (latency_ms / 1000.0), 2)
+        return LlmInvocationResult(
+            ok=True,
+            text=content,
+            model=self.model,
+            input_tokens=in_tok,
+            cached_input_tokens=cached_tok,
+            output_tokens=out_tok,
+            tokens_per_sec=tps,
+            latency_ms=latency_ms,
+        )
 
     def chat(
         self,

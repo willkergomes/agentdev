@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.10.0` (Increment 2 — Smart Child Tasks complete)
+- **Version:** `0.11.0` (Increment 3 — FIM `/infill` & Live GPU/Slots Sidebar Telemetry complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`v0.11.0` (Increment 3 — FIM `/infill` + Live GPU/Slots Telemetry)**, then `v1.0.0`.
+- **Next Milestone:** **`v1.0.0`** — Public packaging (`pipx`), `wenna-agentkit v0.5.0+` promotion, OS scheduler templates, and second `ToolchainAdapter`.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -37,6 +37,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **UI Loading Lock & Worker Console Logs (`v0.8.0`):** Full-screen translucent loading overlay + global button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`) across all Streamlit buttons/forms, plus `--console-log` and `--log-level {DEBUG,INFO,WARNING,ERROR}` in `ExecutionLogger`, `WorkerConfig`/`WorkerDaemon`, and `agentdev worker`.
 - [x] **Turbo `LlamaServerClient` (`v0.9.0`):** `cache_prompt: true` + `cached_input_tokens` telemetry, `response_format` (`json_schema`/`json_object`) with HTTP `400`/`422` fallback, `/props` + `/tokenize` real context-budget detection, `stop` sequences for docstrings, and `build_retry_llm_client` (`seed`/`temperature` escalation on retries).
 - [x] **Smart Child Tasks (`v0.10.0`):** Symbol-scoped `coverage-tests` (unique `test_auto_<stem>_<sym>.py`), oversized-scope splitting for `coverage-tests`/`bugfix`/`refactor`, `symbols:` scoping prefix, and `try_split_failed_task()` fallback before marking a multi-symbol `.py` task `FAILED`.
+- [x] **FIM `/infill` & Live GPU/Slots Telemetry (`v0.11.0`):** `LlamaServerClient.infill()` + optional `AGENTDEV_USE_FIM=1` mode for `docstrings` (transparent fallback to `chat()`), `get_live_telemetry()` (`/props` + `/slots`), pure `ui/telemetry.py`, and live **`Local LLM / GPU`** sidebar card.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification

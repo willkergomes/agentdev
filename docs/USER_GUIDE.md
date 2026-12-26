@@ -410,7 +410,8 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
 
 - **Top KPI Bar (4 metrics):** `Cloud Tokens Saved`, `Actual Spend` (`micro_usd`), `Frontier Avoided`, and `Blocked (HITL)`.
 - **Global Loading Overlay & Button Lock:** Clicking any action button across the sidebar, tabs, forms, or ecosystem views mounts a full-screen translucent loading overlay with a spinner and locks all buttons (`disabled` + `pointer-events: none`) until the operation completes (always released in `finally` even on errors).
-- **Sidebar (`Live Auto-Refresh`, `Worker Controls` & `Workers`):**
+- **Sidebar (`Live Auto-Refresh`, `Worker Controls`, `Local LLM / GPU` & `Workers`):**
+  - **Local LLM / GPU (Live Telemetry, `v0.11.0`):** Queries `llama-server` `/props` + `/slots` alongside SQLite `llm_calls` aggregates to show `ONLINE`/`OFFLINE`, model, `n_ctx`, active slots (`busy/total`), live or avg `tk/s`, live KV cache tokens, and total DB KV-cache hits. Set `AGENTDEV_USE_FIM=1` to enable optional Fill-In-the-Middle (`/infill`) generation for `docstrings` (with transparent fallback to `chat()`).
   - **Live Auto-Refresh:** Toggle active-view auto-refresh (`@st.fragment`), choose interval (`5s`–`60s`), or click `Refresh Now`.
   - **Worker Controls:** Side-by-side **`Pause All`** / **`Resume All`** buttons plus a collapsible **`Worker Settings`** expander (`Parallel slots`, `Cooldown (s)`, `Apply Config`).
   - **Workers (Live Status + 2-Level Unlock):** Each worker card shows `status`, PID badge (`ALIVE` / `DEAD PID` / `REMOTE`), LLM health (`ONLINE` / `OFFLINE`), heartbeat time (`hb`), active task (`↳ Running: ...`), and `STALE?` alert. Expanding **`Manage / Unlock`** lets you:

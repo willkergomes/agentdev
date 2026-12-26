@@ -43,6 +43,7 @@ from agentdev.ui.tabs_ops import (
     render_table_pagination,
 )
 from agentdev.ui.tabs_projects import render_projects_tab
+from agentdev.ui.telemetry import load_sidebar_llm_telemetry
 
 WORKSPACES = (
     "Overview & Office",
@@ -81,6 +82,22 @@ def _render_kpis(st: Any, factory: sessionmaker[Session]) -> None:
     )
     cols[3].metric("Blocked (HITL)", blocked_count)
     st.caption(f"Last updated: {datetime.now().strftime('%H:%M:%S')}")
+
+
+def _render_llm_telemetry(st: Any, factory: sessionmaker[Session]) -> None:
+    with factory() as session:
+        tel = load_sidebar_llm_telemetry(session)
+    state = "ONLINE" if tel.online else "OFFLINE"
+    tps_val = tel.live_tps if tel.live_tps is not None else tel.avg_tps_db
+    tps_str = f"{tps_val:.1f} tk/s" if tps_val is not None else "n/a"
+    with st.container(border=True):
+        st.markdown(f"**Local LLM / GPU** · `{state}`")
+        st.caption(
+            f"Model: `{tel.model}` · n_ctx: `{tel.n_ctx}`  \n"
+            f"Slots: `{tel.busy_slots}/{tel.total_slots}` · Speed: `{tps_str}`  \n"
+            f"KV cache: `{tel.live_kv_cache_tokens:,}` live · "
+            f"`{tel.total_cached_tokens_db:,}` total hits"
+        )
 
 
 def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Path) -> None:
@@ -297,6 +314,7 @@ def render_app() -> None:
                 st.success("Queued UPDATE_CONFIG.")
 
         st.divider()
+        _run_fragment(st, run_every, lambda: _render_llm_telemetry(st, factory))
         st.markdown("**Workers**")
         _run_fragment(st, run_every, lambda: _render_workers_status(st, factory, paths.logs_dir))
         st.caption(f"DB: `{paths.db_path}`")
