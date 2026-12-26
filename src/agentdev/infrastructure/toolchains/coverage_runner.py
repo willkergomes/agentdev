@@ -127,6 +127,12 @@ def execute_coverage_tests(
         test_file.parent.mkdir(parents=True, exist_ok=True)
         test_file.write_text(test_code + "\n", encoding="utf-8", newline="\n")
 
+        _run_py(
+            ["-m", "ruff", "check", "--fix", str(test_file)],
+            wt_resolved,
+            python_executable,
+            sanitized_env,
+        )
         ruff_res = _run_py(
             ["-m", "ruff", "check", str(test_file)],
             wt_resolved,

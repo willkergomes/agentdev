@@ -81,7 +81,14 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session]) -> None:
         workers = load_workers(session)
     for w in workers:
         health = "ONLINE" if w.llm_local_healthy else "OFFLINE"
-        st.write(f"**{w.worker_id}** · `{w.status}` · LLM: `{health}` (P={w.parallel_slots})")
+        hb_str = w.last_heartbeat_at.strftime("%H:%M:%S")
+        stale_badge = " · **STALE?**" if w.is_stale else ""
+        st.write(
+            f"**{w.worker_id}** · `{w.status}` · LLM: `{health}` "
+            f"(P={w.parallel_slots}, hb={hb_str}){stale_badge}"
+        )
+        if w.active_task_summary:
+            st.caption(f"↳ Running: {w.active_task_summary}")
 
 
 def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:

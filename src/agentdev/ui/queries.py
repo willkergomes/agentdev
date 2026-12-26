@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -79,6 +79,9 @@ class WorkerSnapshot:
     cooldown_seconds: int
     llm_local_healthy: bool
     last_heartbeat_at: datetime
+    active_task_id: int | None = None
+    active_task_summary: str | None = None
+    is_stale: bool = False
 
 
 def load_portfolio_snapshot(session: Session) -> list[ProjectSnapshot]:
@@ -281,22 +284,38 @@ def load_recent_attempts(
     return rows
 
 
-def load_workers(session: Session) -> list[WorkerSnapshot]:
-    """Load all known worker heartbeats ordered by worker_id."""
+def load_workers(session: Session, *, stale_after_seconds: int = 600) -> list[WorkerSnapshot]:
+    """Load all known worker heartbeats enriched with active task and stale indicator."""
     workers = list(session.scalars(select(WorkerORM).order_by(WorkerORM.worker_id.asc())).all())
-    return [
-        WorkerSnapshot(
-            worker_id=w.worker_id,
-            hostname=w.hostname,
-            pid=w.pid,
-            status=w.status,
-            parallel_slots=w.parallel_slots,
-            cooldown_seconds=w.cooldown_seconds,
-            llm_local_healthy=w.llm_local_healthy,
-            last_heartbeat_at=w.last_heartbeat_at,
+    now = datetime.now(UTC)
+    snapshots: list[WorkerSnapshot] = []
+    for w in workers:
+        task_summary: str | None = None
+        if w.active_task_id is not None:
+            t = session.get(TaskORM, w.active_task_id)
+            if t is not None:
+                short_path = t.target_path.rsplit("/", 1)[-1]
+                task_summary = f"#{t.id} {t.task_type} · {short_path}"
+        hb = w.last_heartbeat_at
+        if hb.tzinfo is None:
+            hb = hb.replace(tzinfo=UTC)
+        is_stale = w.status == "BUSY" and (now - hb).total_seconds() > stale_after_seconds
+        snapshots.append(
+            WorkerSnapshot(
+                worker_id=w.worker_id,
+                hostname=w.hostname,
+                pid=w.pid,
+                status=w.status,
+                parallel_slots=w.parallel_slots,
+                cooldown_seconds=w.cooldown_seconds,
+                llm_local_healthy=w.llm_local_healthy,
+                last_heartbeat_at=w.last_heartbeat_at,
+                active_task_id=w.active_task_id,
+                active_task_summary=task_summary,
+                is_stale=is_stale,
+            )
         )
-        for w in workers
-    ]
+    return snapshots
 
 
 def load_task_queue_page(

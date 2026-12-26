@@ -467,3 +467,69 @@ def test_sqlite_retry_helper_and_worker_lock_resilience(tmp_path: Path) -> None:
         assert tick_calls["n"] == 2
     finally:
         engine.dispose()
+
+
+def test_orphan_recovery_ready_running_goals_and_context_dir(tmp_path: Path) -> None:
+    from agentdev.domain.policies import ProtectedPathPolicy
+    from agentdev.infrastructure.toolchains.context_digest import execute_context_digest
+
+    repo = _make_git_repo(tmp_path / "repo")
+    ok, msg, changed = execute_context_digest(
+        worktree=repo,
+        output_rel="src",
+        path_policy=ProtectedPathPolicy(),
+    )
+    assert ok is True
+    assert "docs/repo_context.md" in msg
+    assert changed and changed[0].name == "repo_context.md"
+    assert (repo / "docs" / "repo_context.md").is_file()
+
+    engine = init_database(tmp_path / "orphan.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            proj = ProjectRepository(session).add("p1", "P1", str(repo))
+            g_ready = GoalRepository(session).create(proj.id, "Ready Goal", "lint-fix")
+            g_ready.status = "READY"
+            g_run = GoalRepository(session).create(proj.id, "Run Goal", "context")
+            g_run.status = "RUNNING"
+            t_repo = TaskRepository(session)
+            t_ready = t_repo.create(g_ready.id, proj.id, "lint-fix", "src/app.py")
+            t_orphan = t_repo.create(
+                g_run.id,
+                proj.id,
+                "context",
+                "src",
+                state=TaskState.TIER0_DETERMINISTIC.value,
+            )
+            t_orphan_llm = t_repo.create(
+                g_run.id,
+                proj.id,
+                "coverage-tests",
+                "src/app.py",
+                state=TaskState.EXECUTING_LLM.value,
+            )
+            session.commit()
+            ready_gid, run_gid = g_ready.id, g_run.id
+            t_orphan_id, t_orphan_llm_id = t_orphan.id, t_orphan_llm.id
+            _ = t_ready
+
+        daemon = WorkerDaemon(
+            factory,
+            worktrees_root=tmp_path / "wt",
+            logs_dir=tmp_path / "logs",
+            config=WorkerConfig(worker_id="w-recover", low_priority=False, parallel_slots=2),
+            llm_client=_mock_healthy_llm(),
+        )
+        recovered = daemon.recover_orphaned_tasks()
+        assert recovered == 2
+
+        with factory() as session:
+            assert session.get(TaskORM, t_orphan_id) is not None
+            assert session.get(TaskORM, t_orphan_id).state == TaskState.READY.value  # type: ignore[union-attr]
+            assert session.get(TaskORM, t_orphan_llm_id).state == TaskState.READY.value  # type: ignore[union-attr]
+
+        selected = daemon._select_ready_goal_ids()
+        assert selected == [ready_gid] or selected == [run_gid]
+    finally:
+        engine.dispose()

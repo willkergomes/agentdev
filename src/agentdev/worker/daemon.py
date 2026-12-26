@@ -151,12 +151,53 @@ class WorkerDaemon:
                 f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
             )
 
+    def recover_orphaned_tasks(self) -> int:
+        """Reset transient tasks left behind by stopped/dead workers back to `READY`."""
+        transient_states = (
+            TaskState.CLAIMED.value,
+            TaskState.TIER0_DETERMINISTIC.value,
+            TaskState.EXECUTING_LLM.value,
+            TaskState.VERIFYING.value,
+            TaskState.REFLECTING.value,
+            TaskState.SPLITTING.value,
+        )
+
+        def _recover() -> int:
+            with self._session_factory() as session:
+                alive_task_ids = {
+                    w.active_task_id
+                    for w in session.scalars(
+                        select(WorkerORM).where(WorkerORM.status == "BUSY")
+                    ).all()
+                    if w.active_task_id is not None and w.worker_id != self._config.worker_id
+                }
+                orphans = list(
+                    session.scalars(
+                        select(TaskORM).where(TaskORM.state.in_(transient_states))
+                    ).all()
+                )
+                recovered = 0
+                for task in orphans:
+                    if task.id in alive_task_ids:
+                        continue
+                    task.state = TaskState.READY.value
+                    task.blocked_reason = None
+                    recovered += 1
+                if recovered > 0:
+                    session.commit()
+                return recovered
+
+        count = run_with_sqlite_retry(_recover)
+        if count > 0:
+            self._log(f"Recovered {count} orphaned task(s) back to READY.")
+        return count
+
     def _select_ready_goal_ids(self) -> list[int]:
-        """Select up to `parallel_slots` PLANNED goals belonging to distinct projects."""
+        """Select up to `parallel_slots` active goals belonging to distinct projects."""
         with self._session_factory() as session:
             stmt = (
                 select(GoalORM)
-                .where(GoalORM.status == "PLANNED")
+                .where(GoalORM.status.in_(("PLANNED", "READY", "RUNNING")))
                 .order_by(GoalORM.created_at.asc(), GoalORM.id.asc())
             )
             goals = list(session.scalars(stmt).all())
@@ -261,6 +302,10 @@ class WorkerDaemon:
             f"Worker started (parallel={self._config.parallel_slots}, "
             f"cooldown={self._config.cooldown_seconds}s)"
         )
+        try:
+            self.recover_orphaned_tasks()
+        except OperationalError as exc:
+            self._log(f"Could not recover orphaned tasks on startup: {exc}")
         ticks = 0
         try:
             while True:

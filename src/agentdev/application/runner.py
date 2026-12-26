@@ -35,6 +35,7 @@ from .reflection_runner import (
     handle_oversized_scope,
     record_attempt_and_telemetry,
     rollup_parent_subtasks,
+    update_worker_heartbeat,
 )
 
 
@@ -258,6 +259,7 @@ class SingleWorkerRunner:
                     else TaskState.EXECUTING_LLM.value
                 )
                 self._log_task(task.id, f"Starting {t_type} on {task.target_path}")
+                update_worker_heartbeat(session, self._worker_id, active_task_id=task.id)
                 session.commit()
 
                 max_attempts = (
@@ -348,6 +350,7 @@ class SingleWorkerRunner:
                     consecutive_failures += 1
 
                 rollup_parent_subtasks(session, task.parent_task_id)
+                update_worker_heartbeat(session, self._worker_id, active_task_id=None)
                 task_rows.append(
                     {
                         "id": f"T-{task.id}",

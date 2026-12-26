@@ -26,6 +26,7 @@ from agentdev.infrastructure.db.models import (
     LlmCallORM,
     ProjectORM,
     TaskORM,
+    WorkerORM,
 )
 from agentdev.infrastructure.llm import LlamaServerClient, LlmInvocationResult, sanitize_for_cloud
 from agentdev.infrastructure.toolchains import ToolchainOutcome
@@ -323,3 +324,19 @@ def build_escalation_llm_client(
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     client = httpx.Client(headers=headers, timeout=180.0)
     return _SanitizedCloudClient(base_url=base_url, model=model, http_client=client)
+
+
+def update_worker_heartbeat(
+    session: Session,
+    worker_id: str | None,
+    *,
+    active_task_id: int | None,
+) -> None:
+    """Update a worker row's `active_task_id` and `last_heartbeat_at` if registered."""
+    if not worker_id:
+        return
+    worker = session.get(WorkerORM, worker_id)
+    if worker is None:
+        return
+    worker.active_task_id = active_task_id
+    worker.last_heartbeat_at = datetime.now(UTC)
