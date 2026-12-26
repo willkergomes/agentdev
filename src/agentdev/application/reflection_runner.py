@@ -280,7 +280,7 @@ def handle_oversized_scope(
     t_type = task.task_type.strip().lower()
     target_file = worktree / task.target_path
     if (
-        t_type not in ("docstrings", "docs-draft", "bugfix", "refactor")
+        t_type not in ("docstrings", "coverage-tests", "docs-draft", "bugfix", "refactor")
         or task.target_symbol is not None
         or task.current_tier > int(TierLevel.LOCAL)
         or not target_file.is_file()
@@ -316,7 +316,12 @@ def handle_oversized_scope(
             tier3_auto_budget_micro_usd=project.tier3_auto_budget_micro_usd,
         )
     )
-    if ref.decision == ReflectionDecision.SPLIT_SUBTASKS and t_type == "docstrings":
+    if ref.decision == ReflectionDecision.SPLIT_SUBTASKS and t_type in (
+        "docstrings",
+        "coverage-tests",
+        "bugfix",
+        "refactor",
+    ):
         children = split_task_into_subtasks(
             session,
             task,
@@ -324,6 +329,11 @@ def handle_oversized_scope(
             max_subtask_depth=max_subtask_depth,
         )
         if children:
+            if t_type in ("bugfix", "refactor"):
+                for child in children:
+                    if child.target_symbol and not child.target_symbol.startswith("symbols:"):
+                        child.target_symbol = f"symbols:{child.target_symbol}"
+                session.flush()
             return (
                 True,
                 f"Auto-split {task.target_path} ({oversized_reason}) "
@@ -365,6 +375,42 @@ def build_escalation_llm_client(
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     client = httpx.Client(headers=headers, timeout=180.0)
     return _SanitizedCloudClient(base_url=base_url, model=model, http_client=client)
+
+
+def try_split_failed_task(
+    session: Session,
+    *,
+    task: TaskORM,
+    worktree: Path,
+    max_subtask_depth: int,
+    max_chunk_lines: int = 150,
+) -> tuple[bool, str]:
+    """Split a failed multi-symbol `.py` task into smaller child subtasks before failing."""
+    t_type = task.task_type.strip().lower()
+    target_file = worktree / task.target_path
+    if (
+        t_type not in ("docstrings", "coverage-tests", "bugfix", "refactor")
+        or task.depth >= max_subtask_depth
+        or not target_file.is_file()
+        or target_file.suffix != ".py"
+    ):
+        return False, ""
+    source_text = target_file.read_text(encoding="utf-8", errors="ignore")
+    children = split_task_into_subtasks(
+        session,
+        task,
+        source_text,
+        max_subtask_depth=max_subtask_depth,
+        max_chunk_lines=max_chunk_lines,
+    )
+    if not children:
+        return False, ""
+    if t_type in ("bugfix", "refactor"):
+        for child in children:
+            if child.target_symbol and not child.target_symbol.startswith("symbols:"):
+                child.target_symbol = f"symbols:{child.target_symbol}"
+        session.flush()
+    return True, f"Split failed {t_type} into {len(children)} child subtasks."
 
 
 def update_worker_heartbeat(

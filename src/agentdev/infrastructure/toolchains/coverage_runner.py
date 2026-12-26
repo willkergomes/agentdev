@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -43,6 +44,7 @@ def execute_coverage_tests(
     python_executable: str,
     path_policy: ProtectedPathPolicy,
     sanitized_env: dict[str, str],
+    allowed_symbols: frozenset[str] | None = None,
     max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
 ) -> tuple[bool, str, tuple[Path, ...], tuple[LlmInvocationResult, ...]]:
     """Discover uncovered functions via `pytest-cov` and generate verified unit tests."""
@@ -98,6 +100,7 @@ def execute_coverage_tests(
             if (
                 isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and node.end_lineno is not None
+                and (allowed_symbols is None or node.name in allowed_symbols)
             ):
                 node_lines = set(range(node.lineno, node.end_lineno + 1)) & missing_lines
                 if node_lines:
@@ -123,7 +126,13 @@ def execute_coverage_tests(
         except SyntaxError as exc:
             return False, f"Generated test has syntax error: {exc}", (), (llm_res,)
 
-        test_file = wt_resolved / "tests" / "unit" / f"test_auto_{target.stem}.py"
+        if allowed_symbols:
+            raw_slug = re.sub(r"[^a-zA-Z0-9_]+", "_", sorted(allowed_symbols)[0]).strip("_")
+            sym_slug = (raw_slug or "chunk")[:24]
+            test_name = f"test_auto_{target.stem}_{sym_slug}.py"
+        else:
+            test_name = f"test_auto_{target.stem}.py"
+        test_file = wt_resolved / "tests" / "unit" / test_name
         test_file.parent.mkdir(parents=True, exist_ok=True)
         test_file.write_text(test_code + "\n", encoding="utf-8", newline="\n")
 

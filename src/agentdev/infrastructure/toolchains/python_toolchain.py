@@ -336,6 +336,7 @@ class PythonToolchainAdapter:
         target_rel: str,
         llm: LlamaServerClient,
         *,
+        allowed_symbols: frozenset[str] | None = None,
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
     ) -> ToolchainOutcome:
         """Discover uncovered functions via `pytest-cov` and generate verified unit tests."""
@@ -346,6 +347,7 @@ class PythonToolchainAdapter:
             python_executable=self._python,
             path_policy=self._policy,
             sanitized_env=_sanitized_env(worktree),
+            allowed_symbols=allowed_symbols,
             max_tokens=max_tokens,
         )
         return ToolchainOutcome(ok=ok, detail=detail, changed_paths=changed, llm_results=llm_res)

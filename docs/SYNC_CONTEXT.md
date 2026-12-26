@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.9.0` (Increment 1 — Turbo `LlamaServerClient` complete)
+- **Version:** `0.10.0` (Increment 2 — Smart Child Tasks complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`v0.10.0` (Increment 2 — Smart Child Tasks)**, then `v0.11.0` (FIM `/infill` + Live GPU/Slots Telemetry), and `v1.0.0`.
+- **Next Milestone:** **`v0.11.0` (Increment 3 — FIM `/infill` + Live GPU/Slots Telemetry)**, then `v1.0.0`.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -36,6 +36,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Smart Repo Onboarding (`v0.7.0`):** Alembic `0004_project_profiles` (+ idempotent legacy upgrade in `init_database()`), `ProjectProfilerService` (Tier 0 multi-manifest extraction + optional LLM enrichment with `cloud_sanitize` fallback + bidirectional auto-linking), CLI `project add --auto-profile` & `project profile`, UI `Re-profile` controls, and enriched SVG desk/graph tooltips.
 - [x] **UI Loading Lock & Worker Console Logs (`v0.8.0`):** Full-screen translucent loading overlay + global button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`) across all Streamlit buttons/forms, plus `--console-log` and `--log-level {DEBUG,INFO,WARNING,ERROR}` in `ExecutionLogger`, `WorkerConfig`/`WorkerDaemon`, and `agentdev worker`.
 - [x] **Turbo `LlamaServerClient` (`v0.9.0`):** `cache_prompt: true` + `cached_input_tokens` telemetry, `response_format` (`json_schema`/`json_object`) with HTTP `400`/`422` fallback, `/props` + `/tokenize` real context-budget detection, `stop` sequences for docstrings, and `build_retry_llm_client` (`seed`/`temperature` escalation on retries).
+- [x] **Smart Child Tasks (`v0.10.0`):** Symbol-scoped `coverage-tests` (unique `test_auto_<stem>_<sym>.py`), oversized-scope splitting for `coverage-tests`/`bugfix`/`refactor`, `symbols:` scoping prefix, and `try_split_failed_task()` fallback before marking a multi-symbol `.py` task `FAILED`.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification

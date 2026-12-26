@@ -36,8 +36,10 @@ from .reflection_runner import (
     handle_oversized_scope,
     record_attempt_and_telemetry,
     rollup_parent_subtasks,
+    try_split_failed_task,
     update_worker_heartbeat,
 )
+from .task_dispatch import execute_task as _execute_task
 
 
 @dataclass(frozen=True)
@@ -54,72 +56,6 @@ class GoalRunSummary:
     pr_url: str | None
     pr_mode: str | None
     stop_reason: str | None
-
-
-def _execute_task(
-    toolchain: PythonToolchainAdapter,
-    worktree: Path,
-    task: TaskORM,
-    llm: LlamaServerClient,
-    *,
-    dry_run: bool,
-    retry_feedback: str = "",
-) -> tuple[ToolchainOutcome, int, str]:
-    """Dispatch a single task to `PythonToolchainAdapter`, returning `(outcome, tier, strategy)`."""
-    t_type = task.task_type.strip().lower()
-    tier = max(0, int(task.current_tier))
-    if t_type == "context":
-        output_rel = task.target_path.strip() or "docs/.local_context_digest.md"
-        return toolchain.run_context(worktree, output_rel, dry_run=dry_run), 0, "tier0_tool"
-    if t_type == "lint-fix":
-        return toolchain.run_lint_fix(worktree, task.target_path), 0, "tier0_tool"
-    if t_type == "docstrings":
-        allowed = (
-            frozenset(s.strip() for s in task.target_symbol.split(",") if s.strip())
-            if task.target_symbol
-            else None
-        )
-        return (
-            toolchain.run_docstrings(
-                worktree,
-                task.target_path,
-                llm,
-                dry_run=dry_run,
-                allowed_symbols=allowed,
-            ),
-            max(1, tier),
-            "ast_docstring",
-        )
-    if t_type == "coverage-tests":
-        return (
-            toolchain.run_coverage_tests(worktree, task.target_path, llm),
-            max(1, tier),
-            "isolated_test_file",
-        )
-    if t_type == "docs-draft":
-        output_rel = task.target_symbol or f"docs/drafts/{Path(task.target_path).stem}.md"
-        instr = retry_feedback.strip()
-        return (
-            toolchain.run_docs_draft(
-                worktree,
-                task.target_path,
-                output_rel,
-                llm,
-                instruction=instr,
-                dry_run=dry_run,
-            ),
-            max(1, tier),
-            "docs_draft",
-        )
-    if t_type in ("bugfix", "refactor"):
-        base_instr = task.target_symbol or f"Apply {t_type} to {task.target_path}"
-        instr = f"{base_instr}{retry_feedback}" if retry_feedback else base_instr
-        return (
-            toolchain.run_code_edit(worktree, task.target_path, instr, llm, dry_run=dry_run),
-            max(1, tier),
-            "search_replace",
-        )
-    return ToolchainOutcome(ok=False, detail=f"Unsupported task type: {task.task_type}"), 0, "none"
 
 
 def _next_ready_task(session: Session, goal_id: int) -> TaskORM | None:
@@ -349,6 +285,17 @@ class SingleWorkerRunner:
                     tasks_ok += 1
                     consecutive_failures = 0
                 else:
+                    split_ok, split_msg = try_split_failed_task(
+                        session,
+                        task=task,
+                        worktree=worktree,
+                        max_subtask_depth=self._limits.max_subtask_depth,
+                    )
+                    if split_ok:
+                        self._log_task(task.id, split_msg)
+                        update_worker_heartbeat(session, self._worker_id, active_task_id=None)
+                        session.commit()
+                        continue
                     task.state = TaskState.FAILED.value
                     task.current_tier = final_tier
                     task.blocked_reason = final_outcome.detail[:2000]
