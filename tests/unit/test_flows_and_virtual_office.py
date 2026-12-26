@@ -345,3 +345,133 @@ def test_project_graph_snapshot_svg_delete_and_council_pages(tmp_path: Path) -> 
             assert len(build_project_graph_snapshot(session).edges) == 2
     finally:
         engine.dispose()
+
+
+def test_flow_planner_deterministic_llm_fallback_cloud_and_cli(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import httpx
+
+    from agentdev.application import FlowPlannerService
+    from agentdev.infrastructure.llm import LlamaServerClient
+
+    r_dev = _make_repo(tmp_path / "agentdev", "agentdev", "0.7.0")
+    r_kit = _make_repo(tmp_path / "agentkit", "agentkit", "0.4.0")
+    r_web = _make_repo(tmp_path / "wenna-web", "wenna-web", "1.0.0")
+    home = tmp_path / "home"
+    engine = init_database(home / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            p_repo = ProjectRepository(session)
+            p_dev = p_repo.add("agentdev", "AgentDev", str(r_dev))
+            p_kit = p_repo.add("agentkit", "AgentKit", str(r_kit))
+            p_web = p_repo.add("wenna-web", "Wenna Web", str(r_web))
+            ProjectLinkRepository(session).add_link(p_dev.id, p_kit.id, "depends_on")
+            ProjectLinkRepository(session).add_link(p_web.id, p_kit.id, "consumes_api")
+            session.commit()
+
+            planner = FlowPlannerService()
+            base = planner.propose_deterministic(
+                session,
+                initiator_slug="agentdev",
+                subject_slug="agentkit",
+                objective="Promote multi-tier BudgetRouter",
+            )
+            kinds = [s.kind for s in base.steps]
+            assert FlowStepKind.CONTEXT in kinds
+            assert FlowStepKind.COUNCIL in kinds
+            assert FlowStepKind.HITL_GATE in kinds
+            assert FlowStepKind.ENQUEUE_GOAL in kinds
+            assert FlowStepKind.RIPPLE_TEST in kinds
+
+            # LLM omitting HITL_GATE -> injected automatically + secret redacted
+            seen_prompts: list[str] = []
+
+            def handler_ok(request: httpx.Request) -> httpx.Response:
+                body = json.loads(request.content.decode("utf-8"))
+                seen_prompts.append(body["messages"][1]["content"])
+                proposed = {
+                    "name": "llm-evolve-kit",
+                    "description": "LLM designed flow",
+                    "steps": [
+                        {
+                            "step_id": "s1",
+                            "kind": "COUNCIL",
+                            "params": {
+                                "initiator_slug": "agentdev",
+                                "subject_slug": "agentkit",
+                                "topic": "BudgetRouter",
+                            },
+                        },
+                        {
+                            "step_id": "s2",
+                            "kind": "ENQUEUE_GOAL",
+                            "params": {"from_council": True},
+                        },
+                    ],
+                }
+                return httpx.Response(
+                    200, json={"choices": [{"message": {"content": json.dumps(proposed)}}]}
+                )
+
+            llm_ok = LlamaServerClient(
+                http_client=httpx.Client(transport=httpx.MockTransport(handler_ok))
+            )
+            refined = planner.propose_with_llm(
+                session,
+                llm_ok,
+                initiator_slug="agentdev",
+                subject_slug="agentkit",
+                objective="Audit:\nAPI_KEY=topsecretvalue999",
+                require_hitl=True,
+                cloud_sanitize=True,
+            )
+            assert refined.name == "llm-evolve-kit"
+            assert any(s.kind == FlowStepKind.HITL_GATE for s in refined.steps)
+            assert seen_prompts and "topsecretvalue999" not in seen_prompts[0]
+
+            # Malformed LLM response -> clean fallback to deterministic baseline
+            def handler_bad(_request: httpx.Request) -> httpx.Response:
+                return httpx.Response(
+                    200, json={"choices": [{"message": {"content": "not valid json"}}]}
+                )
+
+            llm_bad = LlamaServerClient(
+                http_client=httpx.Client(transport=httpx.MockTransport(handler_bad))
+            )
+            fallback = planner.propose_with_llm(
+                session,
+                llm_bad,
+                initiator_slug="agentdev",
+                subject_slug="agentkit",
+                objective="Fallback test",
+            )
+            assert fallback.name == "evolve-agentkit"
+    finally:
+        engine.dispose()
+
+    out_file = tmp_path / "out" / "planned.json"
+    rc = main(
+        [
+            "flow",
+            "plan",
+            "--from",
+            "agentdev",
+            "--about",
+            "agentkit",
+            "--objective",
+            "CLI flow plan test",
+            "--output",
+            str(out_file),
+            "--run",
+            "--home",
+            str(home),
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Saved flow" in out
+    assert "status=PAUSED_HITL" in out
+    assert out_file.is_file()

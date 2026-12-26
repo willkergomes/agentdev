@@ -328,6 +328,9 @@ stateDiagram-v2
 Chain context extraction, Persona Councils, human approval gates, goal enqueueing, and consumer ripple tests in a checkpointed JSON file (`utf-8-sig` BOM-safe):
 
 ```powershell
+agentdev flow plan --from agentdev --about agentkit `
+  --objective "Promote multi-tier BudgetRouter & CodeAndEnvRedactor" `
+  --with-llm --output flows/evolve-agentkit.json
 agentdev flow run --file flows/evolve-agentkit.json
 agentdev flow list
 agentdev flow resume 1
@@ -453,6 +456,7 @@ Full visual management without using the CLI (`auto_refresh=False` so form input
 - **Cross-Project Dependency Graph:** Pure SVG directed graph showing all registered repos, colored relation arrows (`depends_on`, `consumes_api`, `shares_spec`, `peer_consumer`), an **Add Project Link** form, and a paginated links table with **Delete Link**.
 - **Configure & Run Persona Council:** Select initiator, subject, optional peer consult list (empty = auto-discover from graph), topic, objective, delivery mode (`propose_only`, `enqueue_planned`, `enqueue_ready`), max turns, and Tier 0 deterministic vs. LLM (`--cloud` sanitization optional).
 - **Council Sessions, Transcript & HITL Apply:** SQL-paginated session list with turn-by-turn transcripts, `synthesis_markdown`, and 1-click **Apply as PLANNED Goals** / **Apply as READY Goals** buttons.
+- **AI & Deterministic Flow Builder:** Propose validated cross-project flow JSON (Tier 0 deterministic or LLM-assisted with optional cloud sanitization and automatic `HITL_GATE` enforcement), preview it, save to `flows/<name>.json`, or click **Run Flow Now**.
 
 ---
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -9,8 +10,10 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.application import FlowPlannerService, FlowRunner
 from agentdev.application.council import PersonaCouncilService
 from agentdev.domain.council import CouncilDeliveryMode, ProjectRelation
+from agentdev.domain.flows import flow_definition_to_dict, validate_flow_definition
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.db.repositories_council import ProjectLinkRepository
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
@@ -208,3 +211,67 @@ def render_graph_and_council_page(
     render_table_pagination(
         st, key_prefix="council_sessions", meta=s_meta, default_page_size=10
     )
+
+    st.divider()
+    st.subheader("AI & Deterministic Flow Builder")
+    if len(slugs) >= 2:
+        with st.form("flow_builder_form"):
+            f1, f2 = st.columns(2)
+            f_init = f1.selectbox("Initiator (--from)", slugs, key="fb_init")
+            f_subj = f2.selectbox("Subject (--about)", slugs, index=1, key="fb_subj")
+            f_obj = st.text_input("Flow objective (optional)", key="fb_obj")
+            f3, f4, f5, f6 = st.columns(4)
+            f_hitl = f3.checkbox("Require HITL Gate", value=True, key="fb_hitl")
+            f_ripple = f4.checkbox("Include Ripple Tests", value=True, key="fb_ripple")
+            f_llm = f5.checkbox("Use LLM planner", value=False, key="fb_use_llm")
+            f_cloud = f6.checkbox("Sanitize for Cloud", value=False, key="fb_cloud")
+            u1, u2 = st.columns(2)
+            f_url = u1.text_input("Planner Base URL", value=DEFAULT_LLAMA_BASE_URL, key="fb_url")
+            f_model = u2.text_input("Planner Model", value="local-model", key="fb_model")
+            if st.form_submit_button("Propose Flow"):
+                planner = FlowPlannerService()
+                with (
+                    st.spinner("Designing declarative flow..."),
+                    factory() as session,
+                ):
+                    if f_llm:
+                        client = LlamaServerClient(base_url=f_url, model=f_model)
+                        defn = planner.propose_with_llm(
+                            session,
+                            client,
+                            initiator_slug=f_init,
+                            subject_slug=f_subj,
+                            objective=f_obj.strip(),
+                            require_hitl=f_hitl,
+                            include_ripple=f_ripple,
+                            cloud_sanitize=f_cloud,
+                        )
+                    else:
+                        defn = planner.propose_deterministic(
+                            session,
+                            initiator_slug=f_init,
+                            subject_slug=f_subj,
+                            objective=f_obj.strip(),
+                            require_hitl=f_hitl,
+                            include_ripple=f_ripple,
+                        )
+                st.session_state["last_proposed_flow"] = flow_definition_to_dict(defn)
+
+        cached_flow = st.session_state.get("last_proposed_flow")
+        if isinstance(cached_flow, dict):
+            rendered = json.dumps(cached_flow, indent=2)
+            st.code(rendered, language="json")
+            default_name = f"flows/{cached_flow.get('name', 'proposed-flow')}.json"
+            out_path_str = st.text_input("Save path", value=default_name, key="fb_save_path")
+            a1, a2 = st.columns(2)
+            if a1.button("Save Flow JSON", key="fb_save_btn"):
+                out_p = Path(out_path_str).expanduser()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(rendered + "\n", encoding="utf-8", newline="\n")
+                st.success(f"Saved flow JSON to `{out_p}`.")
+            if a2.button("Run Flow Now", key="fb_run_btn"):
+                defn_run = validate_flow_definition(cached_flow)
+                run_obj = FlowRunner(factory, logs_dir=logs_dir).run_flow(defn_run)
+                st.success(f"Flow #{run_obj.id} started -> status `{run_obj.status}`.")
+    else:
+        st.info("Register at least two projects to propose a cross-project flow.")

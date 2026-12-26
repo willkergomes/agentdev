@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
-from agentdev.application import unlock_worker
+from agentdev.application import FlowPlannerService, unlock_worker
 from agentdev.application.flows import FlowRunner
+from agentdev.domain.flows import flow_definition_to_dict
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories_council import FlowRunRepository
@@ -105,6 +107,71 @@ def cmd_flow_resume(args: argparse.Namespace) -> int:
         if run.error_message:
             print(f"Error: {run.error_message}")
             return 1
+        return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+
+
+def cmd_flow_plan(args: argparse.Namespace) -> int:
+    """Propose a validated cross-project flow JSON (deterministic or LLM-assisted)."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    llm = (
+        LlamaServerClient(base_url=args.base_url, model=args.model)
+        if args.with_llm
+        else None
+    )
+    engine = init_database(paths.db_path)
+    try:
+        factory = create_session_factory(engine)
+        planner = FlowPlannerService()
+        with factory() as session:
+            if llm is not None:
+                definition = planner.propose_with_llm(
+                    session,
+                    llm,
+                    initiator_slug=args.from_slug,
+                    subject_slug=args.about_slug,
+                    objective=args.objective or "",
+                    consult_slugs=tuple(args.consult or ()),
+                    require_hitl=not args.no_hitl,
+                    include_ripple=not args.no_ripple,
+                    cloud_sanitize=bool(args.cloud),
+                )
+            else:
+                definition = planner.propose_deterministic(
+                    session,
+                    initiator_slug=args.from_slug,
+                    subject_slug=args.about_slug,
+                    objective=args.objective or "",
+                    consult_slugs=tuple(args.consult or ()),
+                    require_hitl=not args.no_hitl,
+                    include_ripple=not args.no_ripple,
+                )
+
+        rendered = json.dumps(flow_definition_to_dict(definition), indent=2)
+        if args.output:
+            out_path = Path(args.output).expanduser().resolve()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(rendered + "\n", encoding="utf-8", newline="\n")
+            print(f"Saved flow '{definition.name}' -> {out_path}")
+        else:
+            print(rendered)
+
+        if args.run:
+            runner = FlowRunner(factory, logs_dir=paths.logs_dir)
+            run = runner.run_flow(definition, llm_client=llm, cloud_sanitize=bool(args.cloud))
+            print(
+                f"Flow #{run.id} ({run.name}) | status={run.status} | "
+                f"step={run.current_step_index}/{len(definition.steps)}"
+            )
+            return 0 if run.status != "FAILED" else 1
         return 0
     except ValueError as exc:
         print(f"Error: {exc}")

@@ -29,7 +29,7 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
-from .commands_flow import cmd_flow_list, cmd_flow_resume, cmd_flow_run, cmd_worker
+from .commands_flow import cmd_flow_list, cmd_flow_plan, cmd_flow_resume, cmd_flow_run, cmd_worker
 from .commands_goal import (
     cmd_goal_add,
     cmd_goal_import_queue,
@@ -173,6 +173,21 @@ def build_parser() -> argparse.ArgumentParser:
     f_resume.add_argument("--model", default="local-model")
     f_resume.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
     _add_home_arg(f_resume)
+
+    f_plan = flow_sub.add_parser("plan", help="Propose a declarative flow JSON via Tier 0 / LLM.")
+    f_plan.add_argument("--from", dest="from_slug", required=True)
+    f_plan.add_argument("--about", dest="about_slug", required=True)
+    f_plan.add_argument("--consult", action="append", default=[])
+    f_plan.add_argument("--objective", default=None)
+    f_plan.add_argument("--no-hitl", action="store_true")
+    f_plan.add_argument("--no-ripple", action="store_true")
+    f_plan.add_argument("--with-llm", action="store_true")
+    f_plan.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    f_plan.add_argument("--model", default="local-model")
+    f_plan.add_argument("--cloud", action="store_true")
+    f_plan.add_argument("--output", type=Path, default=None)
+    f_plan.add_argument("--run", action="store_true")
+    _add_home_arg(f_plan)
 
     goal_p = sub.add_parser("goal", help="Create, import, and list execution goals.")
     goal_sub = goal_p.add_subparsers(dest="goal_command", required=True)
@@ -383,6 +398,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_flow_list(args)
         if args.flow_command == "resume":
             return cmd_flow_resume(args)
+        if args.flow_command == "plan":
+            return cmd_flow_plan(args)
     if args.command == "goal":
         if args.goal_command == "add":
             return cmd_goal_add(args)

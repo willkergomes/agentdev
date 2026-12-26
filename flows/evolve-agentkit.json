@@ -1,0 +1,77 @@
+{
+    "name": "evolve-agentkit-v05",
+    "description": "Audit agentdev & wenna-web usage of agentkit 0.4.0, run a 3-repo Persona Council, pause for HITL approval, enqueue planned updates, and run consumer ripple checks.",
+    "steps": [
+        {
+            "step_id": "pack_agentkit",
+            "kind": "CONTEXT",
+            "params": {
+                "project_slug": "agentkit"
+            }
+        },
+        {
+            "step_id": "pack_agentdev",
+            "kind": "CONTEXT",
+            "params": {
+                "project_slug": "agentdev",
+                "subject_package": "agentkit"
+            }
+        },
+        {
+            "step_id": "pack_wenna",
+            "kind": "CONTEXT",
+            "params": {
+                "project_slug": "wenna-web",
+                "subject_package": "agentkit"
+            }
+        },
+        {
+            "step_id": "council_v05",
+            "kind": "COUNCIL",
+            "params": {
+                "initiator_slug": "agentdev",
+                "subject_slug": "agentkit",
+                "consult_slugs": [
+                    "wenna-web"
+                ],
+                "topic": "Promote multi-tier BudgetRouter & CodeAndEnvRedactor to agentkit v0.5.0",
+                "objective": "Identify additive APIs needed by agentdev (gateway.py, safety.py) while keeping full backward compatibility with wenna-web (agentkit_adapter.py, quota_ledger.py, purchase_drafts.py).",
+                "delivery_mode": "propose_only",
+                "max_turns": 4
+            }
+        },
+        {
+            "step_id": "human_signoff",
+            "kind": "HITL_GATE",
+            "params": {
+                "message": "Review Council synthesis in Graph & Council UI, then click Resume Flow to materialize goals."
+            }
+        },
+        {
+            "step_id": "enqueue_roadmap",
+            "kind": "ENQUEUE_GOAL",
+            "params": {
+                "from_council": true,
+                "mode": "enqueue_planned"
+            }
+        },
+        {
+            "step_id": "ripple_agentdev",
+            "kind": "RIPPLE_TEST",
+            "params": {
+                "project_slug": "agentdev",
+                "pytest_args": [
+                    "tests/unit/test_escalation_and_safety.py"
+                ]
+            }
+        },
+        {
+            "step_id": "ripple_wenna",
+            "kind": "RIPPLE_TEST",
+            "params": {
+                "project_slug": "wenna-web",
+                "dry_run": true
+            }
+        }
+    ]
+}
