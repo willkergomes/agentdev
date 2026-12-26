@@ -372,21 +372,47 @@ def render_app() -> None:
             pr_svc = DeliveryLifecycleService(
                 factory, worktrees_root=paths.worktrees_dir, logs_dir=paths.logs_dir
             )
-            if st.button("Reconcile Open PRs & Cleanup", type="primary", key="pr_reconcile_btn"):
-                res_list = pr_svc.reconcile_open_prs(auto_cleanup=True)
-                st.success(f"Reconciled {len(res_list)} open PR delivery(s).")
+            fb = st.session_state.get("pr_last_feedback")
+            if fb:
+                st.info(fb)
+            if st.button(
+                "Reconcile Open PRs & Cleanup",
+                type="primary",
+                help="Checks PR_OPEN rows on GitHub (gh/PAT); cleans merged/closed worktrees.",
+                key="pr_reconcile_btn",
+            ):
+                with st.spinner("Checking open PRs on GitHub and cleaning merged/closed..."):
+                    res_list = pr_svc.reconcile_open_prs(auto_cleanup=True)
+                msg = (
+                    "No PR_OPEN deliveries to reconcile."
+                    if not res_list
+                    else " | ".join(
+                        f"#{r.delivery_id}: {r.status} ({r.detail})" for r in res_list
+                    )
+                )
+                st.session_state["pr_last_feedback"] = msg
                 st.rerun()
             pc1, pc2, pc3 = st.columns([1, 1.2, 1.2])
             sel_del_id = int(
                 pc1.number_input("Delivery ID", min_value=1, step=1, value=1, key="pr_del_id")
             )
-            if pc2.button("Push & Open PR", key="pr_push_btn"):
-                r_push = pr_svc.push_and_open_pr(sel_del_id)
-                st.info(f"#{r_push.delivery_id}: {r_push.status} — {r_push.detail}")
+            if pc2.button("Push & Open PR", help="Push branch & open Draft PR.", key="pr_push_btn"):
+                with st.spinner(f"Pushing delivery #{sel_del_id} and opening Draft PR..."):
+                    r_push = pr_svc.push_and_open_pr(sel_del_id)
+                st.session_state["pr_last_feedback"] = (
+                    f"#{r_push.delivery_id}: {r_push.status} — {r_push.detail}"
+                )
                 st.rerun()
-            if pc3.button("Clean Worktree & Branch", key="pr_clean_btn"):
-                r_cln = pr_svc.cleanup_delivery(sel_del_id)
-                st.info(f"#{r_cln.delivery_id}: {r_cln.status} — {r_cln.detail}")
+            if pc3.button(
+                "Clean Worktree & Branch",
+                help="Remove worktree & delete local agentdev/* branch.",
+                key="pr_clean_btn",
+            ):
+                with st.spinner(f"Cleaning delivery #{sel_del_id}..."):
+                    r_cln = pr_svc.cleanup_delivery(sel_del_id)
+                st.session_state["pr_last_feedback"] = (
+                    f"#{r_cln.delivery_id}: {r_cln.status} — {r_cln.detail}"
+                )
                 st.rerun()
 
     elif active_page == "Plan & Build":

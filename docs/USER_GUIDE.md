@@ -11,7 +11,7 @@ Complete operational reference for running `agentdev` as an autonomous, multi-pr
 ```mermaid
 flowchart TB
     subgraph Control["Control Plane (Optional)"]
-        UI["agentdev ui (Streamlit · 5 core + 2 pluggable pages)"]
+        UI["agentdev ui (Streamlit · 5 task-oriented workspaces)"]
         CLI["agentdev CLI (init, project, goal, logs)"]
     end
 
@@ -395,87 +395,78 @@ All monetary telemetry (`actual_cost_micro_usd` and `baseline_cloud_cost_micro_u
 
 ---
 
-## 5. Streamlit Control Plane (`agentdev ui`) — Screen-by-Screen Guide
+## 5. Streamlit Control Plane (`agentdev ui`) — 5-Workspace Guide
 
 Install the optional UI extra first:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[ui]"
-agentdev ui --port 8501
+agentdev ui --port 8501 --refresh 10
 ```
 
 If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warning instructing you to run `agentdev init`.
 
 ### Global Header & Sidebar
 
-- **Top KPI Bar (4 metrics):**
-  - **Cloud Tokens Saved:** Total tokens executed at Tier 0/1 instead of frontier cloud.
-  - **Actual Spend:** Total recorded spend in USD (converted from integer `micro_usd`).
-  - **Frontier Avoided:** Estimated frontier cloud cost avoided by completing work locally.
-  - **Blocked (HITL):** Count of tasks currently in `BLOCKED_HUMAN` awaiting your decision.
-- **Sidebar (`Live Auto-Refresh` & `Worker Controls`):**
-  - **Auto-refresh active page toggle + Interval selector (`5s`, `10s`, `15s`, `30s`, `60s`) + `Refresh Now`:** Uses Streamlit's native `@st.fragment(run_every=...)` on a single active page selector (`st.radio`), so only the visible page refreshes while forms (`Register New Repository`, `Manual Goal`, `AI Planner`, `Cancel Goal`) preserve user input.
-  - **Pause All Workers / Resume All Workers:** Enqueues declarative `PAUSE` / `RESUME` commands into `control_commands`.
-  - **Parallel slots (1–8) & Cooldown (s) (0–600) + `Apply Worker Config`:** Enqueues `UPDATE_CONFIG`, picked up live by running workers on their next tick.
-  - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, PID liveness badge (`ALIVE` / `DEAD PID` / `REMOTE`), local LLM health (`ONLINE` / `OFFLINE`), heartbeat time, active task summary, and `STALE?` alert. Each worker includes a **`Manage / Unlock`** expander to either **Unlock Worker State** (choosing `READY` or `FAILED` for the stuck task) or explicitly **Force Kill PID & Unlock** (only shown for live local PIDs after confirmation).
+- **Top KPI Bar (4 metrics):** `Cloud Tokens Saved`, `Actual Spend` (`micro_usd`), `Frontier Avoided`, and `Blocked (HITL)`.
+- **Sidebar (`Live Auto-Refresh`, `Worker Controls` & `Workers`):**
+  - **Live Auto-Refresh:** Toggle active-view auto-refresh (`@st.fragment`), choose interval (`5s`–`60s`), or click `Refresh Now`.
+  - **Worker Controls:** Side-by-side **`Pause All`** / **`Resume All`** buttons plus a collapsible **`Worker Settings`** expander (`Parallel slots`, `Cooldown (s)`, `Apply Config`).
+  - **Workers (Live Status + 2-Level Unlock):** Each worker card shows `status`, PID badge (`ALIVE` / `DEAD PID` / `REMOTE`), LLM health (`ONLINE` / `OFFLINE`), heartbeat time (`hb`), active task (`↳ Running: ...`), and `STALE?` alert. Expanding **`Manage / Unlock`** lets you:
+    1. **Unlock Worker State:** choose `Re-queue task (READY)` or `Skip task (FAILED)`.
+    2. **Force Kill PID & Unlock:** shown only for live local PIDs after explicit confirmation.
+- **Contextual Pagination (all list views):** Hidden when empty; compact caption when `<= 10` rows on 1 page; **`◀ Prev` | `Showing X-Y of Z (Page P/T)` | `Next ▶` | `Rows/page`** placed directly below the table when larger.
 
-- **Contextual Pagination (all list views):** Empty lists hide pagination controls; short lists (`<= 10` rows on a single page) show only a compact caption (`Showing 1-6 of 6`); larger tables display **`◀ Prev`**, **`Showing X-Y of Z (Page P/T)`**, **`Next ▶`**, and **`Rows/page`** **directly below** the table or list they control.
+### Workspace 1: `Overview & Office` *(default landing view)*
 
-### Tab 1: `Portfolio & Controls`
+- **2D Virtual Office (SVG):** Clip-free responsive floorplan (`preserveAspectRatio="xMidYMid meet"`) with **Normal / `⛶ Fullscreen` / `— Minimize`** controls and a native monitor fullscreen button (`⛶`) inside the frame.
+  - **Workstations (Projects):** One desk per registered repo; `BUSY` workers appear seated with a pulsing **`W`** badge.
+  - **Meeting Room / QA Bench / HITL Desk / Coffee Lounge:** Live council personas with speech bubbles, empty-zone hints when idle, native `<title>` hover tooltips on every zone/desk/avatar, and a separated **Status** + **Personas & Acronyms** legend.
+- **Latest Council Speech Log:** Bordered turn cards below the floorplan.
+- **Recent Declarative Flow Runs:** Paginated table with **`Resume Selected Flow`** for `PAUSED_HITL` runs.
 
-- Displays a summary table of all registered repositories (slug, local path, default branch, language, max tier, active state, and task/goal counts).
-- **Register New Repository form:** Input `Slug`, `Local path`, `Prompt language` (`en`, `pt-br`, `es`), and `Max tier` (`0`–`3`). Automatically detects `.venv` Python on registration.
+### Workspace 2: `Projects & Queue`
 
-### Tab 2: `Queue Builder & AI Planner`
+Three focused sub-tabs:
+- **`Live Queue & Subtasks`:** SQL-paginated queue across all tasks with **Project** & **State** filters and a collapsible **`Cancel a Goal`** control.
+- **`Registered Projects`:** Portfolio table plus a collapsible **`Register New Repository`** form (auto-detects `.venv`).
+- **`Deliveries & PRs`:** Paginated `git_deliveries` table (`commits_count`, `pushed`, `status`, `pr_url`) with spinner & persistent feedback:
+  - **`Reconcile Open PRs & Cleanup`:** Checks every `PR_OPEN` delivery on GitHub (`gh` CLI or `AGENTDEV_GITHUB_PAT`). When a PR is `MERGED` or `CLOSED`, removes the isolated worktree, deletes the local `agentdev/*` branch, and updates delivery/goal status (`MERGED_CLEANED` / `CLOSED_CLEANED`). Leaves `OPEN` and `UNKNOWN` deliveries untouched.
+  - **`Push & Open PR` / `Clean Worktree & Branch`:** Manual actions for any selected `Delivery ID`.
 
-- **Manual Goal & Directory Queue form:** Select project, task type (all 7 types), target file or directory (auto-expands Python files for `lint-fix`, `docstrings`, and `coverage-tests`), branch group, and optional `Push branch & open Draft PR`.
-- **AI & Deterministic Queue Planner:** Pick a project, scope directory (default `src`), and optional objective. Toggle `Use LLM planner (with Tier 0 fallback)` and configure base URL/model. Click **Analyze & Propose Queue** to preview a table with `task_type`, `target_path`, `recommended_tier`, `recommended_depth`, `priority`, and `rationale`. Click **Enqueue Proposed Queue** to persist it as a ready goal.
+### Workspace 3: `Plan & Build`
 
-### Tab 3: `Live Queue & Subtasks`
+Two sub-tabs (`auto_refresh=False` so inputs stay untouched):
+- **`Manual Goal`:** Create single-file or directory-expanded goals (`Push branch & open Draft PR` defaults to checked).
+- **`AI Queue Planner`:** Preview deterministic or LLM-assisted task proposals with tier/depth/priority and enqueue in 1 click.
 
-- Displays the live task queue across all projects (including subtask hierarchy, states, tiers, priorities, and target paths).
-- **Cancel Goal control:** Enter a `Goal ID to cancel` and click **Cancel Goal** to enqueue a `CANCEL_GOAL` command.
+### Workspace 4: `Logs & FinOps`
 
-### Tab 4: `Live Logs & Diff Inspector`
+Two auto-refreshed sub-tabs:
+- **`Live Logs & Diffs`:** Side-by-side redacted worker/task logs plus `Filter by Task ID` and paginated **Recent Attempts — Diff & Gate Inspector**.
+- **`FinOps & HITL Approvals`:** Total calls, secrets/PII redacted counter, tier bar chart, and paginated `BLOCKED_HUMAN` approval cards.
 
-- **Worker Logs & Task Logs (side-by-side):** Select any available worker or task ID to inspect the latest 120 secret-redacted log lines.
-- **Recent Attempts — Diff & Gate Inspector:** Expandable cards for the 20 most recent execution attempts showing attempt number, tier, edit strategy, outcome, reflection decision, duration, diff lines changed, error summary (when failed), syntax-highlighted `diff_unified`, and per-gate results (`PASS`/`FAIL`, exit code, duration, stderr excerpt).
+### Workspace 5: `Ecosystem (Graph, Council & Flows)`
 
-### Tab 5: `FinOps & HITL`
-
-- Shows **Total LLM calls**, **Secrets/PII redacted before cloud**, and a **Tier bar chart** (`Tier 0`–`Tier 3`).
-- **Human-in-the-Loop Approvals:** Expand each `BLOCKED_HUMAN` task to read its `blocked_reason` and choose:
-  - **Approve Next Tier:** Enqueues `APPROVE_TIER_ESCALATION` (capped at Tier 3).
-  - **Retry Same Tier:** Enqueues `RETRY_TASK` to re-run at the current tier.
-
-### Pluggable Page: `Virtual Office (2D)` (`v0.7.0`)
-
-Lightweight, zero-JS-build pure SVG floorplan embedded in `agentdev ui` and auto-refreshed on the active page via `@st.fragment`:
-- **Workstations (Projects):** One desk per registered repository showing live `active` / `blocked` task counts and status color (`IDLE` green, `BUSY` blue, `BLOCKED` amber).
-- **Meeting Room (Council):** Persona avatars from the latest `council_sessions` row displaying real speech bubbles with each turn's summary.
-- **QA Bench / HITL Desk / Coffee Lounge:** Workers move between verifying tasks, alerting on `BLOCKED_HUMAN` approvals (pulsing amber), and resting when `IDLE`/`PAUSED`.
-- Below the floorplan: **Latest Council Speech Log** and **Recent Declarative Flow Runs** table (with **Resume Selected Flow** for `PAUSED_HITL` runs).
-
-### Pluggable Page: `Graph & Council`
-
-Full visual management without using the CLI (`auto_refresh=False` so form inputs are never cleared while editing):
-- **Cross-Project Dependency Graph:** Pure SVG directed graph showing all registered repos, colored relation arrows (`depends_on`, `consumes_api`, `shares_spec`, `peer_consumer`), an **Add Project Link** form, and a paginated links table with **Delete Link**.
-- **Configure & Run Persona Council:** Select initiator, subject, optional peer consult list (empty = auto-discover from graph), topic, objective, delivery mode (`propose_only`, `enqueue_planned`, `enqueue_ready`), max turns, and Tier 0 deterministic vs. LLM (`--cloud` sanitization optional).
-- **Council Sessions, Transcript & HITL Apply:** SQL-paginated session list with turn-by-turn transcripts, `synthesis_markdown`, and 1-click **Apply as PLANNED Goals** / **Apply as READY Goals** buttons.
-- **AI & Deterministic Flow Builder:** Propose validated cross-project flow JSON (Tier 0 deterministic or LLM-assisted with optional cloud sanitization and automatic `HITL_GATE` enforcement), preview it, save to `flows/<name>.json`, or click **Run Flow Now**.
+Three focused sub-tabs (`auto_refresh=False`):
+- **`Dependency Graph`:** Pure SVG directed graph, **Add Project Link** form, and paginated links table with **Delete Link**.
+- **`Persona Council`:** Configure & run bounded cross-project debates (auto-discovers peers when consult list is empty) and inspect/apply paginated sessions (`PLANNED` or `READY` goals).
+- **`Flow Builder`:** Propose validated cross-project flow JSON (Tier 0 deterministic or LLM with secret-safe cloud sanitization & automatic `HITL_GATE`), preview, **Save Flow JSON** (e.g., `flows/evolve-agentkit.json`), or **Run Flow Now**.
 
 ---
 
 ## 6. Overnight Operations & Troubleshooting
 
-- **Protected branch & path invariants:** `agentdev` never mutates your main working tree and refuses to push to `main`, `master`, `production`, or `develop`. Changes always land on `agentdev/<date>-<group>` inside `~/.agentdev/worktrees/<slug>/`.
-- **Local LLM (`llama-server`) timeouts:** Unattended runs use a dedicated `>= 180s` timeout and explicit `max_tokens` (`1536`) tailored for `~18 tk/s` local 7B–14B models. If a worker reports `OFFLINE`, verify your server is listening on `--base-url` (default `http://127.0.0.1:8080/v1`).
-- **Handling `BLOCKED_HUMAN` tasks:** Open Tab 5 (`FinOps & HITL`) in `agentdev ui` (or inspect `agentdev logs --task <id>` and Tab 4 diffs) to diagnose why a task stopped before approving escalation or retrying.
-- **Cleaning stale worktrees:** After merging or closing a Draft PR, prune unused worktrees from the target repo:
+- **Protected branch & path invariants:** `agentdev` never mutates your main working tree and refuses to push or delete `main`, `master`, `production`, or `develop`. Changes always land on `agentdev/<date>-<group>` inside `~/.agentdev/worktrees/<slug>/`.
+- **SQLite WAL lock resilience:** Engine uses `NullPool`, `PRAGMA busy_timeout=30000`, and `run_with_sqlite_retry`; Persona Council uses strictly short-lived transactions (no open DB lock during LLM calls).
+- **Automatic orphan recovery & self-healing:** On startup, `WorkerDaemon` recovers orphaned tasks left by stopped/dead workers back to `READY` and picks up `PLANNED`, `READY`, and `RUNNING` goals. Directory targets for `context` safely write `docs/repo_context.md`, and generated coverage tests run `ruff check --fix` before the final gate.
+- **Local LLM (`llama-server`) timeouts:** Unattended runs use a dedicated `>= 180s` timeout and explicit `max_tokens` (`1536`) tailored for `~18 tk/s` local 7B–14B models.
+- **Handling `BLOCKED_HUMAN` tasks:** Open **`Logs & FinOps` → `FinOps & HITL Approvals`** to inspect `blocked_reason` before approving escalation or retrying.
+- **Cleaning stale worktrees:** Use **`Projects & Queue` → `Deliveries & PRs` → `Reconcile Open PRs & Cleanup`** (or `agentdev pr reconcile` / `agentdev pr cleanup <id>`). For manual git cleanup:
   ```powershell
   git -C D:\Projects\my-app worktree list
   git -C D:\Projects\my-app worktree remove C:\Users\<you>\.agentdev\worktrees\my-app\agentdev-YYYY-MM-DD-group
   git -C D:\Projects\my-app worktree prune
   ```
-- **Windows UTF-8 BOM JSON files:** `agentdev goal import-queue` and config loaders read JSON with `encoding="utf-8-sig"`, so queue files generated by Windows PowerShell 5.1 (`Out-File` / `Set-Content`) work without manual conversion.
-- **Draft PR delivery fallbacks:** When `--push-and-pr` is enabled, `GhCliPullRequestAdapter` tries (1) `gh` CLI, (2) GitHub REST API via `AGENTDEV_GITHUB_PAT`, and (3) a safe manual compare URL printed to logs/CLI so a missing token never drops committed work.
+- **Windows UTF-8 BOM JSON files:** `agentdev goal import-queue`, `flow run`, and config loaders read JSON with `encoding="utf-8-sig"`, tolerating Windows PowerShell 5.1 UTF-8 BOM.
+- **Draft PR delivery fallbacks:** When `--push-and-pr` is enabled, `GhCliPullRequestAdapter` tries (1) `gh` CLI, (2) GitHub REST API via `AGENTDEV_GITHUB_PAT`, and (3) a safe manual compare URL fallback.
