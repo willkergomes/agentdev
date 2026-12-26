@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
+from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
@@ -76,19 +77,61 @@ def _render_kpis(st: Any, factory: sessionmaker[Session]) -> None:
     st.caption(f"Last updated: {datetime.now().strftime('%H:%M:%S')}")
 
 
-def _render_workers_status(st: Any, factory: sessionmaker[Session]) -> None:
+def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Path) -> None:
     with factory() as session:
         workers = load_workers(session)
     for w in workers:
         health = "ONLINE" if w.llm_local_healthy else "OFFLINE"
         hb_str = w.last_heartbeat_at.strftime("%H:%M:%S")
+        pid_badge = (
+            "REMOTE" if w.pid_alive is None else ("ALIVE" if w.pid_alive else "DEAD PID")
+        )
         stale_badge = " · **STALE?**" if w.is_stale else ""
         st.write(
-            f"**{w.worker_id}** · `{w.status}` · LLM: `{health}` "
+            f"**{w.worker_id}** · `{w.status}` · `{pid_badge}` · LLM: `{health}` "
             f"(P={w.parallel_slots}, hb={hb_str}){stale_badge}"
         )
         if w.active_task_summary:
             st.caption(f"↳ Running: {w.active_task_summary}")
+        with st.expander(f"Manage / Unlock {w.worker_id}"):
+            action_label = st.radio(
+                "Stuck task action",
+                ["Re-queue task (READY)", "Skip task (FAILED)"],
+                key=f"unlock_action_{w.worker_id}",
+            )
+            action: Literal["requeue", "fail"] = (
+                "fail" if action_label.startswith("Skip") else "requeue"
+            )
+            if st.button("Unlock Worker State", key=f"unlock_{w.worker_id}"):
+                res = unlock_worker(
+                    factory,
+                    w.worker_id,
+                    task_action=action,
+                    force_kill=False,
+                    logs_dir=logs_dir,
+                )
+                st.success(res.note)
+                st.rerun()
+            if w.pid_alive is True:
+                st.warning(f"PID {w.pid} is still running locally.")
+                confirm = st.checkbox(
+                    "Confirm force kill PID",
+                    key=f"confirm_kill_{w.worker_id}",
+                )
+                if st.button(
+                    "Force Kill PID & Unlock",
+                    disabled=not confirm,
+                    key=f"kill_{w.worker_id}",
+                ):
+                    res = unlock_worker(
+                        factory,
+                        w.worker_id,
+                        task_action=action,
+                        force_kill=True,
+                        logs_dir=logs_dir,
+                    )
+                    st.success(res.note)
+                    st.rerun()
 
 
 def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
@@ -224,7 +267,7 @@ def render_app() -> None:
             st.success("Queued UPDATE_CONFIG command.")
         st.caption(f"DB: `{paths.db_path}`")
 
-        _run_fragment(st, run_every, lambda: _render_workers_status(st, factory))
+        _run_fragment(st, run_every, lambda: _render_workers_status(st, factory, paths.logs_dir))
 
     _run_fragment(st, run_every, lambda: _render_kpis(st, factory))
 

@@ -1,15 +1,17 @@
-"""CLI handlers for `agentdev flow run/list/resume`."""
+"""CLI handlers for `agentdev flow run/list/resume` and `agentdev worker`."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from agentdev.application import unlock_worker
 from agentdev.application.flows import FlowRunner
-from agentdev.infrastructure.config import resolve_agentdev_home
+from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories_council import FlowRunRepository
 from agentdev.infrastructure.llm import LlamaServerClient
+from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
 
 def cmd_flow_run(args: argparse.Namespace) -> int:
@@ -107,5 +109,53 @@ def cmd_flow_resume(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"Error: {exc}")
         return 1
+    finally:
+        engine.dispose()
+
+
+def cmd_worker(args: argparse.Namespace) -> int:
+    """Run the background worker daemon loop, or unlock a stuck worker."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    ensure_runtime_dirs(paths)
+    engine = init_database(paths.db_path)
+    try:
+        if args.unlock:
+            try:
+                unlock_res = unlock_worker(
+                    create_session_factory(engine),
+                    args.unlock,
+                    task_action="fail" if args.skip_task else "requeue",
+                    force_kill=bool(args.force_kill),
+                    logs_dir=paths.logs_dir,
+                )
+            except ValueError as exc:
+                print(f"Error: {exc}")
+                return 1
+            print(unlock_res.note)
+            return 0
+        window = parse_active_window(args.window) if args.window else None
+        daemon = WorkerDaemon(
+            create_session_factory(engine),
+            worktrees_root=paths.worktrees_dir,
+            logs_dir=paths.logs_dir,
+            config=WorkerConfig(
+                worker_id=args.worker_id,
+                parallel_slots=args.parallel,
+                cooldown_seconds=args.cooldown,
+                active_window=window,
+                low_priority=not args.no_low_priority,
+                base_url=args.base_url,
+                model=args.model,
+            ),
+        )
+        if args.once:
+            res = daemon.run_single_tick()
+            print(
+                f"Worker tick: status={res.worker_status} "
+                f"commands={res.commands_applied} goals={res.goals_executed}"
+            )
+            return 0
+        daemon.run_forever()
+        return 0
     finally:
         engine.dispose()

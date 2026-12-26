@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from agentdev.application.worker_recovery import is_local_pid_alive
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import (
     AttemptORM,
@@ -82,6 +83,7 @@ class WorkerSnapshot:
     active_task_id: int | None = None
     active_task_summary: str | None = None
     is_stale: bool = False
+    pid_alive: bool | None = None
 
 
 def load_portfolio_snapshot(session: Session) -> list[ProjectSnapshot]:
@@ -241,46 +243,7 @@ def load_recent_attempts(
     limit: int = 30,
 ) -> list[AttemptInspectRow]:
     """Load recent attempts with diffs and deterministic gate outputs."""
-    stmt = select(AttemptORM).order_by(AttemptORM.id.desc()).limit(limit)
-    if task_id is not None:
-        stmt = (
-            select(AttemptORM)
-            .where(AttemptORM.task_id == task_id)
-            .order_by(AttemptORM.attempt_no.desc(), AttemptORM.id.desc())
-            .limit(limit)
-        )
-    attempts = list(session.scalars(stmt).all())
-    rows: list[AttemptInspectRow] = []
-    for att in attempts:
-        gates = list(
-            session.scalars(select(GateRunORM).where(GateRunORM.attempt_id == att.id)).all()
-        )
-        rows.append(
-            AttemptInspectRow(
-                attempt_id=att.id,
-                task_id=att.task_id,
-                attempt_no=att.attempt_no,
-                tier=att.tier,
-                edit_strategy=att.edit_strategy,
-                outcome=att.outcome,
-                reflection_decision=att.reflection_decision,
-                diff_lines_changed=att.diff_lines_changed,
-                diff_unified=att.diff_unified,
-                error_summary=att.error_summary,
-                duration_ms=att.duration_ms,
-                gates=tuple(
-                    GateRunRow(
-                        gate_name=g.gate_name,
-                        passed=g.passed,
-                        exit_code=g.exit_code,
-                        duration_ms=g.duration_ms,
-                        stdout_excerpt=g.stdout_excerpt,
-                        stderr_excerpt=g.stderr_excerpt,
-                    )
-                    for g in gates
-                ),
-            )
-        )
+    rows, _ = load_recent_attempts_page(session, page=1, page_size=limit, task_id=task_id)
     return rows
 
 
@@ -313,6 +276,7 @@ def load_workers(session: Session, *, stale_after_seconds: int = 600) -> list[Wo
                 active_task_id=w.active_task_id,
                 active_task_summary=task_summary,
                 is_stale=is_stale,
+                pid_alive=is_local_pid_alive(w.hostname, w.pid),
             )
         )
     return snapshots

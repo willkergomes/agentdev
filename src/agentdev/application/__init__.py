@@ -10,6 +10,7 @@ from .planner import ProposedTask, QueuePlannerService
 from .queue_importer import QueueImportResult, expand_target_paths, import_json_queue
 from .runner import GoalRunSummary, SingleWorkerRunner
 from .splitter import SymbolChunk, plan_ast_chunks, split_task_into_subtasks
+from .worker_recovery import UnlockResult, is_local_pid_alive, unlock_worker
 
 __all__ = [
     "AppliedCommand",
@@ -23,8 +24,11 @@ __all__ = [
     "QueuePlannerService",
     "SingleWorkerRunner",
     "SymbolChunk",
+    "UnlockResult",
     "expand_target_paths",
     "import_json_queue",
+    "is_local_pid_alive",
     "plan_ast_chunks",
     "split_task_into_subtasks",
+    "unlock_worker",
 ]

@@ -20,7 +20,6 @@ from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GoalORM
 from agentdev.infrastructure.db.repositories import ProjectRepository, TaskRepository
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
-from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
 from .commands_council import (
     cmd_council_apply,
@@ -30,7 +29,7 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
-from .commands_flow import cmd_flow_list, cmd_flow_resume, cmd_flow_run
+from .commands_flow import cmd_flow_list, cmd_flow_resume, cmd_flow_run, cmd_worker
 from .commands_goal import (
     cmd_goal_add,
     cmd_goal_import_queue,
@@ -238,6 +237,9 @@ def build_parser() -> argparse.ArgumentParser:
     worker_p.add_argument("--model", default="local-model")
     worker_p.add_argument("--once", action="store_true")
     worker_p.add_argument("--no-low-priority", action="store_true")
+    worker_p.add_argument("--unlock", default=None, help="Unlock a stuck worker ID and recover.")
+    worker_p.add_argument("--skip-task", action="store_true", help="Mark stuck task FAILED.")
+    worker_p.add_argument("--force-kill", action="store_true", help="Kill local worker PID tree.")
     _add_home_arg(worker_p)
 
     ui_p = sub.add_parser("ui", help="Launch the optional Streamlit control plane.")
@@ -332,39 +334,6 @@ def _cmd_run_once(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
-def _cmd_worker(args: argparse.Namespace) -> int:
-    paths = resolve_agentdev_home(home_override=args.home)
-    ensure_runtime_dirs(paths)
-    engine = init_database(paths.db_path)
-    try:
-        window = parse_active_window(args.window) if args.window else None
-        daemon = WorkerDaemon(
-            create_session_factory(engine),
-            worktrees_root=paths.worktrees_dir,
-            logs_dir=paths.logs_dir,
-            config=WorkerConfig(
-                worker_id=args.worker_id,
-                parallel_slots=args.parallel,
-                cooldown_seconds=args.cooldown,
-                active_window=window,
-                low_priority=not args.no_low_priority,
-                base_url=args.base_url,
-                model=args.model,
-            ),
-        )
-        if args.once:
-            res = daemon.run_single_tick()
-            print(
-                f"Worker tick: status={res.worker_status} "
-                f"commands={res.commands_applied} goals={res.goals_executed}"
-            )
-            return 0
-        daemon.run_forever()
-        return 0
-    finally:
-        engine.dispose()
-
-
 def _cmd_ui(args: argparse.Namespace) -> int:
     if importlib.util.find_spec("streamlit") is None:
         print('Error: Streamlit is not installed. Run: pip install -e ".[ui]"')
@@ -428,7 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "run-once":
         return _cmd_run_once(args)
     if args.command == "worker":
-        return _cmd_worker(args)
+        return cmd_worker(args)
     if args.command == "ui":
         return _cmd_ui(args)
     return 1

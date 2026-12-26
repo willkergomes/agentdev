@@ -224,6 +224,10 @@ agentdev worker --once --worker-id night-1
 # Overnight background daemon (low OS priority, active window 22:00-06:00, 20s cooldown)
 agentdev worker --worker-id night-1 --parallel 1 --cooldown 20 --window 22-6 `
   --base-url http://127.0.0.1:8080/v1 --model local-model
+
+# Emergency unlock of a stuck worker (re-queue task to READY, or add --skip-task / --force-kill)
+agentdev worker --unlock worker-DESKTOP-1UI7SHV
+agentdev worker --unlock worker-DESKTOP-1UI7SHV --skip-task --force-kill
 ```
 
 Pass `--skip-health-check` to `run-once` only when running Tier 0 goals (`lint-fix`, `context`) or testing with a mock endpoint. Pass `--no-low-priority` to `worker` if you want normal OS scheduling priority.
@@ -404,7 +408,7 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
   - **Auto-refresh active page toggle + Interval selector (`5s`, `10s`, `15s`, `30s`, `60s`) + `Refresh Now`:** Uses Streamlit's native `@st.fragment(run_every=...)` on a single active page selector (`st.radio`), so only the visible page refreshes while forms (`Register New Repository`, `Manual Goal`, `AI Planner`, `Cancel Goal`) preserve user input.
   - **Pause All Workers / Resume All Workers:** Enqueues declarative `PAUSE` / `RESUME` commands into `control_commands`.
   - **Parallel slots (1–8) & Cooldown (s) (0–600) + `Apply Worker Config`:** Enqueues `UPDATE_CONFIG`, picked up live by running workers on their next tick.
-  - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, local LLM health (`ONLINE` / `OFFLINE`), and active parallel slot count (auto-refreshes with the configured interval).
+  - **Live Status List:** Shows resolved `DB` path and each registered worker's `status`, PID liveness badge (`ALIVE` / `DEAD PID` / `REMOTE`), local LLM health (`ONLINE` / `OFFLINE`), heartbeat time, active task summary, and `STALE?` alert. Each worker includes a **`Manage / Unlock`** expander to either **Unlock Worker State** (choosing `READY` or `FAILED` for the stuck task) or explicitly **Force Kill PID & Unlock** (only shown for live local PIDs after confirmation).
 
 - **Contextual Pagination (all list views):** Empty lists hide pagination controls; short lists (`<= 10` rows on a single page) show only a compact caption (`Showing 1-6 of 6`); larger tables display **`◀ Prev`**, **`Showing X-Y of Z (Page P/T)`**, **`Next ▶`**, and **`Rows/page`** **directly below** the table or list they control.
 

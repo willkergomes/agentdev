@@ -533,3 +533,92 @@ def test_orphan_recovery_ready_running_goals_and_context_dir(tmp_path: Path) -> 
         assert selected == [ready_gid] or selected == [run_gid]
     finally:
         engine.dispose()
+
+
+def test_worker_unlock_requeue_fail_force_kill_and_cli(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import os
+    import socket
+
+    from agentdev.application import is_local_pid_alive, unlock_worker
+    from agentdev.infrastructure.db.models import WorkerORM
+
+    assert is_local_pid_alive("some-remote-host-xyz", os.getpid()) is None
+    assert is_local_pid_alive(socket.gethostname(), os.getpid()) is True
+    assert is_local_pid_alive(socket.gethostname(), 9999999) is False
+
+    home = tmp_path / "home"
+    engine = init_database(home / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            proj = ProjectRepository(session).add("p1", "P1", str(tmp_path))
+            goal = GoalRepository(session).create(proj.id, "G1", "docstrings")
+            t1 = TaskRepository(session).create(
+                goal.id, proj.id, "docstrings", "a.py", state=TaskState.EXECUTING_LLM.value
+            )
+            t2 = TaskRepository(session).create(
+                goal.id, proj.id, "docstrings", "b.py", state=TaskState.VERIFYING.value
+            )
+            session.add(
+                WorkerORM(
+                    worker_id="w-stuck",
+                    hostname=socket.gethostname(),
+                    pid=9999999,
+                    status="BUSY",
+                    active_task_id=t1.id,
+                    llm_local_healthy=True,
+                )
+            )
+            session.commit()
+            t1_id, t2_id = t1.id, t2.id
+
+        # 1) Soft unlock with requeue
+        res1 = unlock_worker(factory, "w-stuck", task_action="requeue", logs_dir=home / "logs")
+        assert res1.previous_status == "BUSY"
+        assert res1.new_status == "IDLE"
+        assert res1.pid_terminated is False
+        assert set(res1.recovered_task_ids) == {t1_id, t2_id}
+
+        # 2) Mark stuck again and unlock with fail + mocked force_kill
+        with factory() as session:
+            w = session.get(WorkerORM, "w-stuck")
+            t = session.get(TaskORM, t1_id)
+            assert w is not None and t is not None
+            w.status = "BUSY"
+            w.active_task_id = t1_id
+            t.state = TaskState.EXECUTING_LLM.value
+            session.commit()
+
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            monkeypatch.setattr(
+                "agentdev.application.worker_recovery.is_local_pid_alive", lambda _h, _p: True
+            )
+            monkeypatch.setattr(
+                "agentdev.application.worker_recovery.terminate_local_pid_tree", lambda _p: True
+            )
+            res2 = unlock_worker(
+                factory, "w-stuck", task_action="fail", force_kill=True, logs_dir=home / "logs"
+            )
+        finally:
+            monkeypatch.undo()
+
+        assert res2.pid_terminated is True
+        assert res2.new_status == "STOPPING"
+        with factory() as session:
+            t_after = session.get(TaskORM, t1_id)
+            assert t_after is not None and t_after.state == TaskState.FAILED.value
+            assert t_after.blocked_reason == "Unlocked and skipped by operator"
+    finally:
+        engine.dispose()
+
+    rc = main(["worker", "--unlock", "w-stuck", "--home", str(home)])
+    assert rc == 0
+    assert "Worker 'w-stuck' unlocked" in capsys.readouterr().out
+
+    rc_missing = main(["worker", "--unlock", "no-such-worker", "--home", str(home)])
+    assert rc_missing == 1
+    assert "Unknown worker" in capsys.readouterr().out
