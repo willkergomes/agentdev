@@ -291,3 +291,95 @@ def test_delivery_edge_cases_cleanup_cli_and_ui_loader(
     assert main(["pr", "push", "9999", "--home", str(home)]) == 1
     assert main(["pr", "cleanup", "9999", "--home", str(home)]) == 1
     capsys.readouterr()
+
+
+def test_per_goal_branch_sync_and_unpushed_cleanup_guard(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from datetime import UTC, datetime
+
+    from agentdev.infrastructure.git import build_branch_name
+
+    assert build_branch_name("default", date_utc=datetime(2026, 12, 26, tzinfo=UTC)) == (
+        "agentdev/2026-12-26-default"
+    )
+    assert build_branch_name(
+        "default", date_utc=datetime(2026, 12, 26, tzinfo=UTC), goal_id=14
+    ) == "agentdev/2026-12-26-g14-default"
+
+    repo, _remote = _make_repo_with_bare_remote(tmp_path)
+    home = tmp_path / "home"
+    wt_adapter = GitWorktreeAdapter(home / "worktrees")
+    shared_branch = "agentdev/2026-12-26-shared"
+    wt = wt_adapter.ensure_worktree(repo, shared_branch, "main", project_slug="demo")
+    (wt / "unpushed.txt").write_text("wip\n", encoding="utf-8")
+    wt_adapter.commit_changes(wt, [wt / "unpushed.txt"], "feat: unpushed commit")
+
+    engine = init_database(home / "state.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            proj = ProjectRepository(session).add("demo", "Demo", str(repo))
+            g1 = GoalRepository(session).create(proj.id, "G1", "docstrings")
+            g2 = GoalRepository(session).create(proj.id, "G2", "docstrings")
+            d1 = GitDeliveryORM(
+                project_id=proj.id,
+                goal_id=g1.id,
+                worktree_path=str(wt),
+                branch_name=shared_branch,
+                base_branch="main",
+                commits_count=0,
+                pushed=False,
+                status="ACTIVE_WORKTREE",
+            )
+            d2 = GitDeliveryORM(
+                project_id=proj.id,
+                goal_id=g2.id,
+                worktree_path=str(wt),
+                branch_name=shared_branch,
+                base_branch="main",
+                commits_count=0,
+                pushed=False,
+                status="ACTIVE_WORKTREE",
+            )
+            d_gone = GitDeliveryORM(
+                project_id=proj.id,
+                goal_id=g2.id,
+                worktree_path=str(tmp_path / "already-deleted"),
+                branch_name="agentdev/2026-12-26-gone",
+                base_branch="main",
+                commits_count=1,
+                pushed=True,
+                status="ACTIVE_WORKTREE",
+            )
+            session.add_all([d1, d2, d_gone])
+            session.commit()
+            d1_id, d2_id, d_gone_id = d1.id, d2.id, d_gone.id
+
+        svc = DeliveryLifecycleService(
+            factory, worktrees_root=home / "worktrees", logs_dir=home / "logs"
+        )
+        synced = svc.sync_deliveries()
+        by_id = {r.delivery_id: r for r in synced}
+        assert by_id[d_gone_id].status == "CLEANED"
+        assert "0 -> 1" in by_id[d1_id].detail
+
+        # Unpushed guard blocks accidental deletion without force
+        blocked = svc.cleanup_delivery(d1_id, force=False)
+        assert blocked.status == "BLOCKED_UNPUSHED" and blocked.cleaned is False
+        assert wt.exists()
+
+        # Force cleanup removes worktree and cascades CLEANED to sibling legacy row d2
+        forced = svc.cleanup_delivery(d1_id, force=True)
+        assert forced.status == "CLEANED" and forced.cleaned is True
+        assert not wt.exists()
+        with factory() as session:
+            assert session.get(GitDeliveryORM, d2_id) is not None
+            row_d2 = session.get(GitDeliveryORM, d2_id)
+            assert row_d2 is not None and row_d2.status == "CLEANED"
+    finally:
+        engine.dispose()
+
+    assert main(["pr", "sync", "--home", str(home)]) == 0
+    assert "already in sync" in capsys.readouterr().out

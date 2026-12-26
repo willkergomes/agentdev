@@ -31,11 +31,19 @@ def slugify_branch_segment(raw: str) -> str:
     return slug or "default"
 
 
-def build_branch_name(group_slug: str, *, date_utc: datetime | None = None) -> str:
-    """Build a dedicated non-protected branch name `agentdev/<YYYY-MM-DD>-<slug>`."""
+def build_branch_name(
+    group_slug: str,
+    *,
+    date_utc: datetime | None = None,
+    goal_id: int | None = None,
+) -> str:
+    """Build a dedicated non-protected branch name isolated per goal when `goal_id` is given."""
     dt = date_utc or datetime.now(UTC)
     stamp = dt.astimezone(UTC).strftime("%Y-%m-%d")
-    return f"agentdev/{stamp}-{slugify_branch_segment(group_slug)}"
+    slug = slugify_branch_segment(group_slug)
+    if goal_id is not None:
+        return f"agentdev/{stamp}-g{goal_id}-{slug}"
+    return f"agentdev/{stamp}-{slug}"
 
 
 def build_conventional_commit(task_type: str, scope: str, summary: str) -> str:

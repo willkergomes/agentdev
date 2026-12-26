@@ -152,6 +152,79 @@ class DeliveryLifecycleService:
             detail=detail,
         )
 
+    def sync_deliveries(self) -> list[DeliveryActionResult]:
+        """Reconcile active DB delivery rows with real worktree existence & git commit counts."""
+        terminal = ("MERGED_CLEANED", "CLOSED_CLEANED", "CLEANED")
+        with self._session_factory() as session:
+            rows = list(
+                session.scalars(
+                    select(GitDeliveryORM).where(GitDeliveryORM.status.not_in(terminal))
+                ).all()
+            )
+            refs = [
+                (
+                    d.id,
+                    d.project_id,
+                    d.worktree_path,
+                    d.branch_name,
+                    d.base_branch,
+                    d.commits_count,
+                    d.status,
+                    d.pr_url,
+                )
+                for d in rows
+            ]
+            slug_map = {p.id: p.slug for p in session.scalars(select(ProjectORM)).all()}
+
+        results: list[DeliveryActionResult] = []
+        for did, pid, wt_str, branch, base_branch, db_commits, db_status, pr_url in refs:
+            wt = Path(wt_str)
+            slug = slug_map.get(pid, f"#{pid}")
+            if not wt.exists():
+                def _mark_missing(_did: int = did) -> None:
+                    with self._session_factory() as session:
+                        row = session.get(GitDeliveryORM, _did)
+                        if row is not None and row.status not in terminal:
+                            row.status = "CLEANED"
+                            session.commit()
+
+                run_with_sqlite_retry(_mark_missing)
+                results.append(
+                    DeliveryActionResult(
+                        delivery_id=did,
+                        project_slug=slug,
+                        branch=branch,
+                        status="CLEANED",
+                        pr_url=pr_url,
+                        cleaned=True,
+                        detail=f"Worktree missing on disk ({wt}); marked CLEANED.",
+                    )
+                )
+                continue
+
+            ahead = self._worktrees.count_commits_ahead(wt, base_branch)
+            if ahead != db_commits:
+                def _update_count(_did: int = did, _ahead: int = ahead) -> None:
+                    with self._session_factory() as session:
+                        row = session.get(GitDeliveryORM, _did)
+                        if row is not None:
+                            row.commits_count = _ahead
+                            session.commit()
+
+                run_with_sqlite_retry(_update_count)
+                results.append(
+                    DeliveryActionResult(
+                        delivery_id=did,
+                        project_slug=slug,
+                        branch=branch,
+                        status=db_status,
+                        pr_url=pr_url,
+                        cleaned=False,
+                        detail=f"Synced commits_count {db_commits} -> {ahead}.",
+                    )
+                )
+        return results
+
     def reconcile_open_prs(self, *, auto_cleanup: bool = True) -> list[DeliveryActionResult]:
         """Check all `PR_OPEN` deliveries; cleanup worktree/branch on `MERGED` or `CLOSED`."""
         with self._session_factory() as session:
@@ -212,6 +285,7 @@ class DeliveryLifecycleService:
                 _new_status: str = new_status,
                 _pr_state: str = pr_status.state,
                 _pr_url: str | None = pr_status.url,
+                _cleaned: bool = cleaned,
             ) -> None:
                 now = datetime.now(UTC)
                 with self._session_factory() as session:
@@ -221,6 +295,19 @@ class DeliveryLifecycleService:
                     row.status = _new_status
                     if _pr_url:
                         row.pr_url = _pr_url
+                    if _cleaned:
+                        siblings = list(
+                            session.scalars(
+                                select(GitDeliveryORM).where(
+                                    GitDeliveryORM.project_id == row.project_id,
+                                    GitDeliveryORM.branch_name == row.branch_name,
+                                    GitDeliveryORM.id != row.id,
+                                )
+                            ).all()
+                        )
+                        for sib in siblings:
+                            if sib.status not in ("MERGED_CLEANED", "CLOSED_CLEANED"):
+                                sib.status = "CLEANED"
                     goal = session.get(GoalORM, row.goal_id)
                     if goal is not None:
                         if _pr_state == "CLOSED" and goal.status in (
@@ -251,8 +338,12 @@ class DeliveryLifecycleService:
             )
         return results
 
-    def cleanup_delivery(self, delivery_id: int, *, force: bool = True) -> DeliveryActionResult:
-        """Manually remove a delivery's worktree and delete its local agent branch."""
+    def cleanup_delivery(self, delivery_id: int, *, force: bool = False) -> DeliveryActionResult:
+        """Manually remove a delivery's worktree and delete its local agent branch.
+
+        When `force=False`, refuses deletion if unpushed commits exist on the branch.
+        Also marks any legacy sibling rows sharing the same `(project_id, branch_name)` CLEANED.
+        """
         with self._session_factory() as session:
             delivery = session.get(GitDeliveryORM, delivery_id)
             if delivery is None:
@@ -260,28 +351,54 @@ class DeliveryLifecycleService:
             proj = session.get(ProjectORM, delivery.project_id)
             if proj is None:
                 raise ValueError(f"Project missing for delivery #{delivery_id}.")
+            proj_id = proj.id
             proj_slug = proj.slug
             local_path = Path(proj.local_path)
             wt_path = Path(delivery.worktree_path)
             branch = delivery.branch_name
             base_branch = delivery.base_branch
             pr_url = delivery.pr_url
+            pushed = delivery.pushed
+
+        if not force and wt_path.exists() and not pushed:
+            ahead = self._worktrees.count_commits_ahead(wt_path, base_branch)
+            if ahead > 0:
+                return DeliveryActionResult(
+                    delivery_id=delivery_id,
+                    project_slug=proj_slug,
+                    branch=branch,
+                    status="BLOCKED_UNPUSHED",
+                    pr_url=pr_url,
+                    cleaned=False,
+                    detail=(
+                        f"Refused: {ahead} unpushed commit(s) on {branch}. "
+                        "Push first or enable force delete."
+                    ),
+                )
 
         wt_ok, br_ok = self._worktrees.cleanup_worktree_and_branch(
             local_path,
             wt_path,
             branch,
             base_branch=base_branch,
-            force=force,
+            force=True,
         )
         cleaned = wt_ok and br_ok
 
         def _mark_cleaned() -> None:
             with self._session_factory() as session:
-                row = session.get(GitDeliveryORM, delivery_id)
-                if row is not None:
-                    row.status = "CLEANED"
-                    session.commit()
+                siblings = list(
+                    session.scalars(
+                        select(GitDeliveryORM).where(
+                            GitDeliveryORM.project_id == proj_id,
+                            GitDeliveryORM.branch_name == branch,
+                        )
+                    ).all()
+                )
+                for sib in siblings:
+                    if sib.status not in ("MERGED_CLEANED", "CLOSED_CLEANED"):
+                        sib.status = "CLEANED"
+                session.commit()
 
         run_with_sqlite_retry(_mark_cleaned)
         detail = f"worktree_removed={wt_ok}, branch_deleted={br_ok}"

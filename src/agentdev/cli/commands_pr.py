@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -10,6 +11,28 @@ from agentdev.application.delivery import DeliveryLifecycleService
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GitDeliveryORM, ProjectORM
+
+
+def register_pr_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Attach the `pr` subcommand tree (`list`, `push`, `reconcile`, `sync`, `cleanup`)."""
+    pr_p = sub.add_parser("pr", help="Manage git deliveries, Draft PRs, and worktree cleanup.")
+    pr_sub = pr_p.add_subparsers(dest="pr_command", required=True)
+    for cmd_name, help_text in (
+        ("list", "List tracked git deliveries and PRs."),
+        ("sync", "Sync DB deliveries with disk & git commits."),
+    ):
+        p = pr_sub.add_parser(cmd_name, help=help_text)
+        p.add_argument("--home", default=None, type=Path)
+    pr_push = pr_sub.add_parser("push", help="Push a delivery branch and open a Draft PR.")
+    pr_push.add_argument("delivery_id", type=int)
+    pr_push.add_argument("--home", default=None, type=Path)
+    pr_rec = pr_sub.add_parser("reconcile", help="Check open PRs and cleanup merged/closed ones.")
+    pr_rec.add_argument("--no-cleanup", action="store_true")
+    pr_rec.add_argument("--home", default=None, type=Path)
+    pr_clean = pr_sub.add_parser("cleanup", help="Remove a delivery worktree and local branch.")
+    pr_clean.add_argument("delivery_id", type=int)
+    pr_clean.add_argument("--force", action="store_true", help="Allow deleting unpushed commits.")
+    pr_clean.add_argument("--home", default=None, type=Path)
 
 
 def cmd_pr_list(args: argparse.Namespace) -> int:
@@ -96,6 +119,31 @@ def cmd_pr_reconcile(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def cmd_pr_sync(args: argparse.Namespace) -> int:
+    """Reconcile DB delivery rows with real worktree existence & git commit counts."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        svc = DeliveryLifecycleService(
+            create_session_factory(engine),
+            worktrees_root=paths.worktrees_dir,
+            logs_dir=paths.logs_dir,
+        )
+        results = svc.sync_deliveries()
+        if not results:
+            print("(all deliveries already in sync with disk/git)")
+            return 0
+        for res in results:
+            print(f"#{res.delivery_id} | {res.project_slug} | status={res.status} | {res.detail}")
+        return 0
+    finally:
+        engine.dispose()
+
+
 def cmd_pr_cleanup(args: argparse.Namespace) -> int:
     """Manually remove a delivery's worktree and delete its local agent branch."""
     paths = resolve_agentdev_home(home_override=args.home)
@@ -110,7 +158,7 @@ def cmd_pr_cleanup(args: argparse.Namespace) -> int:
             worktrees_root=paths.worktrees_dir,
             logs_dir=paths.logs_dir,
         )
-        res = svc.cleanup_delivery(args.delivery_id)
+        res = svc.cleanup_delivery(args.delivery_id, force=bool(args.force))
         print(f"Delivery #{res.delivery_id} | status={res.status} | {res.detail}")
         return 0 if res.cleaned else 1
     except ValueError as exc:

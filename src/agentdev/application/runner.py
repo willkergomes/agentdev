@@ -171,7 +171,7 @@ class SingleWorkerRunner:
             if project is None:
                 raise ValueError(f"Project not found for goal {goal_id}: {goal.project_id}")
 
-            branch = build_branch_name(goal.branch_group_slug)
+            branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
             worktree = self._worktrees.ensure_worktree(
                 Path(project.local_path),
                 branch,
