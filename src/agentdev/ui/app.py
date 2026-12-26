@@ -14,6 +14,7 @@ from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.toolchains import detect_project_venv_python
+from agentdev.ui.office_view import get_builtin_ui_plugins
 from agentdev.ui.queries import (
     load_blocked_tasks,
     load_finops_summary,
@@ -191,9 +192,13 @@ def render_app() -> None:
 
     _run_fragment(st, run_every, lambda: _render_kpis(st, factory))
 
+    plugins = get_builtin_ui_plugins()
+    plugin_map = {p.name: p for p in plugins}
+    nav_pages = (*PAGES, *plugin_map.keys())
+
     active_page = st.radio(
         "Navigation",
-        PAGES,
+        nav_pages,
         horizontal=True,
         label_visibility="collapsed",
         key="ui_active_page",
@@ -247,6 +252,13 @@ def render_app() -> None:
 
     elif active_page == "FinOps & HITL":
         _run_fragment(st, run_every, lambda: _render_finops_and_hitl_live(st, factory, commands))
+
+    elif active_page in plugin_map:
+        plugin = plugin_map[active_page]
+        if plugin.auto_refresh:
+            _run_fragment(st, run_every, lambda p=plugin: p.render(st, factory, paths.logs_dir))
+        else:
+            plugin.render(st, factory, paths.logs_dir)
 
 
 if __name__ == "__main__":

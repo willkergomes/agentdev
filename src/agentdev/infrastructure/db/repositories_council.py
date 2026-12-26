@@ -1,11 +1,11 @@
-"""Repositories for cross-project links and structured Persona Council sessions."""
+"""Repositories for cross-project links, Persona Councils, and declarative flow runs."""
 
 from __future__ import annotations
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from .models_council import CouncilMessageORM, CouncilSessionORM, ProjectLinkORM
+from .models_council import CouncilMessageORM, CouncilSessionORM, FlowRunORM, ProjectLinkORM
 
 
 class ProjectLinkRepository:
@@ -138,4 +138,33 @@ class CouncilRepository:
             .where(CouncilMessageORM.session_id == session_id)
             .order_by(CouncilMessageORM.turn_no.asc(), CouncilMessageORM.id.asc())
         )
+        return list(self._session.scalars(stmt).all())
+
+
+class FlowRunRepository:
+    """Data access helpers for checkpointed `flow_runs` rows."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def create_run(self, *, name: str, definition_json: str) -> FlowRunORM:
+        """Create and flush a new flow run at step 0 in `RUNNING` status."""
+        row = FlowRunORM(
+            name=name,
+            definition_json=definition_json,
+            status="RUNNING",
+            current_step_index=0,
+            context_json="{}",
+        )
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def get_run(self, flow_run_id: int) -> FlowRunORM | None:
+        """Fetch a flow run by primary key."""
+        return self._session.get(FlowRunORM, flow_run_id)
+
+    def list_runs(self, *, limit: int = 30) -> list[FlowRunORM]:
+        """List recent flow runs ordered newest first."""
+        stmt = select(FlowRunORM).order_by(FlowRunORM.id.desc()).limit(limit)
         return list(self._session.scalars(stmt).all())

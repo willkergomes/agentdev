@@ -222,6 +222,16 @@ agentdev council show 1
 agentdev council apply 1 --mode enqueue_planned
 ```
 
+### 3.7 Declarative Cross-Project Flows (`v0.7.0`)
+
+Chain context extraction, Persona Councils, human approval gates, goal enqueueing, and consumer ripple tests in a checkpointed JSON file (`utf-8-sig` BOM-safe):
+
+```powershell
+agentdev flow run --file flows/evolve-agentkit.json
+agentdev flow list
+agentdev flow resume 1
+```
+
 ---
 
 ## 4. Model Escalation Ladder, Cloud Safety Gate & Environment Variables
@@ -325,6 +335,14 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
 - **Human-in-the-Loop Approvals:** Expand each `BLOCKED_HUMAN` task to read its `blocked_reason` and choose:
   - **Approve Next Tier:** Enqueues `APPROVE_TIER_ESCALATION` (capped at Tier 3).
   - **Retry Same Tier:** Enqueues `RETRY_TASK` to re-run at the current tier.
+
+### Pluggable Page: `Virtual Office (2D)` (`v0.7.0`)
+
+Lightweight, zero-JS-build pure SVG floorplan embedded in `agentdev ui` and auto-refreshed on the active page via `@st.fragment`:
+- **Workstations (Projects):** One desk per registered repository showing live `active` / `blocked` task counts and status color (`IDLE` green, `BUSY` blue, `BLOCKED` amber).
+- **Meeting Room (Council):** Persona avatars from the latest `council_sessions` row displaying real speech bubbles with each turn's summary.
+- **QA Bench / HITL Desk / Coffee Lounge:** Workers move between verifying tasks, alerting on `BLOCKED_HUMAN` approvals (pulsing amber), and resting when `IDLE`/`PAUSED`.
+- Below the floorplan: **Latest Council Speech Log** and **Recent Declarative Flow Runs** table.
 
 ---
 

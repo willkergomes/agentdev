@@ -21,6 +21,17 @@ from .escalation import (
     compute_baseline_cloud_cost_micro_usd,
     decide_reflection,
 )
+from .flows import (
+    FlowDefinition,
+    FlowRunStatus,
+    FlowStepKind,
+    FlowStepSpec,
+    OfficeAgentAvatar,
+    OfficeSnapshot,
+    OfficeStation,
+    flow_definition_to_dict,
+    validate_flow_definition,
+)
 from .models import FailureCategory, RunLimits, RuntimePaths, TaskState, TierLevel
 from .policies import (
     MAX_LOCAL_FILE_LINES,
@@ -44,9 +55,16 @@ __all__ = [
     "CouncilStatus",
     "CouncilTurnPayload",
     "FailureCategory",
+    "FlowDefinition",
+    "FlowRunStatus",
+    "FlowStepKind",
+    "FlowStepSpec",
     "MAX_LOCAL_FILE_LINES",
     "MAX_MODULE_LINES",
     "ModelGatewayPort",
+    "OfficeAgentAvatar",
+    "OfficeSnapshot",
+    "OfficeStation",
     "PROTECTED_BRANCHES",
     "PersonaRole",
     "ProjectContextPack",
@@ -66,4 +84,6 @@ __all__ = [
     "compute_baseline_cloud_cost_micro_usd",
     "decide_reflection",
     "evaluate_council_outcome",
+    "flow_definition_to_dict",
+    "validate_flow_definition",
 ]

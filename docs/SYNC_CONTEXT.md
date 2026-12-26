@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.6.0` (Wave 4.7A spec complete — ready for Wave 4.7B `v0.7.0` implementation)
+- **Version:** `0.7.0` (Wave 4.7B complete — Declarative Flows & Pluggable SVG 2D Virtual Office live)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 4.7B (v0.7.0 Core)`** — Implement Alembic `0003_flow_runs`, `domain/flows.py`, `FlowRunner`, `flow` CLI, and pluggable SVG `Virtual Office (2D)` UI page per [`specs/008`](../specs/008-virtual-office-and-flows-ui-spec.md).
+- **Next Milestone:** **`Wave 5 (v1.0.0)`** — Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates (Windows Task Scheduler / Linux `systemd`), and second `ToolchainAdapter`.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -32,7 +32,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 4.6A (`v0.6.0` Spec):** Executable spec [`007-cross-project-council-and-flows-spec.md`](../specs/007-cross-project-council-and-flows-spec.md) cross-linked across roadmap, README, and governance test.
 - [x] **Wave 4.6B (`v0.6.0` Core):** Alembic `0002_cross_project_council`, pure `domain/council.py`, `CrossProjectContextPacker`, `PersonaCouncilService` (HITL-by-default & parameterizable delivery, cloud safety gate, auto-discovered peers), and `project link/links` + `council run/list/show/apply` CLI.
 - [x] **Wave 4.7A (`v0.7.0` Spec):** Executable spec [`008-virtual-office-and-flows-ui-spec.md`](../specs/008-virtual-office-and-flows-ui-spec.md) cross-linked across roadmap, README, and governance test.
-- [ ] **Wave 4.7B (`v0.7.0` Core):** Declarative flow runner (`flow_runs`, Alembic `0003`, `agentdev flow`) + pluggable SVG `Virtual Office (2D)` UI page driven live by SQLite WAL.
+- [x] **Wave 4.7B (`v0.7.0` Core):** Alembic `0003_flow_runs`, pure `domain/flows.py`, checkpointed `FlowRunner` (`agentdev flow run/list/resume`), pluggable `UIPluginPage` registry, and pure-SVG `Virtual Office (2D)` page driven live by SQLite WAL.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification

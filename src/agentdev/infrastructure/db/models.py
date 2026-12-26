@@ -230,13 +230,19 @@ class ControlCommandORM(Base):
 
 
 # Re-export council ORM models so Base.metadata and Alembic discover them automatically.
-from .models_council import CouncilMessageORM, CouncilSessionORM, ProjectLinkORM  # noqa: E402
+from .models_council import (  # noqa: E402
+    CouncilMessageORM,
+    CouncilSessionORM,
+    FlowRunORM,
+    ProjectLinkORM,
+)
 
 __all__ = [
     "AttemptORM",
     "ControlCommandORM",
     "CouncilMessageORM",
     "CouncilSessionORM",
+    "FlowRunORM",
     "GateRunORM",
     "GitDeliveryORM",
     "GoalORM",

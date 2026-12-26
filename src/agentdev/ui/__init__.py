@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .office_state import build_office_snapshot, render_office_svg
 from .queries import (
     AttemptInspectRow,
     FinOpsSummary,
@@ -35,6 +36,7 @@ __all__ = [
     "ProjectSnapshot",
     "TaskRow",
     "WorkerSnapshot",
+    "build_office_snapshot",
     "compute_run_every",
     "load_blocked_tasks",
     "load_finops_summary",
@@ -42,6 +44,7 @@ __all__ = [
     "load_recent_attempts",
     "load_task_queue",
     "load_workers",
+    "render_office_svg",
     "resolve_default_refresh_seconds",
     "select_interval_options",
 ]

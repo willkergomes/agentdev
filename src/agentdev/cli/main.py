@@ -30,6 +30,7 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
+from .commands_flow import cmd_flow_list, cmd_flow_resume, cmd_flow_run
 from .commands_goal import (
     cmd_goal_add,
     cmd_goal_import_queue,
@@ -151,6 +152,28 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("enqueue_planned", "enqueue_ready"),
     )
     _add_home_arg(c_apply)
+
+    flow_p = sub.add_parser("flow", help="Run checkpointed declarative cross-project flows.")
+    flow_sub = flow_p.add_subparsers(dest="flow_command", required=True)
+
+    f_run = flow_sub.add_parser("run", help="Run a declarative flow JSON file.")
+    f_run.add_argument("--file", type=Path, required=True, help="Path to flow JSON definition.")
+    f_run.add_argument("--with-llm", action="store_true")
+    f_run.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    f_run.add_argument("--model", default="local-model")
+    f_run.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
+    _add_home_arg(f_run)
+
+    f_list = flow_sub.add_parser("list", help="List recent declarative flow runs.")
+    _add_home_arg(f_list)
+
+    f_resume = flow_sub.add_parser("resume", help="Resume a PAUSED_HITL flow run.")
+    f_resume.add_argument("flow_run_id", type=int)
+    f_resume.add_argument("--with-llm", action="store_true")
+    f_resume.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    f_resume.add_argument("--model", default="local-model")
+    f_resume.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
+    _add_home_arg(f_resume)
 
     goal_p = sub.add_parser("goal", help="Create, import, and list execution goals.")
     goal_sub = goal_p.add_subparsers(dest="goal_command", required=True)
@@ -384,6 +407,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_council_show(args)
         if args.council_command == "apply":
             return cmd_council_apply(args)
+    if args.command == "flow":
+        if args.flow_command == "run":
+            return cmd_flow_run(args)
+        if args.flow_command == "list":
+            return cmd_flow_list(args)
+        if args.flow_command == "resume":
+            return cmd_flow_resume(args)
     if args.command == "goal":
         if args.goal_command == "add":
             return cmd_goal_add(args)
