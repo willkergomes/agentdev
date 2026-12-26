@@ -35,6 +35,16 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - Spec: [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](../specs/006-autonomous-planner-wiring-and-logs-spec.md).
 - Forensic fixes from `~/.agentdev/` runs (`E501` docstring wrap, LF/CRLF binary rollback, `.venv` auto-detection, dir expansion, `context`, `goal import-queue`), full `Execute -> Verify -> Reflect` wiring, per-worker/task live logs, and AI + deterministic queue builder in CLI & UI.
 
+## Wave 4.6 (`v0.6.0`) — Cross-Project Graph & Structured Persona Council
+- Spec: [`specs/007-cross-project-council-and-flows-spec.md`](../specs/007-cross-project-council-and-flows-spec.md).
+- Alembic `0002_cross_project_council`: `project_links`, `council_sessions`, `council_messages`.
+- Tier 0 `CrossProjectContextPacker` (`<= 1.8K` tokens/repo, consumer import scan) + `PersonaCouncilService` (bounded JSON turns, `PROPOSER` / `MAINTAINER` / `CONSUMER` / `ARBITER`, HITL-by-default & parameterizable delivery modes).
+- CLI: `agentdev project link/links`, `agentdev council run/list/show/apply`.
+
+## Wave 4.7 (`v0.7.0`) — Declarative Flows & Pluggable 2D Virtual Office
+- Lightweight declarative JSON flow runner (`context`, `council`, `hitl`, `enqueue_goal`, `ripple_test`) persisted in SQLite WAL.
+- Pluggable UI page registry + lightweight SVG/HTML5 Canvas `Virtual Office (2D)` page driven live by SQLite WAL and `@st.fragment` auto-refresh.
+
 ## Wave 5 (`v1.0.0`) — Public Stability & Multi-Language Validation
 - PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` integration, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

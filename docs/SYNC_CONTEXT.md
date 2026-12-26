@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.5.0` (Wave 4.5C complete — docs & user guide polished, ready for Wave 5 `v1.0.0`)
+- **Version:** `0.5.0` (Wave 4.6A spec complete — ready for Wave 4.6B `v0.6.0` implementation)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 5 (v1.0.0)`** — Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates (Windows Task Scheduler / Linux `systemd`), and second `ToolchainAdapter`.
+- **Next Milestone:** **`Wave 4.6B (v0.6.0 Core)`** — Implement Alembic `0002`, pure `domain/council.py`, `CrossProjectContextPacker`, `PersonaCouncilService`, and `project link` / `council` CLI per [`specs/007`](../specs/007-cross-project-council-and-flows-spec.md).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -29,6 +29,9 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 4.5A (`v0.4.0` Field Fixes & Parity):** Spec [`006`](../specs/006-autonomous-planner-wiring-and-logs-spec.md), modularized `python_toolchain.py` & `cli/main.py`, docstring auto-wrap (`<= 100` cols) + LF/CRLF byte-exact rollback, `.venv` auto-detection, directory expansion, `context` task, `goal import-queue` (`utf-8-sig`), accurate `GoalORM.status`, and `GitDeliveryORM` upsert.
 - [x] **Wave 4.5B (`v0.5.0` Core Wiring, Logs & Planner):** `ExecutionLogger` + `agentdev logs`, dynamic `Execute -> Verify -> Reflect` runner wiring (AST split rollup, retry feedback, `GateRunORM`, `diff_unified`, `baseline_cloud_cost_micro_usd`, `cooldown_seconds`), `QueuePlannerService` (`goal plan`), `UPDATE_CONFIG`, and 5-tab Streamlit UI.
 - [x] **Wave 4.5C (`v0.5.0` Docs & User Guide):** Comprehensive [`docs/USER_GUIDE.md`](USER_GUIDE.md), upgraded [`README.md`](../README.md) with Mermaid diagrams (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`), screen-by-screen 5-tab UI guide, linked [`docs/DEVELOPMENT_GUIDE.md`](DEVELOPMENT_GUIDE.md), and governance test enforcement.
+- [x] **Wave 4.6A (`v0.6.0` Spec):** Executable spec [`007-cross-project-council-and-flows-spec.md`](../specs/007-cross-project-council-and-flows-spec.md) cross-linked across roadmap, README, and governance test.
+- [ ] **Wave 4.6B (`v0.6.0` Core):** Alembic `0002`, `domain/council.py`, `CrossProjectContextPacker`, `PersonaCouncilService`, and `project link` / `council` CLI.
+- [ ] **Wave 4.7 (`v0.7.0` Flows & 2D Office):** Declarative flow runner + pluggable SVG/Canvas `Virtual Office (2D)` UI page driven live by SQLite WAL.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
