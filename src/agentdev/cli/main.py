@@ -28,7 +28,7 @@ from agentdev.infrastructure.db.repositories import (
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
-_GOAL_TYPES = ("lint-fix", "docstrings", "coverage-tests", "docs-draft")
+_GOAL_TYPES = ("lint-fix", "docstrings", "coverage-tests", "docs-draft", "bugfix", "refactor")
 
 
 def _add_home_arg(parser: argparse.ArgumentParser) -> None:

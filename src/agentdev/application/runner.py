@@ -80,6 +80,15 @@ def _execute_task(
             1,
             "docs_draft",
         )
+    if t_type in ("bugfix", "refactor"):
+        instruction = task.target_symbol or f"Apply {t_type} to {task.target_path}"
+        return (
+            toolchain.run_code_edit(
+                worktree, task.target_path, instruction, llm, dry_run=dry_run
+            ),
+            1,
+            "search_replace",
+        )
     return ToolchainOutcome(ok=False, detail=f"Unsupported task type: {task.task_type}"), 0, "none"
 
 

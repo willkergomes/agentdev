@@ -416,3 +416,32 @@ class PythonToolchainAdapter:
             )
         finally:
             cov_json.unlink(missing_ok=True)
+
+    def run_code_edit(
+        self,
+        worktree: Path,
+        target_rel: str,
+        instruction: str,
+        llm: LlamaServerClient,
+        *,
+        dry_run: bool = False,
+        run_pytest: bool = False,
+        max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
+    ) -> ToolchainOutcome:
+        """Apply unique SEARCH/REPLACE code edits with AST/ruff (+ optional pytest) rollback."""
+        from .search_replace import execute_code_edit
+
+        ok, detail, changed, raw_llm = execute_code_edit(
+            worktree=worktree,
+            target_rel=target_rel,
+            instruction=instruction,
+            llm=llm,
+            python_executable=self._python,
+            path_policy=self._policy,
+            sanitized_env=_sanitized_env(worktree),
+            dry_run=dry_run,
+            run_pytest=run_pytest,
+            max_tokens=max_tokens,
+        )
+        typed_llm = tuple(r for r in raw_llm if isinstance(r, LlmInvocationResult))
+        return ToolchainOutcome(ok=ok, detail=detail, changed_paths=changed, llm_results=typed_llm)

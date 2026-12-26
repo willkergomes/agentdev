@@ -261,6 +261,12 @@ def test_ui_queries_finops_and_cli_worker_ui(
     assert rc_worker == 0
     assert "Worker tick:" in capsys.readouterr().out
 
-    # Streamlit is optional extra — verify graceful message if absent
-    rc_ui = main(["ui", "--home", str(home)])
-    assert rc_ui in (0, 1)
+    # Verify `ui` handles missing Streamlit gracefully without spawning a live server
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr("agentdev.cli.main.importlib.util.find_spec", lambda _name: None)
+        rc_ui = main(["ui", "--home", str(home)])
+        assert rc_ui == 1
+        assert "Streamlit is not installed" in capsys.readouterr().out
+    finally:
+        monkeypatch.undo()

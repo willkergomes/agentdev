@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.3.0`** — SQLite WAL + Alembic, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `agentkit v0.4.0` vendored tiered gateway + cloud safety gate + AST auto-splitter, background `agentdev worker` daemon with IPC, and optional Streamlit control plane (`agentdev ui`). Next milestone: `v0.4.0`.
+> **Status:** **`v0.4.0`** — SQLite WAL + Alembic, `git worktree` isolation, Tier 0/1 Python toolchain (`llama-server`), `agentkit v0.4.0` tiered gateway + cloud safety gate + AST auto-splitter, background `agentdev worker` daemon + optional Streamlit UI, unique `SEARCH/REPLACE` editing (`bugfix`/`refactor`), GitHub Issue ingestion, and optional `DockerSandboxRunner`. Next milestone: `v1.0.0`.
 
 ## Core Principles
 

@@ -1,6 +1,6 @@
 # Spec 005 — `SEARCH/REPLACE` Code Editing, GitHub Issue Ingestion & Optional Docker Sandbox
 
-**Status:** Planned (`Wave 4B` — target `agentdev v0.4.0`)
+**Status:** Implemented (`Wave 4B`, baseline `v0.4.0`)
 
 ## 1. Unique `SEARCH/REPLACE` Patch Engine (`src/agentdev/infrastructure/toolchains/search_replace.py`)
 
