@@ -46,6 +46,25 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - Alembic `0003_flow_runs`, lightweight declarative JSON flow runner (`CONTEXT`, `COUNCIL`, `HITL_GATE`, `ENQUEUE_GOAL`, `RIPPLE_TEST`) persisted in SQLite WAL.
 - Pluggable UI page registry + lightweight pure-SVG `Virtual Office (2D)` page driven live by SQLite WAL and `@st.fragment` auto-refresh.
 
-## Wave 5 (`v1.0.0`) — Public Stability & Multi-Language Validation
-- PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` integration, Windows Task Scheduler & Linux `systemd` templates.
+## Wave 5 (`v0.8.0`) — Delivery Lifecycle, Smart Onboarding, UI Lock & Console Logs *(Completed)*
+- Per-goal branch/worktree isolation, real disk/git delivery sync, PR status reconciliation (`MERGED_CLEANED` / `CLOSED_CLEANED`), and unpushed-commit cleanup guard.
+- Alembic `0004_project_profiles` + `ProjectProfilerService` (Tier 0 multi-manifest extraction, optional LLM enrichment with `cloud_sanitize`, bidirectional auto-linking, enriched SVG tooltips).
+- Global full-screen UI loading overlay & button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`).
+- Parameterized worker console logging (`--console-log`, `--log-level {DEBUG,INFO,WARNING,ERROR}`).
+
+## Wave 6 (`v0.9.0`) — Turbo `LlamaServerClient` *(Increment 1)*
+- `cache_prompt: true` + `timings.cache_n` persisted into `LlmCallORM.cached_input_tokens`.
+- Constrained decoding (`response_format: json_schema`) with automatic single fallback on HTTP `400`/`422`.
+- `/props` + `/tokenize` real context-budget detection (triggering AST split before context overflow).
+- `stop` sequences for docstrings and deterministic-to-exploratory `seed`/`temperature` retry escalation.
+
+## Wave 7 (`v0.10.0`) — Smart Child Tasks *(Increment 2)*
+- AST/symbol child task splitting for `coverage-tests`, `CAPACITY_REASONING` split-before-escalate/block in `bugfix`/`refactor`, and Map-Reduce `docs-draft`.
+
+## Wave 8 (`v0.11.0`) — FIM (`/infill`) & Live GPU Telemetry *(Increment 3)*
+- Optional Fill-In-the-Middle (`/infill`) mode for `docstrings` (compatible with `Qwen2.5-Coder`).
+- Live `llama-server` `/slots` GPU, KV cache, and tokens/s telemetry in the UI Sidebar & Virtual Office.
+
+## Wave 9 (`v1.0.0`) — Public Stability & Multi-Language Validation
+- PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` promotion (reusable `LlamaServerClient` turbo primitives, retry sampling, token-budget guard, JSON schema fallback), Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.7.0` (Wave 4.7B complete — Declarative Flows & Pluggable SVG 2D Virtual Office live)
+- **Version:** `0.8.0` (Smart Onboarding, Delivery Lifecycle, UI Loading Lock & Worker Console Logs complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 5 (v1.0.0)`** — Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates (Windows Task Scheduler / Linux `systemd`), and second `ToolchainAdapter`.
+- **Next Milestone:** **`v0.9.0` (Increment 1 — Turbo `LlamaServerClient`)**, then `v0.10.0` (Smart Child Tasks), `v0.11.0` (FIM + Live GPU Telemetry), and `v1.0.0`.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
