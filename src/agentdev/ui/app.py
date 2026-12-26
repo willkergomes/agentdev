@@ -18,7 +18,7 @@ from agentdev.ui.queries import (
 
 def render_app() -> None:
     """Render the 4-tab Streamlit control plane backed exclusively by SQLite WAL."""
-    import streamlit as st  # type: ignore[import-not-found]
+    import streamlit as st
 
     st.set_page_config(page_title="agentdev Control Plane", layout="wide")
     st.title("agentdev Control Plane")

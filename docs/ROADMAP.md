@@ -26,6 +26,7 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - IPC via `control_commands`, low process priority (`BELOW_NORMAL` / `os.nice`), active-hours windows, and configurable `parallel >= 1` with per-repo/target locks.
 
 ## Wave 4 (`v0.4.0`) — General Code Editing & Optional Sandbox
+- Spec: [`specs/005-code-editing-issues-and-sandbox-spec.md`](../specs/005-code-editing-issues-and-sandbox-spec.md).
 - Unique `SEARCH/REPLACE` editing for localized `bugfix` and `refactor` tasks behind `ruff + mypy + pytest`.
 - Optional GitHub Issue ingestion (label-filtered, strict prompt-injection guard).
 - Optional `DockerSandboxRunner` behind `CommandRunnerPort`.

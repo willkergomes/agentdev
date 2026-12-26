@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.3.0` (Wave 3 complete — ready for Wave 4 `SEARCH/REPLACE` & optional sandbox)
+- **Version:** `0.3.0` (Wave 4A spec complete — ready for Wave 4B implementation)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 4 (v0.4.0)`** — General `SEARCH/REPLACE` code editing (`bugfix`/`refactor`), optional GitHub Issue ingestion, and optional `DockerSandboxRunner`.
+- **Next Milestone:** **`Wave 4B (v0.4.0)`** — Implement [`specs/005-code-editing-issues-and-sandbox-spec.md`](../specs/005-code-editing-issues-and-sandbox-spec.md) (`SEARCH/REPLACE` engine, `GitHubIssueIngestor`, `DockerSandboxRunner`, and `bugfix`/`refactor` runner support).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -24,7 +24,8 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 2B (`v0.2.0` Core):** Vendored `agentkit v0.4.0` (`budget`, `safety`, `structured`), per-tier `TieredModelGateway`, `CodeAndEnvRedactor` + code-aware `InputGuard`, pure `domain/escalation.py` Smart Circuit Breaker, AST auto-splitter, and `micro_usd` FinOps baseline telemetry.
 - [x] **Wave 3A (`v0.3.0` Spec):** Executable spec [`004-worker-and-ui-spec.md`](../specs/004-worker-and-ui-spec.md) cross-linked across governance docs and enforced by guardrail test.
 - [x] **Wave 3B (`v0.3.0` Core):** `ControlCommandService`, low-priority `WorkerDaemon` with `ActiveWindow` & per-project locks, pure `ui/queries.py`, optional Streamlit `ui/app.py`, and `worker`/`ui` CLI.
-- [ ] **Wave 4 (`v0.4.0`):** General `SEARCH/REPLACE` code tasks (`bugfix`/`refactor`), optional GitHub Issue ingestion, optional `DockerSandboxRunner`.
+- [x] **Wave 4A (`v0.4.0` Spec):** Executable spec [`005-code-editing-issues-and-sandbox-spec.md`](../specs/005-code-editing-issues-and-sandbox-spec.md) cross-linked across governance docs and enforced by guardrail test.
+- [ ] **Wave 4B (`v0.4.0` Core):** General `SEARCH/REPLACE` code tasks (`bugfix`/`refactor`), optional GitHub Issue ingestion, optional `DockerSandboxRunner`.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification

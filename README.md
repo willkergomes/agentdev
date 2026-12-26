@@ -60,3 +60,4 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`specs/002-python-toolchain-and-runner-spec.md`](specs/002-python-toolchain-and-runner-spec.md) — `LlamaServerClient`, AST Safety Guard, `PythonToolchainAdapter`, and `SingleWorkerRunner`.
 - [`specs/003-escalation-safety-and-breaker-spec.md`](specs/003-escalation-safety-and-breaker-spec.md) — `agentkit` tiered escalation, cloud safety gate, AST auto-split, and Smart Circuit Breaker.
 - [`specs/004-worker-and-ui-spec.md`](specs/004-worker-and-ui-spec.md) — Worker daemon, low OS priority, active windows, `control_commands` IPC, and Streamlit control plane.
+- [`specs/005-code-editing-issues-and-sandbox-spec.md`](specs/005-code-editing-issues-and-sandbox-spec.md) — Unique `SEARCH/REPLACE` editing, GitHub Issue ingestion, and optional `DockerSandboxRunner`.

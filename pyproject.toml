@@ -50,6 +50,10 @@ exclude = ["src/agentdev/_vendor"]
 module = "agentdev._vendor.*"
 ignore_errors = true
 
+[[tool.mypy.overrides]]
+module = "streamlit"
+ignore_missing_imports = true
+
 [tool.coverage.run]
 omit = ["src/agentdev/_vendor/*"]
 
