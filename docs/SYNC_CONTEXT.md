@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.0.1` (Wave 1B complete — `v0.1.0` in progress)
+- **Version:** `0.0.1` (Wave 1C complete — `v0.1.0` in progress)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 1C (v0.1.0)`** — `PythonToolchainAdapter` (AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + unattended `llama-server` client (`>= 180s`).
+- **Next Milestone:** **`Wave 1D (v0.1.0)`** — Single-worker `run-once` / `goal` CLI loop tying DB + worktree + Tier 0/1 + Draft PR.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -18,7 +18,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 0 (`v0.0.1`):** Bootstrap, `.gitignore`, `pyproject.toml`, `AGENTS.md`, `.agents/`, `docs/` Hot/Warm/Cold, GitHub Actions CI, Clean Architecture skeleton, CLI skeleton (`init`/`status`/`--version`), guardrail unit tests.
 - [x] **Wave 1A (`v0.1.0` Part A):** SPDX `license = "MIT"` fix, SQLite WAL engine, SQLAlchemy 2.0 models (9 tables, integer `micro_usd`), Alembic `0001_initial_schema`, repositories (`Project`/`Goal`/`Task`), `agentdev project add/list` CLI.
 - [x] **Wave 1B (`v0.1.0` Part B):** `GitWorktreeAdapter`, Conventional Commit builder, `GhCliPullRequestAdapter` (with REST + Compare URL fallbacks).
-- [ ] **Wave 1C (`v0.1.0` Part C):** `PythonToolchainAdapter` (AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + unattended `llama-server` client (`>= 180s` timeout).
+- [x] **Wave 1C (`v0.1.0` Part C):** `PythonToolchainAdapter` (AST repo-map, `docstrings` AST Safety Guard, `coverage-tests`, `docs-draft`, `lint-fix`) + unattended `llama-server` client (`>= 180s` timeout).
 - [ ] **Wave 1D (`v0.1.0` Part D):** Single-worker `run-once` / `goal` CLI loop tying DB + worktree + Tier 0/1 + Draft PR.
 - [ ] **Wave 2 (`v0.2.0`):** Full `agentkit` tiered escalation (`Tier 0 -> 1 -> 2 -> 3`), `InputGuard` + `CodeAndEnvRedactor`, AST auto-split (`> 400` lines), Smart Circuit Breaker, `cloud_tokens_saved` FinOps telemetry.
 - [ ] **Wave 3 (`v0.3.0`):** Streamlit Control Plane (`agentdev ui`), `control_commands` IPC, low process priority (Windows/Linux), active-hours scheduling, `parallel >= 1` locks.
@@ -27,5 +27,5 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 
 ## Last Known Verification
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 20 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 39 passed (`95.25%` coverage, incl. real git worktree & bare remote tests + Alembic subprocess test).
+- `mypy src` — passed (strict mode, 0 issues in 25 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 45 passed (`91.20%` coverage).
