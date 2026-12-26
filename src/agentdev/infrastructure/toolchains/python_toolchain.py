@@ -1,9 +1,8 @@
-"""Python Tier 0/1 toolchain adapter with AST Safety Guard and rollback."""
+"""Python Tier 0/1 toolchain adapter with AST Safety Guard and byte-exact rollback."""
 
 from __future__ import annotations
 
 import ast
-import json
 import os
 import re
 import subprocess
@@ -29,6 +28,8 @@ from .ast_guard import (
     insert_docstring_in_source,
     verify_docstrings_only_change,
 )
+from .context_digest import execute_context_digest
+from .coverage_runner import execute_coverage_tests
 
 MAX_DOCS_DRAFT_CHARS = 16_000
 _LOCAL_ABS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\|(?<![A-Za-z0-9])[CcDdEe]:/")
@@ -53,6 +54,15 @@ class ToolchainOutcome:
     detail: str
     changed_paths: tuple[Path, ...] = ()
     llm_results: tuple[LlmInvocationResult, ...] = ()
+
+
+def detect_project_venv_python(repo_path: Path) -> str | None:
+    """Detect a target repository's local `.venv` Python executable if present."""
+    for rel in (Path(".venv/Scripts/python.exe"), Path(".venv/bin/python")):
+        candidate = (repo_path / rel).resolve()
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def _sanitized_env(worktree: Path) -> dict[str, str]:
@@ -109,8 +119,26 @@ class PythonToolchainAdapter:
             "detail": (res.stdout + res.stderr).strip(),
         }
 
+    def run_context(
+        self,
+        worktree: Path,
+        output_rel: str = "docs/.local_context_digest.md",
+        *,
+        scope: str = "src",
+        dry_run: bool = False,
+    ) -> ToolchainOutcome:
+        """Generate a deterministic Markdown repository context digest (Tier 0)."""
+        ok, detail, changed = execute_context_digest(
+            worktree=worktree,
+            output_rel=output_rel,
+            path_policy=self._policy,
+            scope=scope,
+            dry_run=dry_run,
+        )
+        return ToolchainOutcome(ok=ok, detail=detail, changed_paths=changed)
+
     def run_lint_fix(self, worktree: Path, target_rel: str) -> ToolchainOutcome:
-        """Tier 0 deterministic `ruff check --fix` with rollback on remaining failure."""
+        """Tier 0 deterministic `ruff check --fix` with byte-exact rollback on failure."""
         try:
             target = self._policy.validate_write(worktree, target_rel)
         except ValueError as exc:
@@ -138,9 +166,10 @@ class PythonToolchainAdapter:
         llm: LlamaServerClient,
         *,
         dry_run: bool = False,
+        allowed_symbols: frozenset[str] | None = None,
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
     ) -> ToolchainOutcome:
-        """Insert missing docstrings guarded by AST equivalence proof and `ruff check`."""
+        """Insert wrapped docstrings guarded by AST equivalence proof and byte-exact rollback."""
         try:
             target = self._policy.validate_write(worktree, target_rel)
         except ValueError as exc:
@@ -149,9 +178,10 @@ class PythonToolchainAdapter:
         if not target.is_file() or target.suffix != ".py":
             return ToolchainOutcome(ok=False, detail=f"Invalid Python file: {target_rel}")
 
-        original = target.read_text(encoding="utf-8")
+        original_bytes = target.read_bytes()
+        original = original_bytes.decode("utf-8")
         try:
-            targets = collect_undocumented_functions(original)
+            targets = collect_undocumented_functions(original, allowed_symbols=allowed_symbols)
         except SyntaxError as exc:
             return ToolchainOutcome(ok=False, detail=f"Syntax error in source: {exc}")
 
@@ -163,7 +193,8 @@ class PythonToolchainAdapter:
         llm_results: list[LlmInvocationResult] = []
         sys_prompt = (
             f"You are a Python engineer. Write ONLY the Google-style docstring body in "
-            f"{self._prompt_language} for the function below (no triple quotes, no code)."
+            f"{self._prompt_language} for the function below (no triple quotes, no code, "
+            "keep lines under 90 characters)."
         )
 
         for node in targets:
@@ -202,10 +233,10 @@ class PythonToolchainAdapter:
                 llm_results=tuple(llm_results),
             )
 
-        target.write_text(updated, encoding="utf-8")
+        target.write_text(updated, encoding="utf-8", newline="")
         ruff_res = _run_py(["-m", "ruff", "check", str(target)], worktree, self._python)
         if ruff_res.returncode != 0:
-            target.write_text(original, encoding="utf-8")
+            target.write_bytes(original_bytes)
             detail = (ruff_res.stdout + ruff_res.stderr).strip()
             return ToolchainOutcome(
                 ok=False,
@@ -290,7 +321,7 @@ class PythonToolchainAdapter:
             )
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(cleaned + "\n", encoding="utf-8")
+        out_path.write_text(cleaned + "\n", encoding="utf-8", newline="\n")
         return ToolchainOutcome(
             ok=True,
             detail=f"Wrote docs-draft to {output_rel}.",
@@ -307,115 +338,16 @@ class PythonToolchainAdapter:
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
     ) -> ToolchainOutcome:
         """Discover uncovered functions via `pytest-cov` and generate verified unit tests."""
-        try:
-            target = self._policy.validate_read(worktree, target_rel)
-        except ValueError as exc:
-            return ToolchainOutcome(ok=False, detail=str(exc))
-
-        if not target.is_file() or target.suffix != ".py":
-            return ToolchainOutcome(ok=False, detail=f"Invalid Python file: {target_rel}")
-
-        wt_resolved = worktree.resolve()
-        cov_target = target.parent.relative_to(wt_resolved).as_posix() or "."
-        cov_json = wt_resolved / ".agentdev_cov.json"
-        try:
-            cov_res = _run_py(
-                [
-                    "-m",
-                    "pytest",
-                    f"--cov={cov_target}",
-                    f"--cov-report=json:{cov_json.as_posix()}",
-                    "-q",
-                ],
-                wt_resolved,
-                self._python,
-            )
-            if not cov_json.is_file():
-                detail = (cov_res.stdout + cov_res.stderr).strip()
-                return ToolchainOutcome(ok=False, detail=f"pytest-cov failed: {detail}")
-
-            cov_data = json.loads(cov_json.read_text(encoding="utf-8-sig"))
-            missing_lines: set[int] = set()
-            target_resolved = target.resolve()
-            for raw_file, info in cov_data.get("files", {}).items():
-                raw_path = Path(raw_file)
-                candidate = (
-                    raw_path.resolve()
-                    if raw_path.is_absolute()
-                    else (wt_resolved / raw_path).resolve()
-                )
-                if candidate == target_resolved:
-                    missing_lines = {int(n) for n in info.get("missing_lines", [])}
-                    break
-
-            if not missing_lines:
-                return ToolchainOutcome(ok=True, detail=f"100% coverage on {target_rel}.")
-
-            source_text = target.read_text(encoding="utf-8")
-            tree = ast.parse(source_text)
-            uncovered: list[str] = []
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and node.end_lineno is not None
-                ):
-                    node_lines = set(range(node.lineno, node.end_lineno + 1)) & missing_lines
-                    if node_lines:
-                        uncovered.append(f"{node.name} (lines {sorted(node_lines)})")
-            if not uncovered:
-                return ToolchainOutcome(ok=True, detail=f"No uncovered functions in {target_rel}.")
-
-            sys_prompt = (
-                "You are a QA engineer specializing in pytest. Return ONLY valid self-contained "
-                "Python unit test code covering the uncovered functions listed."
-            )
-            user_prompt = (
-                f"Target file ({target_rel}):\n```python\n{source_text}\n```\n\n"
-                f"Uncovered functions: {', '.join(uncovered)}"
-            )
-            llm_res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
-            if not llm_res.ok:
-                return ToolchainOutcome(
-                    ok=False, detail=llm_res.error or "LLM call failed", llm_results=(llm_res,)
-                )
-
-            test_code = strip_thinking_and_fences(llm_res.text)
-            try:
-                ast.parse(test_code)
-            except SyntaxError as exc:
-                return ToolchainOutcome(
-                    ok=False,
-                    detail=f"Generated test has syntax error: {exc}",
-                    llm_results=(llm_res,),
-                )
-
-            test_file = worktree / "tests" / "unit" / f"test_auto_{target.stem}.py"
-            test_file.parent.mkdir(parents=True, exist_ok=True)
-            test_file.write_text(test_code + "\n", encoding="utf-8")
-
-            ruff_res = _run_py(["-m", "ruff", "check", str(test_file)], worktree, self._python)
-            pytest_res = _run_py(["-m", "pytest", str(test_file), "-q"], worktree, self._python)
-            if ruff_res.returncode != 0 or pytest_res.returncode != 0:
-                test_file.unlink(missing_ok=True)
-                detail = (
-                    f"Ruff: {ruff_res.stdout}{ruff_res.stderr} | "
-                    f"Pytest: {pytest_res.stdout}{pytest_res.stderr}"
-                ).strip()
-                return ToolchainOutcome(
-                    ok=False,
-                    detail=f"Generated test failed gate and was rolled back: {detail}",
-                    llm_results=(llm_res,),
-                )
-
-            rel_test = test_file.relative_to(worktree).as_posix()
-            return ToolchainOutcome(
-                ok=True,
-                detail=f"Verified coverage test kept at {rel_test}.",
-                changed_paths=(test_file,),
-                llm_results=(llm_res,),
-            )
-        finally:
-            cov_json.unlink(missing_ok=True)
+        ok, detail, changed, llm_res = execute_coverage_tests(
+            worktree=worktree,
+            target_rel=target_rel,
+            llm=llm,
+            python_executable=self._python,
+            path_policy=self._policy,
+            sanitized_env=_sanitized_env(worktree),
+            max_tokens=max_tokens,
+        )
+        return ToolchainOutcome(ok=ok, detail=detail, changed_paths=changed, llm_results=llm_res)
 
     def run_code_edit(
         self,

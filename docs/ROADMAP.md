@@ -31,6 +31,10 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - Optional GitHub Issue ingestion (label-filtered, strict prompt-injection guard).
 - Optional `DockerSandboxRunner` behind `CommandRunnerPort`.
 
+## Wave 4.5 (`v0.5.0`) — Field Fixes, Autonomous Wiring, AI Queue Planner & Live Logs
+- Spec: [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](../specs/006-autonomous-planner-wiring-and-logs-spec.md).
+- Forensic fixes from `~/.agentdev/` runs (`E501` docstring wrap, LF/CRLF binary rollback, `.venv` auto-detection, dir expansion, `context`, `goal import-queue`), full `Execute -> Verify -> Reflect` wiring, per-worker/task live logs, and AI + deterministic queue builder in CLI & UI.
+
 ## Wave 5 (`v1.0.0`) — Public Stability & Multi-Language Validation
 - PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` integration, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

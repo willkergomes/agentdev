@@ -61,3 +61,4 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`specs/003-escalation-safety-and-breaker-spec.md`](specs/003-escalation-safety-and-breaker-spec.md) — `agentkit` tiered escalation, cloud safety gate, AST auto-split, and Smart Circuit Breaker.
 - [`specs/004-worker-and-ui-spec.md`](specs/004-worker-and-ui-spec.md) — Worker daemon, low OS priority, active windows, `control_commands` IPC, and Streamlit control plane.
 - [`specs/005-code-editing-issues-and-sandbox-spec.md`](specs/005-code-editing-issues-and-sandbox-spec.md) — Unique `SEARCH/REPLACE` editing, GitHub Issue ingestion, and optional `DockerSandboxRunner`.
+- [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](specs/006-autonomous-planner-wiring-and-logs-spec.md) — Field fixes, full autonomous runner wiring, AI queue planner, and live execution logs.

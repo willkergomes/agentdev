@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.domain.models import RunLimits, TaskState
@@ -28,7 +29,11 @@ from agentdev.infrastructure.git import (
     build_draft_pr_body,
 )
 from agentdev.infrastructure.llm import LlamaServerClient
-from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
+from agentdev.infrastructure.toolchains import (
+    PythonToolchainAdapter,
+    ToolchainOutcome,
+    detect_project_venv_python,
+)
 
 
 @dataclass(frozen=True)
@@ -57,11 +62,25 @@ def _execute_task(
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to `PythonToolchainAdapter`, returning `(outcome, tier, strategy)`."""
     t_type = task.task_type.strip().lower()
+    if t_type == "context":
+        output_rel = task.target_path.strip() or "docs/.local_context_digest.md"
+        return toolchain.run_context(worktree, output_rel, dry_run=dry_run), 0, "tier0_tool"
     if t_type == "lint-fix":
         return toolchain.run_lint_fix(worktree, task.target_path), 0, "tier0_tool"
     if t_type == "docstrings":
+        allowed = (
+            frozenset(s.strip() for s in task.target_symbol.split(",") if s.strip())
+            if task.target_symbol
+            else None
+        )
         return (
-            toolchain.run_docstrings(worktree, task.target_path, llm, dry_run=dry_run),
+            toolchain.run_docstrings(
+                worktree,
+                task.target_path,
+                llm,
+                dry_run=dry_run,
+                allowed_symbols=allowed,
+            ),
             1,
             "ast_docstring",
         )
@@ -131,19 +150,33 @@ class SingleWorkerRunner:
             )
 
             goal.status = "RUNNING"
-            delivery = GitDeliveryORM(
-                project_id=project.id,
-                goal_id=goal.id,
-                worktree_path=str(worktree),
-                branch_name=branch,
-                base_branch=goal.base_branch,
-                status="ACTIVE_WORKTREE",
+            delivery = session.scalar(
+                select(GitDeliveryORM).where(
+                    GitDeliveryORM.goal_id == goal.id,
+                    GitDeliveryORM.branch_name == branch,
+                )
             )
-            session.add(delivery)
+            if delivery is None:
+                delivery = GitDeliveryORM(
+                    project_id=project.id,
+                    goal_id=goal.id,
+                    worktree_path=str(worktree),
+                    branch_name=branch,
+                    base_branch=goal.base_branch,
+                    status="ACTIVE_WORKTREE",
+                )
+                session.add(delivery)
+            else:
+                delivery.worktree_path = str(worktree)
             session.commit()
 
+            py_exe = (
+                project.venv_python_path
+                or detect_project_venv_python(Path(project.local_path))
+                or self._python_executable
+            )
             toolchain = PythonToolchainAdapter(
-                python_executable=project.venv_python_path or self._python_executable,
+                python_executable=py_exe,
                 prompt_language=project.prompt_language,
             )
             task_repo = TaskRepository(session)
@@ -175,7 +208,7 @@ class SingleWorkerRunner:
                 task.started_at = datetime.now(UTC)
                 task.state = (
                     TaskState.TIER0_DETERMINISTIC.value
-                    if task.task_type.strip().lower() == "lint-fix"
+                    if task.task_type.strip().lower() in ("lint-fix", "context")
                     else TaskState.EXECUTING_LLM.value
                 )
                 session.commit()
@@ -288,7 +321,17 @@ class SingleWorkerRunner:
                 delivery.status = "PR_OPEN"
 
             delivery.commits_count = commits_count
-            goal.status = "SUCCEEDED" if (tasks_failed == 0 and stop_reason is None) else "FAILED"
+            all_tasks = task_repo.list_by_goal(goal.id)
+            if any(t.state == TaskState.BLOCKED_HUMAN.value for t in all_tasks):
+                goal.status = "BLOCKED_HUMAN"
+            elif (
+                all_tasks
+                and all(t.state == TaskState.SUCCEEDED.value for t in all_tasks)
+                and stop_reason is None
+            ):
+                goal.status = "SUCCEEDED"
+            else:
+                goal.status = "FAILED"
             goal.finished_at = datetime.now(UTC)
             session.commit()
 

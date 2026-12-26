@@ -9,7 +9,11 @@ from .ast_guard import (
     insert_docstring_in_source,
     verify_docstrings_only_change,
 )
-from .python_toolchain import PythonToolchainAdapter, ToolchainOutcome
+from .python_toolchain import (
+    PythonToolchainAdapter,
+    ToolchainOutcome,
+    detect_project_venv_python,
+)
 from .search_replace import (
     SearchReplaceBlock,
     SearchReplaceError,
@@ -26,6 +30,7 @@ __all__ = [
     "ast_logic_signature",
     "build_python_repo_map",
     "collect_undocumented_functions",
+    "detect_project_venv_python",
     "insert_docstring_in_source",
     "parse_search_replace_blocks",
     "verify_docstrings_only_change",
