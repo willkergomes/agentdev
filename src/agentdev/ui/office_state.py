@@ -82,7 +82,11 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
         elif w.status == "BUSY":
             zone = "DESK"
             mood = "working"
-            bubble = f"Working on {target_slug or 'task'}"
+            bubble = (
+                f"#{active_task.id} {active_task.task_type}"
+                if active_task
+                else f"Working on {target_slug or 'task'}"
+            )
         else:
             zone = "COFFEE"
             mood = "paused" if w.status == "PAUSED" else "idle"
@@ -149,33 +153,34 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
 
 
 def render_office_svg(snapshot: OfficeSnapshot) -> str:
-    """Render a crisp, dark-mode, XML-valid 2D Virtual Office floorplan with tooltips & legend."""
+    """Render a crisp, responsive, dark-mode 2D Virtual Office floorplan with tooltips & legend."""
     esc = html.escape
     parts: list[str] = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
-        'width="100%" height="600" role="img" aria-label="agentdev Virtual Office">',
+        'width="100%" style="max-width:100%;height:auto;border-radius:12px;display:block" '
+        'role="img" aria-label="agentdev Virtual Office">',
         "<style>",
         "text{font-family:ui-sans-serif,system-ui,sans-serif;fill:#e2e8f0}",
-        ".zone{fill:#1e293b;stroke:#334155;stroke-width:2;rx:12}",
-        ".ztitle{font-size:13px;font-weight:700;fill:#94a3b8;letter-spacing:0.6px}",
+        ".zone{fill:#1e293b;stroke:#334155;stroke-width:1.5;rx:12}",
+        ".ztitle{font-size:12px;font-weight:700;fill:#94a3b8;letter-spacing:0.6px}",
+        ".empty{font-size:11px;fill:#64748b;font-style:italic}",
         ".tip{cursor:help}",
         "@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.45}}",
         ".pulse{animation:pulse 1.6s infinite}",
         "</style>",
-        '<rect x="0" y="0" width="960" height="600" fill="#0f172a"/>',
-        f'<text x="24" y="28" font-size="16" font-weight="700">'
+        '<rect x="0" y="0" width="960" height="600" fill="#0f172a" rx="12"/>',
+        f'<text x="24" y="29" font-size="15" font-weight="700">'
         f"agentdev Virtual Office (2D) — Live {esc(snapshot.updated_at_label)}</text>",
-        '<text x="936" y="28" text-anchor="end" font-size="11" fill="#64748b">'
-        "Hover any zone, desk, or avatar for details</text>",
+        '<text x="936" y="29" text-anchor="end" font-size="11" fill="#64748b">'
+        "Hover any zone, desk, or avatar for full details</text>",
     ]
 
-    # Labeled zones with hover tooltips
     zones = (
         (
             20,
             48,
             560,
-            250,
+            252,
             "WORKSTATIONS (PROJECTS)",
             "One desk per registered repository showing queued/active and HITL-blocked tasks.",
         ),
@@ -183,7 +188,7 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             600,
             48,
             340,
-            250,
+            252,
             "MEETING ROOM (COUNCIL)",
             "Latest cross-project Persona Council session with structured turn summaries.",
         ),
@@ -191,7 +196,7 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             20,
             318,
             300,
-            200,
+            196,
             "QA BENCH (VERIFYING)",
             "Workers currently running deterministic gates (AST Safety Guard, ruff, pytest).",
         ),
@@ -199,15 +204,15 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             340,
             318,
             280,
-            200,
+            196,
             "HITL DESK (APPROVALS)",
-            "Tasks awaiting Human-in-the-Loop approval (FinOps & HITL page).",
+            "Tasks awaiting Human-in-the-Loop approval (Logs & FinOps workspace).",
         ),
         (
             640,
             318,
             300,
-            200,
+            196,
             "COFFEE LOUNGE (IDLE)",
             "Workers currently idle, paused, or waiting for cooldown / active window.",
         ),
@@ -221,9 +226,10 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
 
     # Project workstation desks (up to 6 visible)
     color_map = {"BUSY": "#38bdf8", "BLOCKED": "#f59e0b", "IDLE": "#22c55e"}
+    desk_coords: dict[str, tuple[int, int]] = {}
     if not snapshot.stations:
         parts.append(
-            '<text x="44" y="130" font-size="13" fill="#64748b">'
+            '<text class="empty" x="300" y="180" text-anchor="middle">'
             "No projects registered yet.</text>"
         )
     for idx, stn in enumerate(snapshot.stations[:6]):
@@ -231,6 +237,7 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
         row = idx // 3
         dx = 38 + col * 176
         dy = 92 + row * 98
+        desk_coords[stn.slug] = (dx, dy)
         badge_color = color_map.get(stn.status, "#64748b")
         desk_tip = (
             f"Project: {stn.slug} ({stn.label}) | Status: {stn.status} | "
@@ -247,17 +254,34 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             f'<circle cx="{dx + 142}" cy="{dy + 22}" r="6" fill="{badge_color}"/></g>'
         )
 
+    # Render BUSY workers seated directly at their active project's desk
+    desk_worker_counts: dict[str, int] = {}
+    for av in snapshot.avatars:
+        if av.zone != "DESK" or av.target_slug not in desk_coords:
+            continue
+        dx, dy = desk_coords[av.target_slug]
+        slot = desk_worker_counts.get(av.target_slug, 0)
+        desk_worker_counts[av.target_slug] = slot + 1
+        wx = dx + 140 - slot * 24
+        wy = dy + 62
+        w_tip = f"Active Worker: {av.label} | Task: {av.speech_bubble}"
+        parts.append(
+            f'<g class="tip"><title>{esc(w_tip)}</title>'
+            f'<circle cx="{wx}" cy="{wy}" r="10" fill="#38bdf8" class="pulse"/>'
+            f'<text x="{wx}" y="{wy + 3}" text-anchor="middle" font-size="8" '
+            f'font-weight="700" fill="#0f172a">W</text></g>'
+        )
+
     # Meeting room table & council topic
     topic_full = snapshot.recent_council_topic or "No active council session"
     topic_label = _short(topic_full, 30)
     parts.append(
         f'<g class="tip"><title>{esc(f"Latest Council Topic: {topic_full}")}</title>'
-        '<rect x="650" y="136" width="240" height="72" rx="34" fill="#334155"/>'
-        f'<text x="770" y="176" text-anchor="middle" font-size="11" fill="#cbd5e1">'
+        '<rect x="650" y="138" width="240" height="72" rx="34" fill="#334155"/>'
+        f'<text x="770" y="178" text-anchor="middle" font-size="11" fill="#cbd5e1">'
         f"{esc(topic_label)}</text></g>"
     )
 
-    # Meeting room persona avatars + speech bubbles
     meeting = [a for a in snapshot.avatars if a.zone == "MEETING"][:4]
     meet_pos = [(660, 114), (850, 114), (660, 232), (850, 232)]
     role_colors = {
@@ -289,11 +313,11 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             f'style="fill:#0f172a">{esc(_short(av.speech_bubble, 24))}</text></g>'
         )
 
-    # QA Bench, HITL Desk, Coffee Lounge avatars
+    # QA Bench, HITL Desk, Coffee Lounge avatars + subtle empty states
     zone_coords = {
-        "QA_BENCH": (60, 390, "#38bdf8"),
-        "HITL_DESK": (385, 395, "#f59e0b"),
-        "COFFEE": (685, 395, "#22c55e"),
+        "QA_BENCH": (68, 400, "#38bdf8", 170, "No workers verifying"),
+        "HITL_DESK": (390, 400, "#f59e0b", 480, "All clear — 0 approvals"),
+        "COFFEE": (692, 400, "#22c55e", 790, "No idle workers"),
     }
     zone_counts: dict[str, int] = {}
     for av in snapshot.avatars:
@@ -301,9 +325,9 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             continue
         idx = zone_counts.get(av.zone, 0)
         zone_counts[av.zone] = idx + 1
-        base_x, base_y, color = zone_coords[av.zone]
+        base_x, base_y, color, _mid_x, _empty = zone_coords[av.zone]
         cx = base_x + (idx % 3) * 86
-        cy = base_y + (idx // 3) * 58
+        cy = base_y + (idx // 3) * 56
         cls = ' class="pulse"' if av.mood == "alert" else ""
         av_tip = f"{av.label} ({av.role}) | Zone: {av.zone} | {av.speech_bubble}"
         parts.append(
@@ -315,29 +339,42 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             f"{esc(_short(av.speech_bubble, 18))}</text></g>"
         )
 
-    # Bottom Legend Bar (Status Colors + Acronyms)
+    for z_key, (_bx, _by, _col, mid_x, empty_label) in zone_coords.items():
+        if zone_counts.get(z_key, 0) == 0:
+            parts.append(
+                f'<text class="empty" x="{mid_x}" y="424" text-anchor="middle">'
+                f"{esc(empty_label)}</text>"
+            )
+
+    # Clean 2-row Bottom Legend (Status Colors separated from Persona Acronyms)
     parts.append(
-        '<rect x="20" y="532" width="920" height="56" rx="10" '
+        '<rect x="20" y="530" width="920" height="58" rx="10" '
         'fill="#1e293b" stroke="#334155" stroke-width="1"/>'
     )
-    color_legend = (
-        (42, "#22c55e", "IDLE / Ready"),
-        (170, "#38bdf8", "BUSY / Active"),
-        (310, "#f59e0b", "BLOCKED / HITL"),
-        (470, "#ef4444", "Council BLOCK"),
-        (610, "#a78bfa", "Maintainer"),
-        (730, "#34d399", "Consumer"),
-        (845, "#fbbf24", "Arbiter"),
+    parts.append(
+        '<text x="36" y="553" font-size="10" font-weight="700" fill="#94a3b8">Status:</text>'
     )
-    for lx, lcolor, ltext in color_legend:
-        parts.append(f'<circle cx="{lx}" cy="550" r="5" fill="{lcolor}"/>')
+    status_legend = (
+        (92, "#22c55e", "IDLE / Ready"),
+        (206, "#38bdf8", "BUSY / Active"),
+        (332, "#f59e0b", "BLOCKED / HITL"),
+        (476, "#ef4444", "Council BLOCK"),
+    )
+    for lx, lcolor, ltext in status_legend:
+        parts.append(f'<circle cx="{lx}" cy="549" r="5" fill="{lcolor}"/>')
         parts.append(
-            f'<text x="{lx + 10}" y="554" font-size="10" fill="#cbd5e1">{esc(ltext)}</text>'
+            f'<text x="{lx + 10}" y="553" font-size="10" fill="#cbd5e1">{esc(ltext)}</text>'
         )
     parts.append(
+        '<text x="615" y="553" font-size="10" fill="#94a3b8">'
+        "W badge on desk = active worker seated at project"
+        "</text>"
+    )
+    parts.append(
         '<text x="36" y="576" font-size="10" fill="#94a3b8">'
-        "Acronyms: PRO = Proposer · MAI = Maintainer · CON = Consumer · ARB = Arbiter · "
-        "QA = Quality Assurance Gates (AST / ruff / pytest) · HITL = Human-in-the-Loop Approval"
+        "Personas &amp; Acronyms: PRO = Proposer · MAI = Maintainer · CON = Consumer · "
+        "ARB = Arbiter · QA = Verification Gates (AST / ruff / pytest) · "
+        "HITL = Human-in-the-Loop"
         "</text>"
     )
 

@@ -30,9 +30,13 @@ def render_virtual_office_page(
     factory: sessionmaker[Session],
     logs_dir: Path,
 ) -> None:
-    """Render the live SVG 2D Virtual Office plus recent council and flow summaries."""
-    _ = logs_dir
+    """Render the live SVG 2D Virtual Office plus recent council cards and flow runs."""
     import streamlit.components.v1 as components
+
+    st.caption(
+        "Live spatial view of registered projects, active workers, "
+        "Persona Council debates, and declarative flows."
+    )
 
     f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
@@ -40,14 +44,20 @@ def render_virtual_office_page(
         flow_runs, flow_meta = load_flow_runs_page(session, page=f_page, page_size=f_size)
 
     svg = render_office_svg(snapshot)
-    components.html(svg, height=615, scrolling=False)
+    components.html(svg, height=610, scrolling=False)
 
-    c1, c2 = st.columns(2)
+    c1, c2 = st.columns([1.15, 1])
     with c1:
         st.subheader("Latest Council Speech Log")
         if snapshot.recent_messages:
             for msg in snapshot.recent_messages:
-                st.write(f"- {msg}")
+                with st.container(border=True):
+                    if ": " in msg:
+                        header, body = msg.split(": ", 1)
+                        st.markdown(f"**{header}**")
+                        st.caption(body)
+                    else:
+                        st.write(msg)
         else:
             st.info("No Persona Council sessions recorded yet.")
     with c2:
@@ -64,7 +74,7 @@ def render_virtual_office_page(
                 )
                 for r in flow_runs
             ]
-            st.dataframe(rows, use_container_width=True)
+            st.dataframe(rows, use_container_width=True, hide_index=True)
             render_table_pagination(
                 st, key_prefix="office_flows", meta=flow_meta, default_page_size=10
             )
@@ -77,7 +87,7 @@ def render_virtual_office_page(
                         key="office_resume_flow_id",
                     )
                 )
-                if st.button("Resume Selected Flow", key="office_resume_flow_btn"):
+                if st.button("Resume Selected Flow", type="primary", key="office_resume_flow_btn"):
                     resumed = FlowRunner(factory, logs_dir=logs_dir).resume_flow(sel_id)
                     st.success(f"Flow #{resumed.id} resumed -> status `{resumed.status}`.")
                     st.rerun()

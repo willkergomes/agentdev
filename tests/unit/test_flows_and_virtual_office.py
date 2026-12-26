@@ -208,6 +208,19 @@ def test_virtual_office_snapshot_and_valid_escaped_svg(tmp_path: Path) -> None:
                     llm_local_healthy=True,
                 )
             )
+            t_exec = TaskRepository(session).create(
+                g.id, p_dev.id, "coverage-tests", "c.py", state=TaskState.EXECUTING_LLM.value
+            )
+            session.add(
+                WorkerORM(
+                    worker_id="w-desk",
+                    hostname="local",
+                    pid=102,
+                    status="BUSY",
+                    active_task_id=t_exec.id,
+                    llm_local_healthy=True,
+                )
+            )
             session.add(
                 WorkerORM(
                     worker_id="w-idle",
@@ -231,12 +244,13 @@ def test_virtual_office_snapshot_and_valid_escaped_svg(tmp_path: Path) -> None:
             assert len(snap.stations) == 2
             assert snap.blocked_total == 1
             zones = {a.zone for a in snap.avatars}
-            assert {"QA_BENCH", "COFFEE", "HITL_DESK", "MEETING"} <= zones
+            assert {"DESK", "QA_BENCH", "COFFEE", "HITL_DESK", "MEETING"} <= zones
 
         svg = render_office_svg(snap)
         root = ET.fromstring(svg)
         assert root.tag.endswith("svg")
         assert "agentdev" in svg
+        assert "Active Worker: w-desk" in svg
         assert "MEETING ROOM" in svg
         assert "<title>" in svg
         assert "PRO = Proposer" in svg

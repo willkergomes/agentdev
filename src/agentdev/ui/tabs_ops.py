@@ -128,8 +128,9 @@ def render_planner_tab(
         return
 
     slugs = [p.slug for p in portfolio]
-    st.subheader("Manual Goal & Directory Queue")
-    with st.form("manual_goal_form"):
+    st.caption("Queue targeted work manually or let the AST/LLM planner propose prioritized tasks.")
+    tab_manual, tab_ai = st.tabs(["Manual Goal", "AI Queue Planner"])
+    with tab_manual, st.form("manual_goal_form"):
         slug = st.selectbox("Project", slugs, key="manual_proj")
         g_type = st.selectbox(
             "Task Type",
@@ -146,7 +147,7 @@ def render_planner_tab(
         target = st.text_input("Target file or directory", value="src")
         group = st.text_input("Branch group", value="default")
         push_pr = st.checkbox("Push branch & open Draft PR", value=False)
-        submitted = st.form_submit_button("Enqueue Goal")
+        submitted = st.form_submit_button("Enqueue Goal", type="primary")
         if submitted:
             with factory() as session:
                 proj = ProjectRepository(session).get_by_slug(slug)
@@ -177,56 +178,57 @@ def render_planner_tab(
                     session.commit()
                     st.success(f"Enqueued goal #{goal.id} with {len(targets)} task(s).")
 
-    st.divider()
-    st.subheader("AI & Deterministic Queue Planner")
-    p_slug = st.selectbox("Project to analyze", slugs, key="plan_proj")
-    p_scope = st.text_input("Scope directory", value="src", key="plan_scope")
-    p_obj = st.text_input("Planning objective (optional)", value="", key="plan_obj")
-    use_llm = st.checkbox("Use LLM planner (with Tier 0 fallback)", value=False)
-    llm_url = st.text_input("Planner LLM Base URL", value=DEFAULT_LLAMA_BASE_URL)
-    llm_model = st.text_input("Planner LLM Model", value="local-model")
-    if st.button("Analyze & Propose Queue"):
-        with factory() as session:
-            proj = ProjectRepository(session).get_by_slug(p_slug)
-            if proj is not None:
-                planner = QueuePlannerService()
-                if use_llm:
-                    client = LlamaServerClient(base_url=llm_url, model=llm_model)
-                    proposals = planner.propose_with_llm(
-                        Path(proj.local_path), client, scope=p_scope, objective=p_obj
-                    )
-                else:
-                    proposals = planner.propose_deterministic(Path(proj.local_path), scope=p_scope)
-                st.session_state["last_proposals"] = (p_slug, p_scope, proposals)
-
-    cached = st.session_state.get("last_proposals")
-    if cached:
-        c_slug, c_scope, proposals = cached
-        p_page, p_size = get_pagination_state(
-            st,
-            key_prefix="planner_proposals",
-            default_page_size=25,
-        )
-        page_rows, meta = paginate_sequence(proposals, page=p_page, page_size=p_size)
-        st.dataframe([asdict(p) for p in page_rows], use_container_width=True)
-        render_table_pagination(
-            st,
-            key_prefix="planner_proposals",
-            meta=meta,
-            default_page_size=25,
-        )
-        if st.button("Enqueue Proposed Queue"):
+    with tab_ai:
+        p_slug = st.selectbox("Project to analyze", slugs, key="plan_proj")
+        p_scope = st.text_input("Scope directory", value="src", key="plan_scope")
+        p_obj = st.text_input("Planning objective (optional)", value="", key="plan_obj")
+        use_llm = st.checkbox("Use LLM planner (with Tier 0 fallback)", value=False)
+        llm_url = st.text_input("Planner LLM Base URL", value=DEFAULT_LLAMA_BASE_URL)
+        llm_model = st.text_input("Planner LLM Model", value="local-model")
+        if st.button("Analyze & Propose Queue", type="primary"):
             with factory() as session:
-                proj = ProjectRepository(session).get_by_slug(c_slug)
+                proj = ProjectRepository(session).get_by_slug(p_slug)
                 if proj is not None:
-                    gid, tids = QueuePlannerService().enqueue_proposals(
-                        session,
-                        proj,
-                        proposals,
-                        title=f"AI-planned queue on {c_scope}",
-                    )
-                    session.commit()
-                    st.success(f"Enqueued goal #{gid} with {len(tids)} task(s).")
+                    planner = QueuePlannerService()
+                    if use_llm:
+                        client = LlamaServerClient(base_url=llm_url, model=llm_model)
+                        proposals = planner.propose_with_llm(
+                            Path(proj.local_path), client, scope=p_scope, objective=p_obj
+                        )
+                    else:
+                        proposals = planner.propose_deterministic(
+                            Path(proj.local_path), scope=p_scope
+                        )
+                    st.session_state["last_proposals"] = (p_slug, p_scope, proposals)
+
+        cached = st.session_state.get("last_proposals")
+        if cached:
+            c_slug, c_scope, proposals = cached
+            p_page, p_size = get_pagination_state(
+                st,
+                key_prefix="planner_proposals",
+                default_page_size=25,
+            )
+            page_rows, meta = paginate_sequence(proposals, page=p_page, page_size=p_size)
+            st.dataframe([asdict(p) for p in page_rows], use_container_width=True, hide_index=True)
+            render_table_pagination(
+                st,
+                key_prefix="planner_proposals",
+                meta=meta,
+                default_page_size=25,
+            )
+            if st.button("Enqueue Proposed Queue", type="primary"):
+                with factory() as session:
+                    proj = ProjectRepository(session).get_by_slug(c_slug)
+                    if proj is not None:
+                        gid, tids = QueuePlannerService().enqueue_proposals(
+                            session,
+                            proj,
+                            proposals,
+                            title=f"AI-planned queue on {c_scope}",
+                        )
+                        session.commit()
+                        st.success(f"Enqueued goal #{gid} with {len(tids)} task(s).")
 
 
 def render_logs_and_diffs_tab(
