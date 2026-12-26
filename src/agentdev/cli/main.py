@@ -36,6 +36,8 @@ from .commands_goal import (
     cmd_goal_list,
     cmd_project_add,
     cmd_project_list,
+    cmd_project_profile,
+    register_project_parser,
 )
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
 from .commands_pr import (
@@ -84,36 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     status_p = sub.add_parser("status", help="Show resolved runtime paths, DB mode, and counts.")
     _add_home_arg(status_p)
 
-    proj_p = sub.add_parser("project", help="Manage registered target repositories.")
-    proj_sub = proj_p.add_subparsers(dest="project_command", required=True)
-
-    add_p = proj_sub.add_parser("add", help="Register a local repository.")
-    add_p.add_argument("slug", help="Unique short project slug (e.g., wenna-web).")
-    add_p.add_argument("--path", type=Path, required=True, help="Path to local git repository.")
-    add_p.add_argument("--name", default=None, help="Display name (defaults to slug).")
-    add_p.add_argument("--github", default=None, help="Optional GitHub repo (owner/repo).")
-    add_p.add_argument("--branch", default="main", help="Default base branch (default: main).")
-    add_p.add_argument("--lang", default="en", help="Prompt/output language (default: en).")
-    add_p.add_argument("--max-tier", type=int, default=1, choices=(0, 1, 2, 3))
-    _add_home_arg(add_p)
-
-    list_p = proj_sub.add_parser("list", help="List registered repositories.")
-    _add_home_arg(list_p)
-
-    link_p = proj_sub.add_parser("link", help="Link two registered repositories.")
-    link_p.add_argument("source_slug", help="Consumer/source project slug.")
-    link_p.add_argument("target_slug", help="Subject/target project slug.")
-    link_p.add_argument(
-        "--relation",
-        required=True,
-        choices=("depends_on", "consumes_api", "shares_spec", "peer_consumer"),
-    )
-    link_p.add_argument("--notes", default=None)
-    _add_home_arg(link_p)
-
-    links_p = proj_sub.add_parser("links", help="List cross-project links.")
-    links_p.add_argument("--project", default=None, help="Filter by project slug.")
-    _add_home_arg(links_p)
+    register_project_parser(sub)
 
     council_p = sub.add_parser("council", help="Run cross-project Persona Councils.")
     council_sub = council_p.add_subparsers(dest="council_command", required=True)
@@ -387,6 +360,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "project":
         if args.project_command == "add":
             return cmd_project_add(args)
+        if args.project_command == "profile":
+            return cmd_project_profile(args)
         if args.project_command == "link":
             return cmd_project_link(args)
         if args.project_command == "links":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 from datetime import datetime
 
 from sqlalchemy import select
@@ -55,6 +56,15 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
         act = active_by_proj.get(p.id, 0)
         blk = blocked_by_proj.get(p.id, 0)
         status = "BLOCKED" if blk > 0 else ("BUSY" if act > 0 else "IDLE")
+        try:
+            parsed_stack = json.loads(p.tech_stack_json or "[]")
+            stack_str = (
+                ", ".join(str(x) for x in parsed_stack[:6])
+                if isinstance(parsed_stack, list)
+                else ""
+            )
+        except ValueError:
+            stack_str = ""
         stations.append(
             OfficeStation(
                 slug=p.slug,
@@ -62,6 +72,8 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
                 active_tasks=act,
                 blocked_tasks=blk,
                 status=status,
+                purpose=(p.purpose or p.description or "")[:140],
+                tech_stack=stack_str,
             )
         )
 
@@ -244,6 +256,10 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
             f"Project: {stn.slug} ({stn.label}) | Status: {stn.status} | "
             f"Active/ready tasks: {stn.active_tasks} | Blocked (HITL): {stn.blocked_tasks}"
         )
+        if stn.tech_stack:
+            desk_tip += f" | Stack: {stn.tech_stack}"
+        if stn.purpose:
+            desk_tip += f" | Purpose: {stn.purpose}"
         parts.append(
             f'<g class="tip"><title>{esc(desk_tip)}</title>'
             f'<rect x="{dx}" y="{dy}" width="160" height="80" rx="10" '

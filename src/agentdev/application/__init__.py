@@ -9,6 +9,7 @@ from .delivery import DeliveryActionResult, DeliveryLifecycleService
 from .flow_planner import FlowPlannerService
 from .flows import FlowRunner
 from .planner import ProposedTask, QueuePlannerService
+from .project_profiler import ProjectProfileResult, ProjectProfilerService
 from .queue_importer import QueueImportResult, expand_target_paths, import_json_queue
 from .runner import GoalRunSummary, SingleWorkerRunner
 from .splitter import SymbolChunk, plan_ast_chunks, split_task_into_subtasks
@@ -24,6 +25,8 @@ __all__ = [
     "FlowRunner",
     "GoalRunSummary",
     "PersonaCouncilService",
+    "ProjectProfileResult",
+    "ProjectProfilerService",
     "ProposedTask",
     "QueueImportResult",
     "QueuePlannerService",

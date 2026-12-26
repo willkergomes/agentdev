@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import math
 from dataclasses import dataclass
 
@@ -34,6 +35,9 @@ class ProjectGraphNode:
     name: str
     max_tier_allowed: int
     prompt_language: str
+    toolchain: str = "python"
+    tech_stack: str = ""
+    purpose: str = ""
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,13 @@ def build_project_graph_snapshot(session: Session) -> ProjectGraphSnapshot:
     """Load all registered projects and directed edges for SVG graph visualization."""
     projects = list(session.scalars(select(ProjectORM).order_by(ProjectORM.slug.asc())).all())
     slug_by_id = {p.id: p.slug for p in projects}
+    def _stack_str(raw: str | None) -> str:
+        try:
+            items = json.loads(raw or "[]")
+            return ", ".join(str(x) for x in items[:6]) if isinstance(items, list) else ""
+        except ValueError:
+            return ""
+
     nodes = tuple(
         ProjectGraphNode(
             project_id=p.id,
@@ -99,6 +110,9 @@ def build_project_graph_snapshot(session: Session) -> ProjectGraphSnapshot:
             name=p.name,
             max_tier_allowed=p.max_tier_allowed,
             prompt_language=p.prompt_language,
+            toolchain=p.toolchain,
+            tech_stack=_stack_str(p.tech_stack_json),
+            purpose=(p.purpose or p.description or "")[:140],
         )
         for p in projects
     )
@@ -285,19 +299,24 @@ def render_project_graph_svg(snapshot: ProjectGraphSnapshot) -> str:
     # Draw project nodes
     for node in snapshot.nodes:
         nx, ny = coords[node.slug]
+        node_tip = (
+            f"{node.slug} | {node.toolchain} | "
+            f"T{node.max_tier_allowed} · {node.prompt_language}"
+        )
+        if node.tech_stack:
+            node_tip += f" | Stack: {node.tech_stack}"
+        if node.purpose:
+            node_tip += f" | Purpose: {node.purpose}"
         parts.append(
+            f'<g style="cursor:help"><title>{esc(node_tip)}</title>'
             f'<rect x="{nx - node_rx:.1f}" y="{ny - node_ry:.1f}" '
             f'width="{node_rx * 2:.1f}" height="{node_ry * 2:.1f}" rx="12" '
             f'fill="#1e293b" stroke="#475569" stroke-width="2"/>'
-        )
-        parts.append(
             f'<text x="{nx:.1f}" y="{ny - 3:.1f}" text-anchor="middle" '
             f'font-size="13" font-weight="700">{esc(_short(node.slug, 18))}</text>'
-        )
-        parts.append(
             f'<text x="{nx:.1f}" y="{ny + 15:.1f}" text-anchor="middle" '
             f'font-size="10" fill="#94a3b8">'
-            f"T{node.max_tier_allowed} · {esc(node.prompt_language)}</text>"
+            f"T{node.max_tier_allowed} · {esc(node.toolchain)}</text></g>"
         )
 
     # Compact legend

@@ -34,6 +34,11 @@ class ProjectORM(Base):
     tier3_auto_budget_micro_usd: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     protected_paths_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    package_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tech_stack_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    profiled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 

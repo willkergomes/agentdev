@@ -54,6 +54,8 @@ class OfficeStation:
     active_tasks: int
     blocked_tasks: int
     status: str
+    purpose: str = ""
+    tech_stack: str = ""
 
 
 @dataclass(frozen=True)

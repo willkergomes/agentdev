@@ -7,7 +7,11 @@ from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
 
-from agentdev.application import expand_target_paths, import_json_queue
+from agentdev.application import (
+    ProjectProfilerService,
+    expand_target_paths,
+    import_json_queue,
+)
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
@@ -17,11 +21,76 @@ from agentdev.infrastructure.db.repositories import (
     ProjectRepository,
     TaskRepository,
 )
+from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.infrastructure.toolchains import detect_project_venv_python
 
 
+def _add_home(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="Override AGENTDEV_HOME directory (default: ~/.agentdev).",
+    )
+
+
+def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register `agentdev project` subcommands (keeps `cli/main.py` under 450 lines)."""
+    proj_p = sub.add_parser("project", help="Manage registered target repositories.")
+    proj_sub = proj_p.add_subparsers(dest="project_command", required=True)
+
+    add_p = proj_sub.add_parser("add", help="Register a local repository.")
+    add_p.add_argument("slug", help="Unique short project slug (e.g., wenna-web).")
+    add_p.add_argument("--path", type=Path, required=True, help="Path to local git repository.")
+    add_p.add_argument("--name", default=None, help="Display name (defaults to slug).")
+    add_p.add_argument("--github", default=None, help="Optional GitHub repo (owner/repo).")
+    add_p.add_argument("--branch", default="main", help="Default base branch (default: main).")
+    add_p.add_argument("--lang", default="en", help="Prompt/output language (default: en).")
+    add_p.add_argument("--max-tier", type=int, default=1, choices=(0, 1, 2, 3))
+    add_p.add_argument(
+        "--auto-profile",
+        action="store_true",
+        help="Run read-only Tier 0 profiling and bidirectional auto-linking on registration.",
+    )
+    add_p.add_argument("--with-llm", action="store_true", help="Enrich profile with LLM.")
+    add_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    add_p.add_argument("--model", default="local-model")
+    add_p.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
+    _add_home(add_p)
+
+    list_p = proj_sub.add_parser("list", help="List registered repositories.")
+    _add_home(list_p)
+
+    prof_p = proj_sub.add_parser(
+        "profile",
+        help="Profile repository stack/purpose and auto-detect cross-project links.",
+    )
+    prof_p.add_argument("slug", nargs="?", default=None, help="Project slug to profile.")
+    prof_p.add_argument("--all", action="store_true", dest="profile_all", help="Profile all repos.")
+    prof_p.add_argument("--with-llm", action="store_true", help="Enrich profile with LLM.")
+    prof_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    prof_p.add_argument("--model", default="local-model")
+    prof_p.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
+    _add_home(prof_p)
+
+    link_p = proj_sub.add_parser("link", help="Link two registered repositories.")
+    link_p.add_argument("source_slug", help="Consumer/source project slug.")
+    link_p.add_argument("target_slug", help="Subject/target project slug.")
+    link_p.add_argument(
+        "--relation",
+        required=True,
+        choices=("depends_on", "consumes_api", "shares_spec", "peer_consumer"),
+    )
+    link_p.add_argument("--notes", default=None)
+    _add_home(link_p)
+
+    links_p = proj_sub.add_parser("links", help="List cross-project links.")
+    links_p.add_argument("--project", default=None, help="Filter by project slug.")
+    _add_home(links_p)
+
+
 def cmd_project_add(args: argparse.Namespace) -> int:
-    """Register a local repository and auto-detect its `.venv` Python executable."""
+    """Register a local repository and optionally run smart profiling + auto-linking."""
     repo_path = args.path.expanduser().resolve()
     if not repo_path.is_dir():
         print(f"Error: repository path does not exist: {repo_path}")
@@ -43,14 +112,96 @@ def cmd_project_add(args: argparse.Namespace) -> int:
                 prompt_language=args.lang,
                 max_tier_allowed=args.max_tier,
             )
+            profile_res = None
+            if getattr(args, "auto_profile", False) or getattr(args, "with_llm", False):
+                llm = (
+                    LlamaServerClient(base_url=args.base_url, model=args.model)
+                    if getattr(args, "with_llm", False)
+                    else None
+                )
+                profile_res = ProjectProfilerService().profile_project(
+                    session,
+                    project,
+                    llm_client=llm,
+                    cloud_sanitize=bool(getattr(args, "cloud", False)),
+                )
             session.commit()
             print(f"Registered project '{project.slug}' -> {project.local_path}")
             if detected_venv:
                 print(f"  venv: {detected_venv}")
+            if profile_res is not None:
+                stack_str = ", ".join(profile_res.tech_stack) or "none"
+                print(
+                    f"  profile: toolchain={profile_res.toolchain} | stack=[{stack_str}] | "
+                    f"links_created={len(profile_res.links_created)} | llm={profile_res.used_llm}"
+                )
+                if profile_res.purpose:
+                    print(f"  purpose: {profile_res.purpose}")
+                for lnk in profile_res.links_created:
+                    print(f"    + {lnk}")
             return 0
     except IntegrityError:
         print(f"Error: project slug '{args.slug}' is already registered.")
         return 1
+    finally:
+        engine.dispose()
+
+
+def cmd_project_profile(args: argparse.Namespace) -> int:
+    """Profile one or all registered repositories and create missing auto-links."""
+    if not args.profile_all and not args.slug:
+        print("Error: specify a project slug or pass --all.")
+        return 1
+
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    llm = (
+        LlamaServerClient(base_url=args.base_url, model=args.model)
+        if args.with_llm
+        else None
+    )
+    profiler = ProjectProfilerService()
+    engine = init_database(paths.db_path)
+    try:
+        factory = create_session_factory(engine)
+        if args.profile_all:
+            results = profiler.profile_all(
+                factory,
+                llm_client=llm,
+                cloud_sanitize=bool(args.cloud),
+            )
+            if not results:
+                print("(no projects registered)")
+                return 0
+        else:
+            with factory() as session:
+                project = ProjectRepository(session).get_by_slug(args.slug)
+                if project is None:
+                    print(f"Error: unknown project slug '{args.slug}'.")
+                    return 1
+                res = profiler.profile_project(
+                    session,
+                    project,
+                    llm_client=llm,
+                    cloud_sanitize=bool(args.cloud),
+                )
+                session.commit()
+                results = [res]
+
+        for r in results:
+            stack_str = ", ".join(r.tech_stack) or "none"
+            print(
+                f"{r.project_slug} | toolchain={r.toolchain} | stack=[{stack_str}] | "
+                f"links_created={len(r.links_created)} | llm={r.used_llm}"
+            )
+            if r.purpose:
+                print(f"  purpose: {r.purpose}")
+            for lnk in r.links_created:
+                print(f"  + {lnk}")
+        return 0
     finally:
         engine.dispose()
 

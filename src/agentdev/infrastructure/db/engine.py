@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -78,10 +78,32 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False, future=True)
 
 
+_PROJECT_PROFILE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("package_name", "VARCHAR(256)"),
+    ("description", "TEXT"),
+    ("purpose", "TEXT"),
+    ("tech_stack_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("profiled_at", "DATETIME"),
+)
+
+
+def _ensure_project_profile_columns(engine: Engine) -> None:
+    """Add missing project profile columns on existing SQLite DBs created via `create_all`."""
+    with engine.begin() as conn:
+        rows = conn.execute(text("PRAGMA table_info(projects)")).fetchall()
+        if not rows:
+            return
+        existing = {str(row[1]) for row in rows}
+        for col_name, col_ddl in _PROJECT_PROFILE_COLUMNS:
+            if col_name not in existing:
+                conn.execute(text(f"ALTER TABLE projects ADD COLUMN {col_name} {col_ddl}"))
+
+
 def init_database(db_path: Path) -> Engine:
-    """Initialize SQLite WAL database and create any missing tables."""
+    """Initialize SQLite WAL database, create missing tables, and upgrade profile columns."""
     from . import models as _models  # noqa: F401
 
     engine = create_sqlite_engine(db_path)
     Base.metadata.create_all(engine)
+    _ensure_project_profile_columns(engine)
     return engine

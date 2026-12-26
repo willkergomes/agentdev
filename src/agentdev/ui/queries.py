@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -37,6 +38,9 @@ class ProjectSnapshot:
     succeeded_tasks: int
     blocked_tasks: int
     open_prs: int
+    toolchain: str = "python"
+    tech_stack: str = ""
+    purpose: str = ""
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,15 @@ def load_portfolio_snapshot(session: Session) -> list[ProjectSnapshot]:
             )
             or 0
         )
+        try:
+            parsed_stack = json.loads(proj.tech_stack_json or "[]")
+            stack_str = (
+                ", ".join(str(x) for x in parsed_stack[:6])
+                if isinstance(parsed_stack, list)
+                else ""
+            )
+        except ValueError:
+            stack_str = ""
         rows.append(
             ProjectSnapshot(
                 project_id=proj.id,
@@ -139,6 +152,9 @@ def load_portfolio_snapshot(session: Session) -> list[ProjectSnapshot]:
                 succeeded_tasks=int(succeeded),
                 blocked_tasks=int(blocked),
                 open_prs=int(open_prs),
+                toolchain=proj.toolchain,
+                tech_stack=stack_str,
+                purpose=(proj.purpose or proj.description or "")[:120],
             )
         )
     return rows
