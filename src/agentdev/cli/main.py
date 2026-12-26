@@ -29,6 +29,7 @@ from .commands_goal import (
     cmd_project_add,
     cmd_project_list,
 )
+from .commands_plan_logs import cmd_goal_plan, cmd_logs
 
 _GOAL_TYPES = (
     "context",
@@ -105,6 +106,29 @@ def build_parser() -> argparse.ArgumentParser:
     g_list = goal_sub.add_parser("list", help="List execution goals.")
     g_list.add_argument("--project", default=None, help="Filter by project slug.")
     _add_home_arg(g_list)
+
+    g_plan = goal_sub.add_parser("plan", help="Propose (and optionally enqueue) a task queue.")
+    g_plan.add_argument("project_slug", help="Registered project slug.")
+    g_plan.add_argument("--scope", default="src", help="Directory scope to inspect.")
+    g_plan.add_argument("--objective", default=None, help="Optional planning objective.")
+    g_plan.add_argument("--title", default=None, help="Optional goal title when enqueueing.")
+    g_plan.add_argument("--with-llm", action="store_true", help="Use LLM planner (with fallback).")
+    g_plan.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    g_plan.add_argument("--model", default="local-model")
+    g_plan.add_argument("--cloud", action="store_true", help="Sanitize prompt for cloud LLM.")
+    g_plan.add_argument("--group", default="planned")
+    g_plan.add_argument("--enqueue", action="store_true", help="Enqueue proposed tasks as a goal.")
+    g_plan.add_argument("--push-and-pr", action="store_true")
+    _add_home_arg(g_plan)
+
+    logs_p = sub.add_parser("logs", help="View execution logs for workers or tasks.")
+    logs_p.add_argument("--task", type=int, default=None, help="Task ID log to read.")
+    logs_p.add_argument("--worker", default=None, help="Worker ID log to read.")
+    logs_p.add_argument("--list", action="store_true", help="List available log files.")
+    logs_p.add_argument("--lines", type=int, default=100, help="Tail line count.")
+    logs_p.add_argument("--follow", action="store_true", help="Stream updates until interrupted.")
+    logs_p.add_argument("--max-follow-seconds", type=float, default=0.0)
+    _add_home_arg(logs_p)
 
     run_p = sub.add_parser("run-once", help="Execute a queued goal in an isolated git worktree.")
     run_p.add_argument("--goal", type=int, required=True, help="Goal ID to execute.")
@@ -195,6 +219,8 @@ def _cmd_run_once(args: argparse.Namespace) -> int:
             factory,
             worktrees_root=paths.worktrees_dir,
             llm_client=llm,
+            logs_dir=paths.logs_dir,
+            worker_id="cli-run-once",
         ).run_goal(args.goal, dry_run=bool(args.dry_run))
         print(
             f"Goal #{summary.goal_id} | branch={summary.branch} | "
@@ -218,6 +244,7 @@ def _cmd_worker(args: argparse.Namespace) -> int:
         daemon = WorkerDaemon(
             create_session_factory(engine),
             worktrees_root=paths.worktrees_dir,
+            logs_dir=paths.logs_dir,
             config=WorkerConfig(
                 worker_id=args.worker_id,
                 parallel_slots=args.parallel,
@@ -275,6 +302,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_goal_import_queue(args)
         if args.goal_command == "list":
             return cmd_goal_list(args)
+        if args.goal_command == "plan":
+            return cmd_goal_plan(args)
+    if args.command == "logs":
+        return cmd_logs(args)
     if args.command == "run-once":
         return _cmd_run_once(args)
     if args.command == "worker":

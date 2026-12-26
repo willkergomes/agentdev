@@ -106,9 +106,9 @@ class GitWorktreeAdapter:
             cwd=repo_resolved,
         )
         if branch_check.returncode == 0:
-            add_args = ["worktree", "add", str(target), clean_branch]
+            add_args = ["worktree", "add", "--force", str(target), clean_branch]
         else:
-            add_args = ["worktree", "add", "-b", clean_branch, str(target), base_branch]
+            add_args = ["worktree", "add", "--force", "-b", clean_branch, str(target), base_branch]
 
         res = _run_git(add_args, cwd=repo_resolved)
         if res.returncode != 0:

@@ -1,13 +1,14 @@
-"""Background worker daemon consuming goals with heartbeats and per-project locks."""
+"""Background worker daemon consuming goals with heartbeats, logs, and per-project locks."""
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,9 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from agentdev.application.control import ControlCommandService
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
-from agentdev.infrastructure.db.models import GoalORM, TaskORM, WorkerORM
+from agentdev.infrastructure.db.models import ControlCommandORM, GoalORM, TaskORM, WorkerORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
+from agentdev.infrastructure.logging_store import ExecutionLogger
 
 from .health import ActiveWindow, lower_process_priority
 
@@ -66,6 +68,7 @@ class WorkerDaemon:
         llm_client: LlamaServerClient | None = None,
         pr_adapter: GhCliPullRequestAdapter | None = None,
         python_executable: str | None = None,
+        logs_dir: Path | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees_root = worktrees_root
@@ -73,10 +76,21 @@ class WorkerDaemon:
         self._llm = llm_client or LlamaServerClient(base_url=config.base_url, model=config.model)
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._python_executable = python_executable
+        self._logs_dir = logs_dir
+        self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
         self._commands = ControlCommandService(session_factory)
         self._paused = False
         self._hostname = socket.gethostname()
         self._pid = os.getpid()
+
+    @property
+    def config(self) -> WorkerConfig:
+        """Return current worker configuration."""
+        return self._config
+
+    def _log(self, message: str) -> None:
+        if self._logger is not None:
+            self._logger.log_worker(self._config.worker_id, message)
 
     def _upsert_heartbeat(self, status: str, *, llm_healthy: bool) -> None:
         now = datetime.now(UTC)
@@ -103,6 +117,33 @@ class WorkerDaemon:
                 worker.last_heartbeat_at = now
                 worker.llm_local_healthy = llm_healthy
             session.commit()
+
+    def _apply_config_update(self, command_id: int) -> None:
+        with self._session_factory() as session:
+            row = session.get(ControlCommandORM, command_id)
+            if row is None:
+                return
+            try:
+                payload = json.loads(row.payload_json or "{}")
+            except json.JSONDecodeError:
+                return
+            if not isinstance(payload, dict):
+                return
+            new_parallel = self._config.parallel_slots
+            new_cooldown = self._config.cooldown_seconds
+            if isinstance(payload.get("parallel_slots"), int) and payload["parallel_slots"] >= 1:
+                new_parallel = int(payload["parallel_slots"])
+            raw_cd = payload.get("cooldown_seconds")
+            if isinstance(raw_cd, (int, float)) and raw_cd >= 0:
+                new_cooldown = float(raw_cd)
+            self._config = replace(
+                self._config,
+                parallel_slots=new_parallel,
+                cooldown_seconds=new_cooldown,
+            )
+            self._log(
+                f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
+            )
 
     def _select_ready_goal_ids(self) -> list[int]:
         """Select up to `parallel_slots` PLANNED goals belonging to distinct projects."""
@@ -134,14 +175,22 @@ class WorkerDaemon:
             return selected
 
     def _run_one_goal(self, goal_id: int, *, dry_run: bool) -> None:
+        self._log(f"Running goal #{goal_id}")
         runner = SingleWorkerRunner(
             self._session_factory,
             worktrees_root=self._worktrees_root,
             llm_client=self._llm,
             pr_adapter=self._pr_adapter,
             python_executable=self._python_executable,
+            logs_dir=self._logs_dir,
+            worker_id=self._config.worker_id,
+            cooldown_seconds=self._config.cooldown_seconds,
         )
-        runner.run_goal(goal_id, dry_run=dry_run)
+        summary = runner.run_goal(goal_id, dry_run=dry_run)
+        self._log(
+            f"Finished goal #{goal_id}: ok={summary.tasks_ok} "
+            f"failed={summary.tasks_failed} commits={summary.commits_count}"
+        )
 
     def run_single_tick(
         self,
@@ -154,8 +203,12 @@ class WorkerDaemon:
         for item in applied:
             if item.status == "APPLIED" and item.command == "PAUSE":
                 self._paused = True
+                self._log("Received PAUSE command.")
             elif item.status == "APPLIED" and item.command == "RESUME":
                 self._paused = False
+                self._log("Received RESUME command.")
+            elif item.status == "APPLIED" and item.command == "UPDATE_CONFIG":
+                self._apply_config_update(item.command_id)
 
         llm_healthy = self._llm.check_health()
 
@@ -198,7 +251,10 @@ class WorkerDaemon:
         """Run the polling loop until `stop_event` is set or `max_ticks` is reached."""
         if self._config.low_priority:
             lower_process_priority()
-
+        self._log(
+            f"Worker started (parallel={self._config.parallel_slots}, "
+            f"cooldown={self._config.cooldown_seconds}s)"
+        )
         ticks = 0
         try:
             while True:
@@ -218,4 +274,5 @@ class WorkerDaemon:
                 else:
                     time.sleep(delay)
         finally:
+            self._log("Worker stopping.")
             self._upsert_heartbeat("STOPPING", llm_healthy=False)

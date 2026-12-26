@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.4.0` (Wave 4.5A complete — ready for Wave 4.5B autonomous wiring & live logs)
+- **Version:** `0.5.0` (Wave 4.5B complete — ready for docs/user-guide polish & Wave 5 `v1.0.0`)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`Wave 4.5B (v0.5.0)`** — Implement remaining sections of [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](../specs/006-autonomous-planner-wiring-and-logs-spec.md): per-worker/task live logs (`agentdev logs`), `Execute -> Verify -> Reflect` runner wiring (`TieredModelGateway`, retry, AST auto-split rollup, `GateRunORM`, `diff_unified`, `baseline_cloud_cost_micro_usd`), and AI + deterministic queue planner (`agentdev goal plan` + Streamlit UI).
+- **Next Milestone:** **`Wave 4.5C (Docs & User Guide)`** — Complete `README.md` and `docs/USER_GUIDE.md` with full CLI/UI workflows, screen-by-screen expectations, and Mermaid diagrams, then **`Wave 5 (v1.0.0)`**.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -27,11 +27,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 4A (`v0.4.0` Spec):** Executable spec [`005-code-editing-issues-and-sandbox-spec.md`](../specs/005-code-editing-issues-and-sandbox-spec.md) cross-linked across governance docs and enforced by guardrail test.
 - [x] **Wave 4B (`v0.4.0` Core):** Unique `SEARCH/REPLACE` editing (`bugfix`/`refactor`), `GitHubIssueIngestor` with prompt-injection blocking, `SubprocessCommandRunner` & optional `DockerSandboxRunner`.
 - [x] **Wave 4.5A (`v0.4.0` Field Fixes & Parity):** Spec [`006`](../specs/006-autonomous-planner-wiring-and-logs-spec.md), modularized `python_toolchain.py` & `cli/main.py`, docstring auto-wrap (`<= 100` cols) + LF/CRLF byte-exact rollback, `.venv` auto-detection, directory expansion, `context` task, `goal import-queue` (`utf-8-sig`), accurate `GoalORM.status`, and `GitDeliveryORM` upsert.
-- [ ] **Wave 4.5B (`v0.5.0` Core Wiring, Logs & Planner):** Per-worker/task live logs (`agentdev logs`), full `Execute -> Verify -> Reflect` runner wiring (`TieredModelGateway`, AST split rollup, `GateRunORM`, `diff_unified`, `baseline_cloud_cost_micro_usd`), AI + deterministic queue planner (`goal plan` + Streamlit UI).
+- [x] **Wave 4.5B (`v0.5.0` Core Wiring, Logs & Planner):** `ExecutionLogger` + `agentdev logs`, dynamic `Execute -> Verify -> Reflect` runner wiring (AST split rollup, retry feedback, `GateRunORM`, `diff_unified`, `baseline_cloud_cost_micro_usd`, `cooldown_seconds`), `QueuePlannerService` (`goal plan`), `UPDATE_CONFIG`, and 5-tab Streamlit UI.
 - [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
+- `pip install -e ".[dev]" --no-deps` — `agentdev-0.5.0` (zero warnings).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 42 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 70 passed (`88%+` coverage).
-- Real worktree `~/.agentdev/worktrees/wenna-web/agentdev-2026-12-26-default` cleaned (`git status -sb` clean).
+- `mypy src` — passed (strict mode, 0 issues in 47 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 75 passed (`83.95%` coverage).
+- `python -m agentdev --version` — `agentdev 0.5.0`.

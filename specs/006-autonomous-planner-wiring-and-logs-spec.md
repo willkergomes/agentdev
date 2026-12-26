@@ -1,6 +1,6 @@
 # Spec 006 — Forensic Field Fixes, Autonomous Runner Wiring, AI Queue Planner & Live Logs
 
-**Status:** In Progress (`Wave 4.5A` implemented; `Wave 4.5B` & `Wave 4.5C` queued before `v1.0.0`)
+**Status:** Implemented (`Wave 4.5A` + `Wave 4.5B`, baseline `v0.5.0`)
 
 ## 1. Forensic Field Fixes & `local_dev_agent.py` Parity (`Wave 4.5A`)
 

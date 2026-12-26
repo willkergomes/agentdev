@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import (
+    AttemptORM,
+    GateRunORM,
     GitDeliveryORM,
     LlmCallORM,
     ProjectORM,
@@ -195,6 +197,86 @@ def load_blocked_tasks(session: Session) -> list[TaskRow]:
         .order_by(TaskORM.id.asc())
     )
     return _to_task_rows(session, list(session.scalars(stmt).all()))
+
+
+@dataclass(frozen=True)
+class GateRunRow:
+    """Compact deterministic gate run entry attached to an attempt."""
+
+    gate_name: str
+    passed: bool
+    exit_code: int
+    duration_ms: int
+    stdout_excerpt: str
+    stderr_excerpt: str
+
+
+@dataclass(frozen=True)
+class AttemptInspectRow:
+    """Attempt record enriched with diff and gate outputs for UI inspection."""
+
+    attempt_id: int
+    task_id: int
+    attempt_no: int
+    tier: int
+    edit_strategy: str
+    outcome: str
+    reflection_decision: str | None
+    diff_lines_changed: int
+    diff_unified: str | None
+    error_summary: str | None
+    duration_ms: int
+    gates: tuple[GateRunRow, ...]
+
+
+def load_recent_attempts(
+    session: Session,
+    *,
+    task_id: int | None = None,
+    limit: int = 30,
+) -> list[AttemptInspectRow]:
+    """Load recent attempts with diffs and deterministic gate outputs."""
+    stmt = select(AttemptORM).order_by(AttemptORM.id.desc()).limit(limit)
+    if task_id is not None:
+        stmt = (
+            select(AttemptORM)
+            .where(AttemptORM.task_id == task_id)
+            .order_by(AttemptORM.attempt_no.desc(), AttemptORM.id.desc())
+            .limit(limit)
+        )
+    attempts = list(session.scalars(stmt).all())
+    rows: list[AttemptInspectRow] = []
+    for att in attempts:
+        gates = list(
+            session.scalars(select(GateRunORM).where(GateRunORM.attempt_id == att.id)).all()
+        )
+        rows.append(
+            AttemptInspectRow(
+                attempt_id=att.id,
+                task_id=att.task_id,
+                attempt_no=att.attempt_no,
+                tier=att.tier,
+                edit_strategy=att.edit_strategy,
+                outcome=att.outcome,
+                reflection_decision=att.reflection_decision,
+                diff_lines_changed=att.diff_lines_changed,
+                diff_unified=att.diff_unified,
+                error_summary=att.error_summary,
+                duration_ms=att.duration_ms,
+                gates=tuple(
+                    GateRunRow(
+                        gate_name=g.gate_name,
+                        passed=g.passed,
+                        exit_code=g.exit_code,
+                        duration_ms=g.duration_ms,
+                        stdout_excerpt=g.stdout_excerpt,
+                        stderr_excerpt=g.stderr_excerpt,
+                    )
+                    for g in gates
+                ),
+            )
+        )
+    return rows
 
 
 def load_workers(session: Session) -> list[WorkerSnapshot]:

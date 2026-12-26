@@ -1,0 +1,325 @@
+"""Extracted reflection, telemetry, parent rollup, and escalation helpers for the runner."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from agentdev.domain.escalation import (
+    ReflectionContext,
+    ReflectionDecision,
+    compute_baseline_cloud_cost_micro_usd,
+    decide_reflection,
+)
+from agentdev.domain.models import FailureCategory, TaskState, TierLevel
+from agentdev.domain.policies import MAX_LOCAL_FILE_LINES
+from agentdev.infrastructure.db.models import (
+    AttemptORM,
+    GateRunORM,
+    LlmCallORM,
+    ProjectORM,
+    TaskORM,
+)
+from agentdev.infrastructure.llm import LlamaServerClient, LlmInvocationResult, sanitize_for_cloud
+from agentdev.infrastructure.toolchains import ToolchainOutcome
+
+from .splitter import split_task_into_subtasks
+
+_ACTIVE_STATES = frozenset(
+    {
+        TaskState.PLANNED.value,
+        TaskState.READY.value,
+        TaskState.CLAIMED.value,
+        TaskState.TIER0_DETERMINISTIC.value,
+        TaskState.EXECUTING_LLM.value,
+        TaskState.VERIFYING.value,
+        TaskState.REFLECTING.value,
+        TaskState.SPLITTING.value,
+        TaskState.WAITING_SUBTASKS.value,
+        TaskState.ESCALATING.value,
+    }
+)
+
+
+def capture_worktree_diff(worktree: Path, *, max_chars: int = 8000) -> tuple[str | None, int]:
+    """Capture current uncommitted unified diff and changed-line count inside `worktree`."""
+    res = subprocess.run(
+        ["git", "diff", "HEAD"],
+        cwd=str(worktree),
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="ignore",
+        check=False,
+    )
+    if res.returncode != 0:
+        res = subprocess.run(
+            ["git", "diff"],
+            cwd=str(worktree),
+            text=True,
+            capture_output=True,
+            encoding="utf-8",
+            errors="ignore",
+            check=False,
+        )
+    diff_text = (res.stdout or "").strip()
+    if not diff_text:
+        return None, 0
+    changed_lines = sum(
+        1
+        for line in diff_text.splitlines()
+        if (line.startswith("+") and not line.startswith("+++"))
+        or (line.startswith("-") and not line.startswith("---"))
+    )
+    return diff_text[:max_chars], changed_lines
+
+
+def gate_name_for_strategy(strategy: str) -> str:
+    """Derive a concise verification gate label from the task edit strategy."""
+    if strategy == "ast_docstring":
+        return "ast_guard+ruff"
+    if strategy == "isolated_test_file":
+        return "pytest-cov+ruff+pytest"
+    if strategy == "search_replace":
+        return "search_replace+ast+ruff"
+    if strategy == "docs_draft":
+        return "docs_guard"
+    return "ruff"
+
+
+def record_attempt_and_telemetry(
+    session: Session,
+    *,
+    project_id: int,
+    task: TaskORM,
+    attempt_no: int,
+    tier: int,
+    strategy: str,
+    outcome: ToolchainOutcome,
+    duration_ms: int,
+    reflection_decision: str,
+    diff_unified: str | None,
+    diff_lines: int,
+) -> AttemptORM:
+    """Persist `AttemptORM`, `GateRunORM`, and `LlmCallORM` telemetry atomically."""
+    if tier == 0:
+        provider_label = "deterministic"
+    elif tier == 1:
+        provider_label = "llama-server"
+    else:
+        provider_label = f"tier{tier}"
+    attempt = AttemptORM(
+        task_id=task.id,
+        attempt_no=attempt_no,
+        tier=tier,
+        profile_id=provider_label,
+        edit_strategy=strategy,
+        diff_unified=diff_unified,
+        diff_lines_changed=diff_lines,
+        outcome="PASS" if outcome.ok else "GATE_FAIL",
+        reflection_decision=reflection_decision,
+        error_summary=None if outcome.ok else outcome.detail[:2000],
+        duration_ms=duration_ms,
+    )
+    session.add(attempt)
+    session.flush()
+
+    session.add(
+        GateRunORM(
+            attempt_id=attempt.id,
+            gate_name=gate_name_for_strategy(strategy),
+            passed=outcome.ok,
+            exit_code=0 if outcome.ok else 1,
+            duration_ms=duration_ms,
+            stdout_excerpt=outcome.detail[:2000] if outcome.ok else "",
+            stderr_excerpt="" if outcome.ok else outcome.detail[:2000],
+        )
+    )
+
+    for llm_res in outcome.llm_results:
+        baseline_micro = compute_baseline_cloud_cost_micro_usd(
+            llm_res.input_tokens,
+            llm_res.output_tokens,
+        )
+        saved = (
+            (llm_res.input_tokens + llm_res.output_tokens)
+            if (outcome.ok and llm_res.ok and tier <= 1)
+            else 0
+        )
+        actual_micro = 0 if tier <= 1 else baseline_micro
+        session.add(
+            LlmCallORM(
+                attempt_id=attempt.id,
+                project_id=project_id,
+                tier=tier,
+                provider=provider_label,
+                model=llm_res.model,
+                input_tokens=llm_res.input_tokens,
+                output_tokens=llm_res.output_tokens,
+                tokens_per_sec=llm_res.tokens_per_sec,
+                latency_ms=llm_res.latency_ms,
+                actual_cost_micro_usd=actual_micro,
+                baseline_cloud_cost_micro_usd=baseline_micro,
+                cloud_tokens_saved=saved,
+            )
+        )
+    session.flush()
+    return attempt
+
+
+def rollup_parent_subtasks(session: Session, parent_task_id: int | None) -> None:
+    """Update parent task state once all child subtasks reach terminal states."""
+    if parent_task_id is None:
+        return
+    parent = session.get(TaskORM, parent_task_id)
+    if parent is None:
+        return
+    siblings = list(
+        session.scalars(select(TaskORM).where(TaskORM.parent_task_id == parent_task_id)).all()
+    )
+    if not siblings:
+        return
+    if any(s.state in _ACTIVE_STATES for s in siblings):
+        parent.state = TaskState.WAITING_SUBTASKS.value
+        return
+
+    now = datetime.now(UTC)
+    if all(s.state == TaskState.SUCCEEDED.value for s in siblings):
+        parent.state = TaskState.SUCCEEDED.value
+        parent.blocked_reason = None
+    elif any(s.state == TaskState.BLOCKED_HUMAN.value for s in siblings):
+        parent.state = TaskState.BLOCKED_HUMAN.value
+    else:
+        parent.state = TaskState.FAILED.value
+    parent.finished_at = now
+    session.flush()
+
+
+class _SanitizedCloudClient(LlamaServerClient):
+    """Wraps cloud OpenAI-compat calls with mandatory `sanitize_for_cloud` redaction."""
+
+    def chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_tokens: int = 1536,
+        timeout_seconds: float | None = None,
+        temperature: float = 0.1,
+    ) -> LlmInvocationResult:
+        sanitized = sanitize_for_cloud(user_prompt, external_untrusted=False)
+        if not sanitized.allowed:
+            return LlmInvocationResult(
+                ok=False,
+                text="",
+                model=self.model,
+                error=f"Cloud safety gate blocked prompt: {sanitized.rejection_reason}",
+            )
+        return super().chat(
+            system_prompt,
+            sanitized.wrapped_text,
+            max_tokens=max_tokens,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+
+
+def handle_oversized_scope(
+    session: Session,
+    *,
+    task: TaskORM,
+    project: ProjectORM,
+    worktree: Path,
+    default_llm: LlamaServerClient,
+    max_retries_per_tier: int,
+    max_subtask_depth: int,
+) -> tuple[bool, str]:
+    """Handle oversized Python files via AST auto-split, tier escalation, or BLOCKED_HUMAN.
+
+    Returns `(skip_execution, log_message)`.
+    """
+    t_type = task.task_type.strip().lower()
+    target_file = worktree / task.target_path
+    if (
+        t_type not in ("docstrings", "docs-draft", "bugfix", "refactor")
+        or task.target_symbol is not None
+        or task.current_tier > int(TierLevel.LOCAL)
+        or not target_file.is_file()
+        or target_file.suffix != ".py"
+    ):
+        return False, ""
+
+    source_text = target_file.read_text(encoding="utf-8", errors="ignore")
+    line_count = len(source_text.splitlines())
+    task.line_count = line_count
+    if line_count <= MAX_LOCAL_FILE_LINES:
+        return False, ""
+
+    ref = decide_reflection(
+        ReflectionContext(
+            failure=FailureCategory.CAPACITY_SCOPE,
+            current_tier=TierLevel(max(1, task.current_tier)),
+            retries_on_tier=0,
+            max_retries_per_tier=max_retries_per_tier,
+            max_tier_allowed=TierLevel(project.max_tier_allowed),
+            depth=task.depth,
+            max_subtask_depth=max_subtask_depth,
+            tier3_auto_budget_micro_usd=project.tier3_auto_budget_micro_usd,
+        )
+    )
+    if ref.decision == ReflectionDecision.SPLIT_SUBTASKS and t_type == "docstrings":
+        children = split_task_into_subtasks(
+            session,
+            task,
+            source_text,
+            max_subtask_depth=max_subtask_depth,
+        )
+        if children:
+            return (
+                True,
+                f"Auto-split {task.target_path} ({line_count} lines) "
+                f"into {len(children)} subtasks.",
+            )
+
+    if (
+        ref.decision == ReflectionDecision.ESCALATE_NEXT_TIER
+        and ref.next_tier is not None
+        and build_escalation_llm_client(ref.next_tier, default_llm) is not None
+    ):
+        task.current_tier = int(ref.next_tier)
+        return False, f"Escalated scope to tier {task.current_tier}."
+
+    task.state = TaskState.BLOCKED_HUMAN.value
+    task.blocked_reason = f"Scope exceeds local limit ({line_count} lines): {ref.reason}"
+    task.finished_at = datetime.now(UTC)
+    rollup_parent_subtasks(session, task.parent_task_id)
+    return True, f"BLOCKED_HUMAN: {task.blocked_reason}"
+
+
+def build_escalation_llm_client(
+    tier: TierLevel,
+    default_llm: LlamaServerClient,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> LlamaServerClient | None:
+    """Return a configured LLM client for `tier`, or None if that tier is not configured."""
+    if tier <= TierLevel.LOCAL:
+        return default_llm
+
+    source = os.environ if env is None else env
+    prefix = "AGENTDEV_TIER2" if tier == TierLevel.CLOUD_FREE else "AGENTDEV_TIER3"
+    base_url = source.get(f"{prefix}_BASE_URL", "").strip()
+    model = source.get(f"{prefix}_MODEL", "").strip()
+    if not base_url or not model:
+        return None
+    api_key = source.get(f"{prefix}_API_KEY", "").strip()
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    client = httpx.Client(headers=headers, timeout=180.0)
+    return _SanitizedCloudClient(base_url=base_url, model=model, http_client=client)

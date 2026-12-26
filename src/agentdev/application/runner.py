@@ -1,4 +1,4 @@
-"""Single-worker goal runner tying SQLite WAL, git worktrees, Tier 0/1, and Draft PRs."""
+"""Autonomous goal runner tying SQLite WAL, worktrees, reflection loop, logs, and Draft PRs."""
 
 from __future__ import annotations
 
@@ -11,15 +11,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.domain.models import RunLimits, TaskState
-from agentdev.infrastructure.db.models import (
-    AttemptORM,
-    GitDeliveryORM,
-    GoalORM,
-    LlmCallORM,
-    ProjectORM,
-    TaskORM,
-)
+from agentdev.domain.models import RunLimits, TaskState, TierLevel
+from agentdev.infrastructure.db.models import GitDeliveryORM, GoalORM, ProjectORM, TaskORM
 from agentdev.infrastructure.db.repositories import TaskRepository
 from agentdev.infrastructure.git import (
     GhCliPullRequestAdapter,
@@ -29,10 +22,19 @@ from agentdev.infrastructure.git import (
     build_draft_pr_body,
 )
 from agentdev.infrastructure.llm import LlamaServerClient
+from agentdev.infrastructure.logging_store import ExecutionLogger
 from agentdev.infrastructure.toolchains import (
     PythonToolchainAdapter,
     ToolchainOutcome,
     detect_project_venv_python,
+)
+
+from .reflection_runner import (
+    build_escalation_llm_client,
+    capture_worktree_diff,
+    handle_oversized_scope,
+    record_attempt_and_telemetry,
+    rollup_parent_subtasks,
 )
 
 
@@ -59,9 +61,11 @@ def _execute_task(
     llm: LlamaServerClient,
     *,
     dry_run: bool,
+    retry_feedback: str = "",
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to `PythonToolchainAdapter`, returning `(outcome, tier, strategy)`."""
     t_type = task.task_type.strip().lower()
+    tier = max(0, int(task.current_tier))
     if t_type == "context":
         output_rel = task.target_path.strip() or "docs/.local_context_digest.md"
         return toolchain.run_context(worktree, output_rel, dry_run=dry_run), 0, "tier0_tool"
@@ -81,38 +85,53 @@ def _execute_task(
                 dry_run=dry_run,
                 allowed_symbols=allowed,
             ),
-            1,
+            max(1, tier),
             "ast_docstring",
         )
     if t_type == "coverage-tests":
         return (
             toolchain.run_coverage_tests(worktree, task.target_path, llm),
-            1,
+            max(1, tier),
             "isolated_test_file",
         )
     if t_type == "docs-draft":
         output_rel = task.target_symbol or f"docs/drafts/{Path(task.target_path).stem}.md"
+        instr = retry_feedback.strip()
         return (
             toolchain.run_docs_draft(
-                worktree, task.target_path, output_rel, llm, dry_run=dry_run
+                worktree,
+                task.target_path,
+                output_rel,
+                llm,
+                instruction=instr,
+                dry_run=dry_run,
             ),
-            1,
+            max(1, tier),
             "docs_draft",
         )
     if t_type in ("bugfix", "refactor"):
-        instruction = task.target_symbol or f"Apply {t_type} to {task.target_path}"
+        base_instr = task.target_symbol or f"Apply {t_type} to {task.target_path}"
+        instr = f"{base_instr}{retry_feedback}" if retry_feedback else base_instr
         return (
-            toolchain.run_code_edit(
-                worktree, task.target_path, instruction, llm, dry_run=dry_run
-            ),
-            1,
+            toolchain.run_code_edit(worktree, task.target_path, instr, llm, dry_run=dry_run),
+            max(1, tier),
             "search_replace",
         )
     return ToolchainOutcome(ok=False, detail=f"Unsupported task type: {task.task_type}"), 0, "none"
 
 
+def _next_ready_task(session: Session, goal_id: int) -> TaskORM | None:
+    stmt = (
+        select(TaskORM)
+        .where(TaskORM.goal_id == goal_id, TaskORM.state == TaskState.READY.value)
+        .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
+        .limit(1)
+    )
+    return session.scalar(stmt)
+
+
 class SingleWorkerRunner:
-    """Executes all READY tasks of a single goal inside an isolated `git worktree`."""
+    """Autonomous single-worker goal runner with reflection, AST split, retries, and logs."""
 
     def __init__(
         self,
@@ -123,6 +142,9 @@ class SingleWorkerRunner:
         pr_adapter: GhCliPullRequestAdapter | None = None,
         limits: RunLimits | None = None,
         python_executable: str | None = None,
+        logs_dir: Path | None = None,
+        worker_id: str | None = None,
+        cooldown_seconds: float = 0.0,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
@@ -130,9 +152,16 @@ class SingleWorkerRunner:
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._limits = limits or RunLimits()
         self._python_executable = python_executable
+        self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
+        self._worker_id = worker_id
+        self._cooldown_seconds = max(0.0, cooldown_seconds)
+
+    def _log_task(self, task_id: int, message: str) -> None:
+        if self._logger is not None:
+            self._logger.log_task(task_id, message, worker_id=self._worker_id)
 
     def run_goal(self, goal_id: int, *, dry_run: bool = False) -> GoalRunSummary:
-        """Run a goal end-to-end with per-task commits, circuit breaker, and Draft PR."""
+        """Run a goal dynamically: Execute -> Verify -> Reflect -> Split/Retry/Escalate/Commit."""
         with self._session_factory() as session:
             goal = session.get(GoalORM, goal_id)
             if goal is None:
@@ -180,14 +209,11 @@ class SingleWorkerRunner:
                 prompt_language=project.prompt_language,
             )
             task_repo = TaskRepository(session)
-            ready_tasks = [
-                t for t in task_repo.list_by_goal(goal.id) if t.state == TaskState.READY.value
-            ]
-
             max_tasks = min(goal.max_tasks, self._limits.max_tasks_per_run)
             max_minutes = min(goal.max_wall_minutes, self._limits.max_wall_minutes)
             start_mono = time.monotonic()
 
+            executed_count = 0
             tasks_ok = 0
             tasks_failed = 0
             commits_count = 0
@@ -195,8 +221,11 @@ class SingleWorkerRunner:
             stop_reason: str | None = None
             task_rows: list[dict[str, Any]] = []
 
-            for idx, task in enumerate(ready_tasks):
-                if idx >= max_tasks:
+            while True:
+                task = _next_ready_task(session, goal.id)
+                if task is None:
+                    break
+                if executed_count >= max_tasks:
                     stop_reason = f"Reached max_tasks limit ({max_tasks})."
                     break
                 elapsed_min = (time.monotonic() - start_mono) / 60.0
@@ -204,86 +233,127 @@ class SingleWorkerRunner:
                     stop_reason = f"Reached max_wall_minutes limit ({max_minutes}m)."
                     break
 
+                t_type = task.task_type.strip().lower()
+                skip_task, scope_msg = handle_oversized_scope(
+                    session,
+                    task=task,
+                    project=project,
+                    worktree=worktree,
+                    default_llm=self._llm,
+                    max_retries_per_tier=self._limits.max_retries_per_tier,
+                    max_subtask_depth=self._limits.max_subtask_depth,
+                )
+                if scope_msg:
+                    self._log_task(task.id, scope_msg)
+                if skip_task:
+                    session.commit()
+                    continue
+
+                executed_count += 1
                 task.state = TaskState.CLAIMED.value
                 task.started_at = datetime.now(UTC)
                 task.state = (
                     TaskState.TIER0_DETERMINISTIC.value
-                    if task.task_type.strip().lower() in ("lint-fix", "context")
+                    if t_type in ("lint-fix", "context")
                     else TaskState.EXECUTING_LLM.value
                 )
+                self._log_task(task.id, f"Starting {t_type} on {task.target_path}")
                 session.commit()
 
-                t0 = time.monotonic()
-                outcome, tier, strategy = _execute_task(
-                    toolchain, worktree, task, self._llm, dry_run=dry_run
+                max_attempts = (
+                    1 if t_type in ("lint-fix", "context") else self._limits.max_retries_per_tier
                 )
-                duration_ms = int((time.monotonic() - t0) * 1000)
+                retry_feedback = ""
+                final_outcome = ToolchainOutcome(ok=False, detail="No attempt executed.")
+                final_tier = 0
+                diff_unified: str | None = None
+                diff_lines = 0
 
-                attempt = AttemptORM(
-                    task_id=task.id,
-                    attempt_no=1,
-                    tier=tier,
-                    profile_id="llama-server" if tier >= 1 else "deterministic",
-                    edit_strategy=strategy,
-                    outcome="PASS" if outcome.ok else "GATE_FAIL",
-                    reflection_decision="NONE" if outcome.ok else "ROLLBACK_STOP",
-                    error_summary=None if outcome.ok else outcome.detail[:2000],
-                    duration_ms=duration_ms,
-                )
-                session.add(attempt)
-                session.flush()
-
-                for llm_res in outcome.llm_results:
-                    saved = llm_res.input_tokens + llm_res.output_tokens if llm_res.ok else 0
-                    session.add(
-                        LlmCallORM(
-                            attempt_id=attempt.id,
-                            project_id=project.id,
-                            tier=tier,
-                            provider="llama-server",
-                            model=llm_res.model,
-                            input_tokens=llm_res.input_tokens,
-                            output_tokens=llm_res.output_tokens,
-                            tokens_per_sec=llm_res.tokens_per_sec,
-                            latency_ms=llm_res.latency_ms,
-                            actual_cost_micro_usd=0,
-                            baseline_cloud_cost_micro_usd=0,
-                            cloud_tokens_saved=saved,
-                        )
+                for attempt_no in range(1, max_attempts + 1):
+                    active_llm = (
+                        build_escalation_llm_client(TierLevel(task.current_tier), self._llm)
+                        or self._llm
                     )
+                    t0 = time.monotonic()
+                    outcome, tier, strategy = _execute_task(
+                        toolchain,
+                        worktree,
+                        task,
+                        active_llm,
+                        dry_run=dry_run,
+                        retry_feedback=retry_feedback,
+                    )
+                    duration_ms = int((time.monotonic() - t0) * 1000)
+                    diff_unified, diff_lines = capture_worktree_diff(worktree)
 
-                detail = outcome.detail
-                if outcome.ok:
-                    if not dry_run and outcome.changed_paths:
+                    will_retry = not outcome.ok and attempt_no < max_attempts
+                    decision_label = (
+                        "NONE"
+                        if outcome.ok
+                        else ("RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP")
+                    )
+                    record_attempt_and_telemetry(
+                        session,
+                        project_id=project.id,
+                        task=task,
+                        attempt_no=attempt_no,
+                        tier=tier,
+                        strategy=strategy,
+                        outcome=outcome,
+                        duration_ms=duration_ms,
+                        reflection_decision=decision_label,
+                        diff_unified=diff_unified,
+                        diff_lines=diff_lines,
+                    )
+                    self._log_task(
+                        task.id,
+                        f"Attempt {attempt_no}/{max_attempts} (tier {tier}) -> "
+                        f"{'PASS' if outcome.ok else 'FAIL'}: {outcome.detail[:300]}",
+                    )
+                    session.commit()
+
+                    final_outcome = outcome
+                    final_tier = tier
+                    if outcome.ok:
+                        break
+                    retry_feedback = f"\nPrevious verifier error to fix:\n{outcome.detail[:1000]}"
+
+                detail = final_outcome.detail
+                if final_outcome.ok:
+                    if not dry_run and final_outcome.changed_paths:
                         msg = build_conventional_commit(
                             task.task_type,
                             project.slug,
                             f"{task.task_type} on {task.target_path}",
                         )
-                        sha = self._worktrees.commit_changes(worktree, outcome.changed_paths, msg)
+                        sha = self._worktrees.commit_changes(
+                            worktree, final_outcome.changed_paths, msg
+                        )
                         if sha is not None:
                             task.commit_sha = sha
                             commits_count += 1
-                            detail = f"{sha} — {outcome.detail}"
+                            detail = f"{sha} — {final_outcome.detail}"
+                            self._log_task(task.id, f"Committed {sha} ({msg})")
                     task.state = TaskState.SUCCEEDED.value
-                    task.current_tier = tier
+                    task.current_tier = final_tier
                     task.finished_at = datetime.now(UTC)
                     tasks_ok += 1
                     consecutive_failures = 0
                 else:
                     task.state = TaskState.FAILED.value
-                    task.current_tier = tier
-                    task.blocked_reason = outcome.detail[:2000]
+                    task.current_tier = final_tier
+                    task.blocked_reason = final_outcome.detail[:2000]
                     task.finished_at = datetime.now(UTC)
                     tasks_failed += 1
                     consecutive_failures += 1
 
+                rollup_parent_subtasks(session, task.parent_task_id)
                 task_rows.append(
                     {
                         "id": f"T-{task.id}",
                         "type": task.task_type,
                         "target": task.target_path,
-                        "status": "OK" if outcome.ok else "FAILED",
+                        "status": "OK" if final_outcome.ok else "FAILED",
                         "detail": detail,
                     }
                 )
@@ -294,6 +364,9 @@ class SingleWorkerRunner:
                         f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."
                     )
                     break
+
+                if self._cooldown_seconds > 0 and _next_ready_task(session, goal.id) is not None:
+                    time.sleep(self._cooldown_seconds)
 
             pushed = False
             pr_url: str | None = None
