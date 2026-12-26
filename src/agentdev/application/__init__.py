@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from .context_packer import CrossProjectContextPacker
 from .control import AppliedCommand, ControlCommandService
+from .council import PersonaCouncilService
 from .planner import ProposedTask, QueuePlannerService
 from .queue_importer import QueueImportResult, expand_target_paths, import_json_queue
 from .runner import GoalRunSummary, SingleWorkerRunner
@@ -11,7 +13,9 @@ from .splitter import SymbolChunk, plan_ast_chunks, split_task_into_subtasks
 __all__ = [
     "AppliedCommand",
     "ControlCommandService",
+    "CrossProjectContextPacker",
     "GoalRunSummary",
+    "PersonaCouncilService",
     "ProposedTask",
     "QueueImportResult",
     "QueuePlannerService",

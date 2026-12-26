@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+from .council import (
+    CouncilDecision,
+    CouncilDeliveryMode,
+    CouncilPosition,
+    CouncilStatus,
+    CouncilTurnPayload,
+    PersonaRole,
+    ProjectContextPack,
+    ProjectRelation,
+    ProposedRepoAction,
+    evaluate_council_outcome,
+)
 from .escalation import (
     ReflectionContext,
     ReflectionDecision,
@@ -26,11 +38,20 @@ from .ports import (
 
 __all__ = [
     "CommandRunnerPort",
+    "CouncilDecision",
+    "CouncilDeliveryMode",
+    "CouncilPosition",
+    "CouncilStatus",
+    "CouncilTurnPayload",
     "FailureCategory",
     "MAX_LOCAL_FILE_LINES",
     "MAX_MODULE_LINES",
     "ModelGatewayPort",
     "PROTECTED_BRANCHES",
+    "PersonaRole",
+    "ProjectContextPack",
+    "ProjectRelation",
+    "ProposedRepoAction",
     "ProtectedPathPolicy",
     "PullRequestPort",
     "ReflectionContext",
@@ -44,4 +65,5 @@ __all__ = [
     "VcsWorktreePort",
     "compute_baseline_cloud_cost_micro_usd",
     "decide_reflection",
+    "evaluate_council_outcome",
 ]

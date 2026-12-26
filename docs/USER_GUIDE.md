@@ -196,6 +196,32 @@ agentdev logs --worker night-1 --follow
 agentdev ui --port 8501 --refresh 10
 ```
 
+### 3.6 Cross-Project Links & Persona Councils (`v0.6.0`)
+
+Connect registered repositories and run bounded, structured persona discussions (`PROPOSER` / `MAINTAINER` / `CONSUMER` / `ARBITER`) using compact Tier 0 context packs:
+
+```powershell
+# Register directed dependency links
+agentdev project link agentdev agentkit --relation depends_on --notes "Uses tiered budget/safety"
+agentdev project link wenna-web agentkit --relation consumes_api --notes "Peer consumer"
+agentdev project links --project agentkit
+
+# Run a Persona Council (HITL-by-default: propose_only; auto-discovers peer consumers)
+agentdev council run --from agentdev --about agentkit `
+  --topic "Multi-tier BudgetRouter & code-aware InputGuard" `
+  --objective "Promote vendored workaround to native agentkit v0.5.0" `
+  --delivery propose_only
+
+# Run with local llama-server (or add --cloud to sanitize prompts for Tier 2 cloud)
+agentdev council run --from agentdev --about agentkit `
+  --topic "Multi-tier BudgetRouter" --with-llm --model local-model
+
+# Inspect sessions and explicitly approve/materialize proposals into queued goals
+agentdev council list
+agentdev council show 1
+agentdev council apply 1 --mode enqueue_planned
+```
+
 ---
 
 ## 4. Model Escalation Ladder, Cloud Safety Gate & Environment Variables

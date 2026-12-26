@@ -227,3 +227,22 @@ class ControlCommandORM(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# Re-export council ORM models so Base.metadata and Alembic discover them automatically.
+from .models_council import CouncilMessageORM, CouncilSessionORM, ProjectLinkORM  # noqa: E402
+
+__all__ = [
+    "AttemptORM",
+    "ControlCommandORM",
+    "CouncilMessageORM",
+    "CouncilSessionORM",
+    "GateRunORM",
+    "GitDeliveryORM",
+    "GoalORM",
+    "LlmCallORM",
+    "ProjectLinkORM",
+    "ProjectORM",
+    "TaskORM",
+    "WorkerORM",
+]

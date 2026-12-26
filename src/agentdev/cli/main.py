@@ -22,6 +22,14 @@ from agentdev.infrastructure.db.repositories import ProjectRepository, TaskRepos
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
+from .commands_council import (
+    cmd_council_apply,
+    cmd_council_list,
+    cmd_council_run,
+    cmd_council_show,
+    cmd_project_link,
+    cmd_project_links,
+)
 from .commands_goal import (
     cmd_goal_add,
     cmd_goal_import_queue,
@@ -83,6 +91,66 @@ def build_parser() -> argparse.ArgumentParser:
 
     list_p = proj_sub.add_parser("list", help="List registered repositories.")
     _add_home_arg(list_p)
+
+    link_p = proj_sub.add_parser("link", help="Link two registered repositories.")
+    link_p.add_argument("source_slug", help="Consumer/source project slug.")
+    link_p.add_argument("target_slug", help="Subject/target project slug.")
+    link_p.add_argument(
+        "--relation",
+        required=True,
+        choices=("depends_on", "consumes_api", "shares_spec", "peer_consumer"),
+    )
+    link_p.add_argument("--notes", default=None)
+    _add_home_arg(link_p)
+
+    links_p = proj_sub.add_parser("links", help="List cross-project links.")
+    links_p.add_argument("--project", default=None, help="Filter by project slug.")
+    _add_home_arg(links_p)
+
+    council_p = sub.add_parser("council", help="Run cross-project Persona Councils.")
+    council_sub = council_p.add_subparsers(dest="council_command", required=True)
+
+    c_run = council_sub.add_parser("run", help="Run a structured cross-project Persona Council.")
+    c_run.add_argument("--from", dest="from_slug", required=True, help="Initiator project slug.")
+    c_run.add_argument("--about", dest="about_slug", required=True, help="Subject project slug.")
+    c_run.add_argument(
+        "--consult",
+        action="append",
+        default=[],
+        help="Peer project slug to consult.",
+    )
+    c_run.add_argument("--topic", required=True, help="Short council topic.")
+    c_run.add_argument("--objective", default=None, help="Detailed objective or gap.")
+    c_run.add_argument(
+        "--delivery",
+        default="propose_only",
+        choices=("propose_only", "enqueue_planned", "enqueue_ready"),
+    )
+    c_run.add_argument("--max-turns", type=int, default=4)
+    c_run.add_argument("--with-llm", action="store_true")
+    c_run.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    c_run.add_argument("--model", default="local-model")
+    c_run.add_argument("--cloud", action="store_true", help="Sanitize prompts for cloud LLM.")
+    _add_home_arg(c_run)
+
+    c_list = council_sub.add_parser("list", help="List recent council sessions.")
+    _add_home_arg(c_list)
+
+    c_show = council_sub.add_parser("show", help="Show a council session transcript.")
+    c_show.add_argument("session_id", type=int)
+    _add_home_arg(c_show)
+
+    c_apply = council_sub.add_parser(
+        "apply",
+        help="Materialize proposed actions into queued goals.",
+    )
+    c_apply.add_argument("session_id", type=int)
+    c_apply.add_argument(
+        "--mode",
+        default="enqueue_planned",
+        choices=("enqueue_planned", "enqueue_ready"),
+    )
+    _add_home_arg(c_apply)
 
     goal_p = sub.add_parser("goal", help="Create, import, and list execution goals.")
     goal_sub = goal_p.add_subparsers(dest="goal_command", required=True)
@@ -302,7 +370,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "project":
         if args.project_command == "add":
             return cmd_project_add(args)
+        if args.project_command == "link":
+            return cmd_project_link(args)
+        if args.project_command == "links":
+            return cmd_project_links(args)
         return cmd_project_list(args.home)
+    if args.command == "council":
+        if args.council_command == "run":
+            return cmd_council_run(args)
+        if args.council_command == "list":
+            return cmd_council_list(args)
+        if args.council_command == "show":
+            return cmd_council_show(args)
+        if args.council_command == "apply":
+            return cmd_council_apply(args)
     if args.command == "goal":
         if args.goal_command == "add":
             return cmd_goal_add(args)
