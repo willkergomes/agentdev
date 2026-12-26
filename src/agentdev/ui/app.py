@@ -10,16 +10,19 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
+from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.toolchains import detect_project_venv_python
 from agentdev.ui.office_view import get_builtin_ui_plugins
+from agentdev.ui.pagination import paginate_sequence
 from agentdev.ui.queries import (
     load_blocked_tasks,
+    load_blocked_tasks_page,
     load_finops_summary,
     load_portfolio_snapshot,
-    load_task_queue,
+    load_task_queue_page,
     load_workers,
 )
 from agentdev.ui.refresh import (
@@ -28,7 +31,12 @@ from agentdev.ui.refresh import (
     resolve_default_refresh_seconds,
     select_interval_options,
 )
-from agentdev.ui.tabs_ops import render_logs_and_diffs_tab, render_planner_tab
+from agentdev.ui.tabs_ops import (
+    render_logs_and_diffs_tab,
+    render_page_caption,
+    render_pagination_controls,
+    render_planner_tab,
+)
 
 PAGES = (
     "Portfolio & Controls",
@@ -76,38 +84,65 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session]) -> None:
         st.write(f"**{w.worker_id}** · `{w.status}` · LLM: `{health}` (P={w.parallel_slots})")
 
 
-def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
+def _render_portfolio_live(
+    st: Any,
+    factory: sessionmaker[Session],
+    *,
+    page: int,
+    page_size: int,
+) -> None:
     with factory() as session:
         portfolio = load_portfolio_snapshot(session)
     if portfolio:
-        st.dataframe([asdict(p) for p in portfolio], use_container_width=True)
+        page_rows, meta = paginate_sequence(portfolio, page=page, page_size=page_size)
+        render_page_caption(st, meta)
+        st.dataframe([asdict(p) for p in page_rows], use_container_width=True)
     else:
         st.info("No projects registered yet.")
 
 
-def _render_queue_live(st: Any, factory: sessionmaker[Session]) -> None:
+def _render_queue_live(
+    st: Any,
+    factory: sessionmaker[Session],
+    *,
+    page: int,
+    page_size: int,
+    project_slug: str | None,
+    state: str | None,
+) -> None:
     with factory() as session:
-        queue = load_task_queue(session)
+        queue, meta = load_task_queue_page(
+            session,
+            page=page,
+            page_size=page_size,
+            project_slug=project_slug,
+            state=state,
+        )
+    render_page_caption(st, meta)
     if queue:
         st.dataframe([asdict(t) for t in queue], use_container_width=True)
     else:
-        st.info("No tasks in queue.")
+        st.info("No tasks match the current filter.")
 
 
 def _render_finops_and_hitl_live(
     st: Any,
     factory: sessionmaker[Session],
     commands: ControlCommandService,
+    *,
+    page: int,
+    page_size: int,
 ) -> None:
     with factory() as session:
         finops = load_finops_summary(session)
-        blocked = load_blocked_tasks(session)
+        blocked, meta = load_blocked_tasks_page(session, page=page, page_size=page_size)
     st.write(f"Total LLM calls: **{finops.total_calls}**")
     st.write(f"Secrets/PII redacted before cloud: **{finops.total_redactions}**")
     if finops.calls_by_tier:
         st.bar_chart({f"Tier {k}": v for k, v in sorted(finops.calls_by_tier.items())})
     st.divider()
     st.subheader("Human-in-the-Loop Approvals")
+    render_page_caption(st, meta)
     if not blocked:
         st.success("No tasks awaiting human approval.")
     for item in blocked:
@@ -205,7 +240,14 @@ def render_app() -> None:
     )
 
     if active_page == "Portfolio & Controls":
-        _run_fragment(st, run_every, lambda: _render_portfolio_live(st, factory))
+        p_page, p_size = render_pagination_controls(
+            st, key_prefix="portfolio_list", default_page_size=25
+        )
+        _run_fragment(
+            st,
+            run_every,
+            lambda: _render_portfolio_live(st, factory, page=p_page, page_size=p_size),
+        )
 
         with st.form("register_project_form"):
             st.caption("Register New Repository")
@@ -236,7 +278,27 @@ def render_app() -> None:
         render_planner_tab(st, factory, portfolio)
 
     elif active_page == "Live Queue & Subtasks":
-        _run_fragment(st, run_every, lambda: _render_queue_live(st, factory))
+        with factory() as session:
+            slug_opts = ["All", *(p.slug for p in load_portfolio_snapshot(session))]
+        state_opts = ["All", *(s.value for s in TaskState)]
+        c_proj, c_state = st.columns(2)
+        sel_proj = c_proj.selectbox("Filter Project", slug_opts, key="queue_filter_project")
+        sel_state = c_state.selectbox("Filter State", state_opts, key="queue_filter_state")
+        q_page, q_size = render_pagination_controls(
+            st, key_prefix="queue_list", default_page_size=25
+        )
+        _run_fragment(
+            st,
+            run_every,
+            lambda: _render_queue_live(
+                st,
+                factory,
+                page=q_page,
+                page_size=q_size,
+                project_slug=None if sel_proj == "All" else sel_proj,
+                state=None if sel_state == "All" else sel_state,
+            ),
+        )
 
         cancel_id = st.number_input("Goal ID to cancel", min_value=1, step=1, value=1)
         if st.button("Cancel Goal"):
@@ -251,7 +313,16 @@ def render_app() -> None:
         )
 
     elif active_page == "FinOps & HITL":
-        _run_fragment(st, run_every, lambda: _render_finops_and_hitl_live(st, factory, commands))
+        h_page, h_size = render_pagination_controls(
+            st, key_prefix="hitl_list", default_page_size=10
+        )
+        _run_fragment(
+            st,
+            run_every,
+            lambda: _render_finops_and_hitl_live(
+                st, factory, commands, page=h_page, page_size=h_size
+            ),
+        )
 
     elif active_page in plugin_map:
         plugin = plugin_map[active_page]

@@ -9,8 +9,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.infrastructure.db.repositories_council import FlowRunRepository
 from agentdev.ui.office_state import build_office_snapshot, render_office_svg
+from agentdev.ui.queries import load_flow_runs_page
+from agentdev.ui.tabs_ops import render_page_caption, render_pagination_controls
 
 
 @dataclass(frozen=True)
@@ -31,9 +32,12 @@ def render_virtual_office_page(
     _ = logs_dir
     import streamlit.components.v1 as components
 
+    f_page, f_size = render_pagination_controls(
+        st, key_prefix="office_flows", default_page_size=10
+    )
     with factory() as session:
         snapshot = build_office_snapshot(session)
-        flow_runs = FlowRunRepository(session).list_runs(limit=10)
+        flow_runs, flow_meta = load_flow_runs_page(session, page=f_page, page_size=f_size)
 
     svg = render_office_svg(snapshot)
     components.html(svg, height=560, scrolling=False)
@@ -48,6 +52,7 @@ def render_virtual_office_page(
             st.info("No Persona Council sessions recorded yet.")
     with c2:
         st.subheader("Recent Declarative Flow Runs")
+        render_page_caption(st, flow_meta)
         if flow_runs:
             rows = [
                 asdict(

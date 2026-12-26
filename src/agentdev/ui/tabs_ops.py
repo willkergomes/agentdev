@@ -17,7 +17,50 @@ from agentdev.infrastructure.db.repositories import (
 )
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
-from agentdev.ui.queries import ProjectSnapshot, load_recent_attempts
+from agentdev.ui.pagination import PAGE_SIZE_OPTIONS, PageMeta, paginate_sequence
+from agentdev.ui.queries import ProjectSnapshot, load_recent_attempts_page
+
+
+def render_pagination_controls(
+    st: Any,
+    *,
+    key_prefix: str,
+    default_page_size: int = 25,
+) -> tuple[int, int]:
+    """Render compact Page + Rows/page controls with stable keys across auto-refresh."""
+    size_options = list(PAGE_SIZE_OPTIONS)
+    default_idx = (
+        size_options.index(default_page_size)
+        if default_page_size in size_options
+        else 1
+    )
+    c_page, c_size, _ = st.columns([1, 1, 4])
+    page = int(
+        c_page.number_input(
+            "Page",
+            min_value=1,
+            step=1,
+            value=1,
+            key=f"{key_prefix}_page",
+        )
+    )
+    page_size = int(
+        c_size.selectbox(
+            "Rows/page",
+            options=size_options,
+            index=default_idx,
+            key=f"{key_prefix}_page_size",
+        )
+    )
+    return page, page_size
+
+
+def render_page_caption(st: Any, meta: PageMeta) -> None:
+    """Render a compact summary showing visible range and total pages."""
+    st.caption(
+        f"Showing {meta.start_item}-{meta.end_item} of {meta.total_items} "
+        f"(Page {meta.page}/{meta.total_pages})"
+    )
 
 
 def render_planner_tab(
@@ -105,7 +148,14 @@ def render_planner_tab(
     cached = st.session_state.get("last_proposals")
     if cached:
         c_slug, c_scope, proposals = cached
-        st.dataframe([asdict(p) for p in proposals], use_container_width=True)
+        p_page, p_size = render_pagination_controls(
+            st,
+            key_prefix="planner_proposals",
+            default_page_size=25,
+        )
+        page_rows, meta = paginate_sequence(proposals, page=p_page, page_size=p_size)
+        render_page_caption(st, meta)
+        st.dataframe([asdict(p) for p in page_rows], use_container_width=True)
         if st.button("Enqueue Proposed Queue"):
             with factory() as session:
                 proj = ProjectRepository(session).get_by_slug(c_slug)
@@ -147,8 +197,28 @@ def render_logs_and_diffs_tab(
 
     st.divider()
     st.subheader("Recent Attempts — Diff & Gate Inspector")
+    filter_tid = int(
+        st.number_input(
+            "Filter by Task ID (0 = all)",
+            min_value=0,
+            step=1,
+            value=0,
+            key="attempts_filter_task_id",
+        )
+    )
+    a_page, a_size = render_pagination_controls(
+        st,
+        key_prefix="attempts_list",
+        default_page_size=10,
+    )
     with factory() as session:
-        attempts = load_recent_attempts(session, limit=20)
+        attempts, meta = load_recent_attempts_page(
+            session,
+            page=a_page,
+            page_size=a_size,
+            task_id=filter_tid if filter_tid > 0 else None,
+        )
+    render_page_caption(st, meta)
     if not attempts:
         st.info("No execution attempts recorded yet.")
         return

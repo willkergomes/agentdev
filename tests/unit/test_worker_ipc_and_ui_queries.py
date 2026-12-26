@@ -26,12 +26,18 @@ from agentdev.ui import (
     DEFAULT_REFRESH_SECONDS,
     REFRESH_ENV_VAR,
     REFRESH_INTERVAL_OPTIONS,
+    compute_page_meta,
     compute_run_every,
     load_blocked_tasks,
+    load_blocked_tasks_page,
     load_finops_summary,
+    load_flow_runs_page,
     load_portfolio_snapshot,
+    load_recent_attempts_page,
     load_task_queue,
+    load_task_queue_page,
     load_workers,
+    paginate_sequence,
     resolve_default_refresh_seconds,
     select_interval_options,
 )
@@ -319,3 +325,83 @@ def test_ui_refresh_config_helpers_and_cli_env(tmp_path: Path) -> None:
     assert isinstance(env_passed, dict)
     assert env_passed[REFRESH_ENV_VAR] == "5"
     assert env_passed["AGENTDEV_HOME"] == str(tmp_path.resolve())
+
+
+def test_ui_pagination_helpers_and_sql_pages(tmp_path: Path) -> None:
+    empty = compute_page_meta(0, page=3, page_size=10)
+    assert (empty.page, empty.total_pages, empty.start_item, empty.end_item) == (1, 1, 0, 0)
+
+    exact = compute_page_meta(20, page=2, page_size=10)
+    assert (exact.page, exact.total_pages, exact.start_item, exact.end_item) == (2, 2, 11, 20)
+
+    clamped = compute_page_meta(25, page=99, page_size=10)
+    assert (clamped.page, clamped.total_pages, clamped.start_item, clamped.end_item) == (
+        3,
+        3,
+        21,
+        25,
+    )
+
+    items, meta = paginate_sequence(list(range(1, 24)), page=2, page_size=10)
+    assert items == list(range(11, 21))
+    assert meta.total_pages == 3
+
+    from agentdev.infrastructure.db.repositories_council import FlowRunRepository
+
+    engine = init_database(tmp_path / "paginated.db")
+    try:
+        factory = create_session_factory(engine)
+        with factory() as session:
+            p1 = ProjectRepository(session).add("alpha", "Alpha", str(tmp_path))
+            p2 = ProjectRepository(session).add("beta", "Beta", str(tmp_path))
+            g1 = GoalRepository(session).create(p1.id, "G1", "lint-fix")
+            g2 = GoalRepository(session).create(p2.id, "G2", "docstrings")
+            t_repo = TaskRepository(session)
+            last_tid = 0
+            for idx in range(30):
+                state = TaskState.BLOCKED_HUMAN.value if idx % 3 == 0 else TaskState.READY.value
+                proj_id = p1.id if idx < 20 else p2.id
+                goal_id = g1.id if idx < 20 else g2.id
+                t = t_repo.create(goal_id, proj_id, "lint-fix", f"f{idx}.py", state=state)
+                last_tid = t.id
+            session.flush()
+            for att_no in range(1, 15):
+                session.add(
+                    AttemptORM(
+                        task_id=last_tid,
+                        attempt_no=att_no,
+                        tier=1,
+                        edit_strategy="ruff_fix",
+                        outcome="PASS",
+                    )
+                )
+            f_repo = FlowRunRepository(session)
+            for idx in range(12):
+                f_repo.create_run(name=f"flow-{idx}", definition_json="{}")
+            session.commit()
+
+            p_rows, p_meta = load_task_queue_page(session, page=1, page_size=12)
+            assert len(p_rows) == 12
+            assert (p_meta.total_items, p_meta.total_pages) == (30, 3)
+
+            p3_rows, p3_meta = load_task_queue_page(session, page=3, page_size=12)
+            assert len(p3_rows) == 6
+            assert p3_meta.start_item == 25 and p3_meta.end_item == 30
+
+            beta_rows, beta_meta = load_task_queue_page(
+                session, page=1, page_size=50, project_slug="beta"
+            )
+            assert len(beta_rows) == 10 and beta_meta.total_items == 10
+
+            blk_rows, blk_meta = load_blocked_tasks_page(session, page=1, page_size=4)
+            assert len(blk_rows) == 4 and blk_meta.total_items == 10
+
+            att_rows, att_meta = load_recent_attempts_page(
+                session, page=2, page_size=5, task_id=last_tid
+            )
+            assert len(att_rows) == 5 and att_meta.total_items == 14
+
+            flow_rows, flow_meta = load_flow_runs_page(session, page=2, page_size=5)
+            assert len(flow_rows) == 5 and flow_meta.total_items == 12
+    finally:
+        engine.dispose()

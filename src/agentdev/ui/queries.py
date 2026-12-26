@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import (
     AttemptORM,
+    FlowRunORM,
     GateRunORM,
     GitDeliveryORM,
     LlmCallORM,
@@ -18,6 +19,7 @@ from agentdev.infrastructure.db.models import (
     TaskORM,
     WorkerORM,
 )
+from agentdev.ui.pagination import PageMeta, compute_page_meta
 
 
 @dataclass(frozen=True)
@@ -295,3 +297,134 @@ def load_workers(session: Session) -> list[WorkerSnapshot]:
         )
         for w in workers
     ]
+
+
+def load_task_queue_page(
+    session: Session,
+    *,
+    page: int = 1,
+    page_size: int = 25,
+    project_slug: str | None = None,
+    state: str | None = None,
+) -> tuple[list[TaskRow], PageMeta]:
+    """Load a SQL-paginated slice of tasks/subtasks with optional project/state filters."""
+    filters = []
+    if project_slug:
+        proj_id = session.scalar(select(ProjectORM.id).where(ProjectORM.slug == project_slug))
+        if proj_id is None:
+            return [], compute_page_meta(0, page=page, page_size=page_size)
+        filters.append(TaskORM.project_id == proj_id)
+    if state:
+        filters.append(TaskORM.state == state)
+
+    count_stmt = select(func.count(TaskORM.id)).where(*filters)
+    total = int(session.scalar(count_stmt) or 0)
+    meta = compute_page_meta(total, page=page, page_size=page_size)
+    stmt = (
+        select(TaskORM)
+        .where(*filters)
+        .order_by(TaskORM.id.desc())
+        .offset(meta.offset)
+        .limit(meta.page_size)
+    )
+    return _to_task_rows(session, list(session.scalars(stmt).all())), meta
+
+
+def load_blocked_tasks_page(
+    session: Session,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[TaskRow], PageMeta]:
+    """Load a SQL-paginated slice of `BLOCKED_HUMAN` tasks awaiting approval."""
+    total = int(
+        session.scalar(
+            select(func.count(TaskORM.id)).where(TaskORM.state == TaskState.BLOCKED_HUMAN.value)
+        )
+        or 0
+    )
+    meta = compute_page_meta(total, page=page, page_size=page_size)
+    stmt = (
+        select(TaskORM)
+        .where(TaskORM.state == TaskState.BLOCKED_HUMAN.value)
+        .order_by(TaskORM.id.asc())
+        .offset(meta.offset)
+        .limit(meta.page_size)
+    )
+    return _to_task_rows(session, list(session.scalars(stmt).all())), meta
+
+
+def load_recent_attempts_page(
+    session: Session,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    task_id: int | None = None,
+) -> tuple[list[AttemptInspectRow], PageMeta]:
+    """Load a SQL-paginated slice of attempts enriched with diff and gate outputs."""
+    filters = [AttemptORM.task_id == task_id] if task_id is not None else []
+    total = int(session.scalar(select(func.count(AttemptORM.id)).where(*filters)) or 0)
+    meta = compute_page_meta(total, page=page, page_size=page_size)
+    order = (
+        (AttemptORM.attempt_no.desc(), AttemptORM.id.desc())
+        if task_id is not None
+        else (AttemptORM.id.desc(),)
+    )
+    stmt = (
+        select(AttemptORM)
+        .where(*filters)
+        .order_by(*order)
+        .offset(meta.offset)
+        .limit(meta.page_size)
+    )
+    attempts = list(session.scalars(stmt).all())
+    rows: list[AttemptInspectRow] = []
+    for att in attempts:
+        gates = list(
+            session.scalars(select(GateRunORM).where(GateRunORM.attempt_id == att.id)).all()
+        )
+        rows.append(
+            AttemptInspectRow(
+                attempt_id=att.id,
+                task_id=att.task_id,
+                attempt_no=att.attempt_no,
+                tier=att.tier,
+                edit_strategy=att.edit_strategy,
+                outcome=att.outcome,
+                reflection_decision=att.reflection_decision,
+                diff_lines_changed=att.diff_lines_changed,
+                diff_unified=att.diff_unified,
+                error_summary=att.error_summary,
+                duration_ms=att.duration_ms,
+                gates=tuple(
+                    GateRunRow(
+                        gate_name=g.gate_name,
+                        passed=g.passed,
+                        exit_code=g.exit_code,
+                        duration_ms=g.duration_ms,
+                        stdout_excerpt=g.stdout_excerpt,
+                        stderr_excerpt=g.stderr_excerpt,
+                    )
+                    for g in gates
+                ),
+            )
+        )
+    return rows, meta
+
+
+def load_flow_runs_page(
+    session: Session,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[FlowRunORM], PageMeta]:
+    """Load a SQL-paginated slice of declarative flow runs newest first."""
+    total = int(session.scalar(select(func.count(FlowRunORM.id))) or 0)
+    meta = compute_page_meta(total, page=page, page_size=page_size)
+    stmt = (
+        select(FlowRunORM)
+        .order_by(FlowRunORM.id.desc())
+        .offset(meta.offset)
+        .limit(meta.page_size)
+    )
+    return list(session.scalars(stmt).all()), meta
