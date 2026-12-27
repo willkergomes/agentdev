@@ -30,12 +30,14 @@ from agentdev.infrastructure.db.models import (
     TaskORM,
     WorkerORM,
 )
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
 from agentdev.infrastructure.llm import (
     LlamaServerClient,
     LlmInvocationResult,
     ServerProps,
     sanitize_for_cloud,
 )
+from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
 from agentdev.infrastructure.toolchains import ToolchainOutcome
 
 from .splitter import split_task_into_subtasks
@@ -367,10 +369,22 @@ def build_escalation_llm_client(
     default_llm: LlamaServerClient,
     *,
     env: Mapping[str, str] | None = None,
+    session: Session | None = None,
+    ledger_path: Path | None = None,
 ) -> LlamaServerClient | None:
-    """Return a configured LLM client for `tier`, or None if that tier is not configured."""
+    """Return a configured LLM client for `tier`, preferring SQLite `llm_profiles`."""
     if tier <= TierLevel.LOCAL:
         return default_llm
+
+    if session is not None and ledger_path is not None and LlmProfileCache.get_profiles(session):
+        adapter = build_gateway_for_tier(
+            session,
+            tier,
+            ledger_path=ledger_path,
+            env=env,
+        )
+        if adapter is not None:
+            return adapter
 
     source = os.environ if env is None else env
     prefix = "AGENTDEV_TIER2" if tier == TierLevel.CLOUD_FREE else "AGENTDEV_TIER3"

@@ -15,6 +15,12 @@ from .llama_server import (
     strip_thinking_and_fences,
     strip_thinking_and_outer_fences,
 )
+from .provider_factory import (
+    GatewayLlmAdapter,
+    build_gateway_for_tier,
+    build_tier_profile_configs,
+    resolve_profile_key_status,
+)
 from .safety import (
     CloudSanitizationResult,
     CodeAndEnvRedactor,
@@ -29,6 +35,7 @@ __all__ = [
     "DEFAULT_UNATTENDED_MAX_TOKENS",
     "DEFAULT_UNATTENDED_TIMEOUT_SECONDS",
     "GatewayCallResult",
+    "GatewayLlmAdapter",
     "LlamaServerClient",
     "LlmInvocationResult",
     "ServerLiveTelemetry",
@@ -37,6 +44,9 @@ __all__ = [
     "TierProfileConfig",
     "TieredModelGateway",
     "build_code_input_guard",
+    "build_gateway_for_tier",
+    "build_tier_profile_configs",
+    "resolve_profile_key_status",
     "sanitize_for_cloud",
     "strip_thinking_and_fences",
     "strip_thinking_and_outer_fences",

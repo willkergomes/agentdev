@@ -32,6 +32,14 @@ from .flows import (
     flow_definition_to_dict,
     validate_flow_definition,
 )
+from .llm_stacks import (
+    BUILTIN_LLM_PRESETS,
+    DEFAULT_LLM_PRESET,
+    VALID_LLM_PROVIDERS,
+    LlmProfileSpec,
+    get_llm_preset,
+    list_llm_preset_names,
+)
 from .models import FailureCategory, RunLimits, RuntimePaths, TaskState, TierLevel
 from .policies import (
     MAX_LOCAL_FILE_LINES,
@@ -48,17 +56,20 @@ from .ports import (
 )
 
 __all__ = [
+    "BUILTIN_LLM_PRESETS",
     "CommandRunnerPort",
     "CouncilDecision",
     "CouncilDeliveryMode",
     "CouncilPosition",
     "CouncilStatus",
     "CouncilTurnPayload",
+    "DEFAULT_LLM_PRESET",
     "FailureCategory",
     "FlowDefinition",
     "FlowRunStatus",
     "FlowStepKind",
     "FlowStepSpec",
+    "LlmProfileSpec",
     "MAX_LOCAL_FILE_LINES",
     "MAX_MODULE_LINES",
     "ModelGatewayPort",
@@ -80,10 +91,13 @@ __all__ = [
     "TaskState",
     "TierLevel",
     "ToolchainPort",
+    "VALID_LLM_PROVIDERS",
     "VcsWorktreePort",
     "compute_baseline_cloud_cost_micro_usd",
     "decide_reflection",
     "evaluate_council_outcome",
     "flow_definition_to_dict",
+    "get_llm_preset",
+    "list_llm_preset_names",
     "validate_flow_definition",
 ]

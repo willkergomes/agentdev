@@ -239,6 +239,7 @@ from .models_council import (  # noqa: E402
     CouncilMessageORM,
     CouncilSessionORM,
     FlowRunORM,
+    LlmProfileORM,
     ProjectLinkORM,
 )
 
@@ -252,6 +253,7 @@ __all__ = [
     "GitDeliveryORM",
     "GoalORM",
     "LlmCallORM",
+    "LlmProfileORM",
     "ProjectLinkORM",
     "ProjectORM",
     "TaskORM",

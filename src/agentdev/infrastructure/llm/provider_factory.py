@@ -1,0 +1,183 @@
+"""Factory mapping SQLite `LlmProfileSpec` rows to `agentkit` REST providers and gateways."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Literal
+
+from agentkit.budget import AccountProfile, LLMProvider, SamplingParams
+from agentkit.budget.providers import (
+    DEFAULT_LLAMA_BASE_URL,
+    GeminiRESTProvider,
+    OpenAICompatibleRESTProvider,
+)
+from agentkit.budget.providers.gemini_rest import DEFAULT_GEMINI_BASE_URL
+from agentkit.budget.providers.openai_compat_rest import DEFAULT_OPENAI_BASE_URL
+from sqlalchemy.orm import Session
+
+from agentdev.domain.llm_stacks import LlmProfileSpec
+from agentdev.domain.models import TierLevel
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
+
+from .gateway import TieredModelGateway, TierProfileConfig
+from .llama_server import DEFAULT_UNATTENDED_MAX_TOKENS, LlamaServerClient, LlmInvocationResult
+
+
+def resolve_profile_key_status(
+    spec: LlmProfileSpec,
+    env: Mapping[str, str] | None = None,
+) -> tuple[bool, str | None]:
+    """Return `(key_present, key_value)` without ever persisting or logging secrets."""
+    if spec.provider == "llama_server" or not spec.api_key_env.strip():
+        return True, None
+    source = os.environ if env is None else env
+    val = source.get(spec.api_key_env.strip(), "").strip()
+    return (True, val) if val else (False, None)
+
+
+def build_tier_profile_configs(
+    specs: Sequence[LlmProfileSpec],
+    *,
+    env: Mapping[str, str] | None = None,
+) -> list[TierProfileConfig]:
+    """Build `TierProfileConfig` entries for enabled profiles whose API keys are present."""
+    configs: list[TierProfileConfig] = []
+    for spec in specs:
+        if not spec.enabled:
+            continue
+        has_key, api_key = resolve_profile_key_status(spec, env=env)
+        if not has_key:
+            continue
+
+        tier_label: Literal["free", "paid"] = (
+            "paid" if spec.tier == TierLevel.FRONTIER else "free"
+        )
+        provider: LLMProvider
+        if spec.provider == "gemini":
+            assert api_key is not None
+            provider = GeminiRESTProvider(
+                api_key,
+                base_url=spec.base_url or DEFAULT_GEMINI_BASE_URL,
+            )
+            account_id = spec.api_key_env or "gemini"
+        elif spec.provider == "openai_compat":
+            provider = OpenAICompatibleRESTProvider(
+                base_url=spec.base_url or DEFAULT_OPENAI_BASE_URL,
+                api_key=api_key,
+                provider_name=spec.profile_id,
+                fallback_on_response_format_error=True,
+            )
+            account_id = spec.api_key_env or spec.profile_id
+        else:
+            provider = OpenAICompatibleRESTProvider(
+                base_url=spec.base_url or DEFAULT_LLAMA_BASE_URL,
+                api_key=None,
+                provider_name="llama_server",
+                timeout_sec=180.0,
+                fallback_on_response_format_error=True,
+            )
+            account_id = "local"
+
+        profile = AccountProfile(
+            profile_id=spec.profile_id,
+            provider=spec.provider,
+            account_id=account_id,
+            model=spec.model,
+            tier=tier_label,
+            context_window=spec.context_window,
+            priority=spec.priority,
+            rpm=spec.rpm_limit or None,
+            rpd=spec.rpd_limit or None,
+        )
+        configs.append(TierProfileConfig(tier=spec.tier, profile=profile, provider=provider))
+    return configs
+
+
+class GatewayLlmAdapter(LlamaServerClient):
+    """Drop-in `LlamaServerClient` adapter delegating calls to `TieredModelGateway`."""
+
+    def __init__(
+        self,
+        gateway: TieredModelGateway,
+        *,
+        tier: TierLevel,
+        model: str,
+        default_temperature: float = 0.1,
+        default_seed: int | None = None,
+    ) -> None:
+        super().__init__(
+            base_url="gateway://agentkit",
+            model=model,
+            default_temperature=default_temperature,
+            default_seed=default_seed,
+        )
+        self._gateway = gateway
+        self._tier = tier
+
+    @property
+    def tier(self) -> TierLevel:
+        """Return the target tier isolated inside this adapter."""
+        return self._tier
+
+    def with_sampling(self, params: SamplingParams) -> GatewayLlmAdapter:
+        """Return a clone sharing the underlying gateway with updated sampling params."""
+        return GatewayLlmAdapter(
+            self._gateway,
+            tier=self._tier,
+            model=self.model,
+            default_temperature=params.temperature,
+            default_seed=params.seed,
+        )
+
+    def chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
+        timeout_seconds: float | None = None,
+        temperature: float | None = None,
+        cache_prompt: bool | None = None,
+        response_format: Mapping[str, Any] | None = None,
+        seed: int | None = None,
+        stop: Sequence[str] | None = None,
+    ) -> LlmInvocationResult:
+        del timeout_seconds, temperature, cache_prompt, response_format, seed, stop
+        res = self._gateway.invoke(
+            tier=self._tier,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_tokens=max_tokens,
+        )
+        return LlmInvocationResult(
+            ok=res.ok,
+            text=res.text,
+            model=res.model or self.model,
+            input_tokens=res.input_tokens,
+            output_tokens=res.output_tokens,
+            latency_ms=res.latency_ms,
+            error=res.error,
+        )
+
+    def close(self) -> None:
+        """Close the underlying `TieredModelGateway` quota ledger."""
+        self._gateway.close()
+
+
+def build_gateway_for_tier(
+    session: Session,
+    tier: TierLevel,
+    *,
+    ledger_path: Path,
+    env: Mapping[str, str] | None = None,
+) -> GatewayLlmAdapter | None:
+    """Build a `GatewayLlmAdapter` for `tier` from cached SQLite `llm_profiles`."""
+    all_specs = LlmProfileCache.get_profiles(session)
+    tier_specs = [s for s in all_specs if s.tier == tier]
+    configs = build_tier_profile_configs(tier_specs, env=env)
+    if not configs:
+        return None
+    gateway = TieredModelGateway(ledger_path, configs)
+    return GatewayLlmAdapter(gateway, tier=tier, model=configs[0].profile.model)
