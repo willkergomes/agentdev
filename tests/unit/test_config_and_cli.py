@@ -217,6 +217,11 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/006-autonomous-planner-wiring-and-logs-spec.md",
         "specs/007-cross-project-council-and-flows-spec.md",
         "specs/008-virtual-office-and-flows-ui-spec.md",
+        "specs/009-delivery-onboarding-ui-lock-and-logging-spec.md",
+        "specs/010-turbo-llama-server-spec.md",
+        "specs/011-smart-child-tasks-spec.md",
+        "specs/012-fim-infill-and-gpu-telemetry-spec.md",
+        "specs/013-configurable-llm-tier-stacks-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path

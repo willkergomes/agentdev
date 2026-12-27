@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.7.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split and parent rollup, AI & deterministic queue planner (`goal plan`), secret-redacted live logs (`agentdev logs`), Cross-Project Dependency Graph & Structured Persona Councils (`project link` / `council`), Checkpointed Declarative Flows (`agentdev flow`), SQLite WAL lock-resilient engine + Alembic (`0001`–`0003`), strict `git worktree` isolation, `agentkit v0.4.0` tiered gateway + cloud safety gate, and Streamlit Control Plane (`agentdev ui`, 5 core + 2 pluggable pages: `Virtual Office (2D)` & `Graph & Council`) with active-page auto-refresh and contextual SQL pagination. Next milestone: `v1.0.0`.
+> **Status:** **`v0.13.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split & symbol-scoped smart child tasks, Turbo `LlamaServerClient` (KV cache, JSON schema decoding, `/props`+`/tokenize`, optional FIM `/infill`, live GPU/slots telemetry), AI & deterministic queue planner (`goal plan`), secret-redacted live & console logs, Cross-Project Graph & Persona Councils, Checkpointed Declarative Flows, per-goal worktree isolation & PR reconciliation lifecycle, smart repo onboarding (`0004_project_profiles`), configurable per-tier LLM stacks (`0005_llm_profiles`, `agentdev llm`, Gemini 3.5/3.8/3.1 presets), direct `agentkit>=0.5.1` integration (zero vendoring), and 5-workspace Streamlit Control Plane (`agentdev ui`) with active-page auto-refresh, contextual SQL pagination, and global loading lock. Next milestone: **Wave 14 (`v1.0.0`)**.
 
 ## Autonomous Feedback Loop
 
@@ -77,7 +77,7 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`AGENTS.md`](AGENTS.md) — Hot engineering rules and invariants.
 - [`docs/SYNC_CONTEXT.md`](docs/SYNC_CONTEXT.md) — Live project status and locked ADRs (SSoT).
 - [`docs/SECURITY_GUIDELINES.md`](docs/SECURITY_GUIDELINES.md) — Security checklist and path/secret guardrails.
-- [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-005`).
+- [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-010`).
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Phased roadmap from Wave 0 to `v1.0.0`.
 - [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md) — Local development, verification gates, and `agentkit` linking.
 
@@ -92,3 +92,8 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`specs/006-autonomous-planner-wiring-and-logs-spec.md`](specs/006-autonomous-planner-wiring-and-logs-spec.md) — Field fixes, full autonomous runner wiring, AI queue planner, and live execution logs.
 - [`specs/007-cross-project-council-and-flows-spec.md`](specs/007-cross-project-council-and-flows-spec.md) — Cross-project dependency graph, Tier 0 context packer, and structured Persona Council (`v0.6.0`).
 - [`specs/008-virtual-office-and-flows-ui-spec.md`](specs/008-virtual-office-and-flows-ui-spec.md) — Declarative cross-project flows and pluggable SVG `Virtual Office (2D)` UI page (`v0.7.0`).
+- [`specs/009-delivery-onboarding-ui-lock-and-logging-spec.md`](specs/009-delivery-onboarding-ui-lock-and-logging-spec.md) — Per-goal worktree isolation, PR reconciliation, smart repo onboarding, UI loading lock, and worker console logs (`v0.8.0`).
+- [`specs/010-turbo-llama-server-spec.md`](specs/010-turbo-llama-server-spec.md) — Turbo `LlamaServerClient` (KV cache, constrained JSON decoding, `/props`+`/tokenize`, retry sampling) (`v0.9.0`).
+- [`specs/011-smart-child-tasks-spec.md`](specs/011-smart-child-tasks-spec.md) — Symbol-scoped smart child tasks and split-before-fail fallback (`v0.10.0`).
+- [`specs/012-fim-infill-and-gpu-telemetry-spec.md`](specs/012-fim-infill-and-gpu-telemetry-spec.md) — Optional FIM `/infill` docstrings and live `/props`+`/slots` GPU telemetry (`v0.11.0`).
+- [`specs/013-configurable-llm-tier-stacks-spec.md`](specs/013-configurable-llm-tier-stacks-spec.md) — Per-project `max_tier_allowed`, `llm_profiles`, RAM cache, `agentdev llm` CLI, and UI control panel (`v0.13.0`).

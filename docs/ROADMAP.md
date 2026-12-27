@@ -49,30 +49,36 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Pluggable UI page registry + lightweight pure-SVG `Virtual Office (2D)` page driven live by SQLite WAL and `@st.fragment` auto-refresh.
 
 ## Wave 8 (`v0.8.0`) — Delivery Lifecycle, Smart Onboarding, UI Lock & Console Logs *(Completed)*
+- Spec: [`specs/009-delivery-onboarding-ui-lock-and-logging-spec.md`](../specs/009-delivery-onboarding-ui-lock-and-logging-spec.md).
 - Per-goal branch/worktree isolation, real disk/git delivery sync, PR status reconciliation (`MERGED_CLEANED` / `CLOSED_CLEANED`), and unpushed-commit cleanup guard.
 - Alembic `0004_project_profiles` + `ProjectProfilerService` (Tier 0 multi-manifest extraction, optional LLM enrichment with `cloud_sanitize`, bidirectional auto-linking, enriched SVG tooltips).
 - Global full-screen UI loading overlay & button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`).
 - Parameterized worker console logging (`--console-log`, `--log-level {DEBUG,INFO,WARNING,ERROR}`).
 
 ## Wave 9 (`v0.9.0`) — Turbo `LlamaServerClient` *(Completed)*
+- Spec: [`specs/010-turbo-llama-server-spec.md`](../specs/010-turbo-llama-server-spec.md).
 - `cache_prompt: true` + `timings.cache_n` persisted into `LlmCallORM.cached_input_tokens`.
 - Constrained decoding (`response_format: json_schema`) with automatic single fallback on HTTP `400`/`422`.
 - `/props` + `/tokenize` real context-budget detection (triggering AST split before context overflow).
 - `stop` sequences for docstrings and deterministic-to-exploratory `seed`/`temperature` retry escalation.
 
 ## Wave 10 (`v0.10.0`) — Smart Child Tasks *(Completed)*
+- Spec: [`specs/011-smart-child-tasks-spec.md`](../specs/011-smart-child-tasks-spec.md).
 - AST/symbol child task splitting for `coverage-tests`, `CAPACITY_REASONING` split-before-escalate/block in `bugfix`/`refactor`, and Map-Reduce `docs-draft`.
 
 ## Wave 11 (`v0.11.0`) — FIM (`/infill`) & Live GPU Telemetry *(Completed)*
+- Spec: [`specs/012-fim-infill-and-gpu-telemetry-spec.md`](../specs/012-fim-infill-and-gpu-telemetry-spec.md).
 - Optional Fill-In-the-Middle (`/infill`) mode for `docstrings` (compatible with `Qwen2.5-Coder`).
 - Live `llama-server` `/slots` GPU, KV cache, and tokens/s telemetry in the UI Sidebar & Virtual Office.
 
 ## Wave 12 (`v0.12.0`) — De-Vendoring & `agentkit v0.5.1` Adoption *(Completed)*
+- Spec: [`specs/003-escalation-safety-and-breaker-spec.md`](../specs/003-escalation-safety-and-breaker-spec.md) (`ADR-005`).
 - Removed `src/agentdev/_vendor/` completely (31 files, ~6K lines deleted) and declared `"agentkit>=0.5.1"` in `pyproject.toml` (CI pinned to `git+https://github.com/willkergomes/agentkit.git@v0.5.1`).
 - Converted `llama_server.py` and `safety.py` into pure re-export facades over `agentkit` (removed temporary `_HttpxTransportAdapter` and `mypy` overrides after PEP 561 `py.typed` landed upstream).
 - Refactored `TieredModelGateway` over `agentkit.budget.TieredBudgetRouter` and `build_retry_llm_client` over `RetrySamplingPolicy` (preserving `_SanitizedCloudClient.with_sampling()`).
 
 ## Wave 13 (`v0.13.0`) — Configurable Per-Tier LLM Stacks & Escalation Policy UI *(Completed)*
+- Spec: [`specs/013-configurable-llm-tier-stacks-spec.md`](../specs/013-configurable-llm-tier-stacks-spec.md).
 - UI + CLI management of per-project `max_tier_allowed` (`agentdev project set-tier`, `Registered Projects` card).
 - Alembic `0005_llm_profiles` SQLite table storing `api_key_env` names only (never raw secrets) + thread-safe RAM `LlmProfileCache` invalidated by `(COUNT(*), MAX(updated_at))`.
 - Built-in presets (`gemini-efficiency` with `gemini-3.5-flash-lite` -> `gemini-3.8-flash` -> `gemini-3.1-pro-preview`, `hybrid-gemini-openrouter`, `openai-compat-stack`) and free-text model IDs for future model families.

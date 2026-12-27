@@ -1,6 +1,6 @@
 # Spec 007 — Cross-Project Graph & Structured Persona Council
 
-**Status:** Planned (`Wave 4.6A`, target `v0.6.0`)
+**Status:** Implemented (`Wave 6`, `v0.6.0`)
 
 ## 1. Purpose & Design Invariants
 

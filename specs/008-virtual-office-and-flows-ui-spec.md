@@ -1,6 +1,6 @@
 # Spec 008 — Declarative Cross-Project Flows & Pluggable 2D Virtual Office UI
 
-**Status:** Planned (`Wave 4.7A`, target `v0.7.0`)
+**Status:** Implemented (`Wave 7`, `v0.7.0`)
 
 ## 1. Purpose & Design Invariants
 
