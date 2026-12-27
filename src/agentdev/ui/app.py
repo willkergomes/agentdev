@@ -35,6 +35,7 @@ from agentdev.ui.refresh import (
     resolve_default_refresh_seconds,
     select_interval_options,
 )
+from agentdev.ui.tabs_llm import render_llm_profiles_tab
 from agentdev.ui.tabs_ops import (
     get_pagination_state,
     render_deliveries_tab,
@@ -378,7 +379,9 @@ def render_app() -> None:
         render_planner_tab(st, factory, portfolio)
 
     elif active_page == "Logs & FinOps":
-        tab_logs, tab_finops = st.tabs(["Live Logs & Diffs", "FinOps & HITL Approvals"])
+        tab_logs, tab_finops, tab_llm = st.tabs(
+            ["Live Logs & Diffs", "FinOps & HITL Approvals", "LLM Tiers & Providers"]
+        )
         with tab_logs:
             _run_fragment(
                 st,
@@ -391,6 +394,8 @@ def render_app() -> None:
                 run_every,
                 lambda: _render_finops_and_hitl_live(st, factory, commands),
             )
+        with tab_llm:
+            render_llm_profiles_tab(st, factory)
 
     elif active_page == "Ecosystem (Graph, Council & Flows)":
         render_graph_and_council_page(st, factory, paths.logs_dir)

@@ -1,0 +1,252 @@
+"""CLI subcommands for `agentdev llm` (presets, profiles, and key status checks)."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from agentdev.domain.llm_stacks import (
+    VALID_LLM_PROVIDERS,
+    LlmProfileSpec,
+    get_llm_preset,
+    list_llm_preset_names,
+)
+from agentdev.domain.models import TierLevel
+from agentdev.infrastructure.config import resolve_agentdev_home
+from agentdev.infrastructure.db import create_session_factory, init_database
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
+from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
+
+
+def _add_home_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="Override AGENTDEV_HOME directory (default: ~/.agentdev).",
+    )
+
+
+def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register `agentdev llm` subcommands on the root parser."""
+    llm_p = sub.add_parser("llm", help="Manage configurable per-tier LLM provider stacks.")
+    llm_sub = llm_p.add_subparsers(dest="llm_command", required=True)
+
+    llm_sub.add_parser("presets", help="List built-in LLM stack presets.")
+
+    p_apply = llm_sub.add_parser("apply-preset", help="Apply a built-in LLM stack preset.")
+    p_apply.add_argument("name", help="Preset name (e.g., gemini-efficiency).")
+    p_apply.add_argument(
+        "--keep-existing",
+        action="store_true",
+        help="Upsert preset profiles without deleting existing profiles.",
+    )
+    _add_home_arg(p_apply)
+
+    p_list = llm_sub.add_parser("list", help="List configured LLM profiles from SQLite.")
+    p_list.add_argument("--tier", type=int, choices=(1, 2, 3), default=None)
+    _add_home_arg(p_list)
+
+    p_add = llm_sub.add_parser("add", help="Add or update an LLM profile (env var names only).")
+    p_add.add_argument("profile_id", help="Unique profile identifier (e.g., gemini-t2-lite).")
+    p_add.add_argument("--tier", type=int, required=True, choices=(1, 2, 3))
+    p_add.add_argument("--provider", required=True, choices=VALID_LLM_PROVIDERS)
+    p_add.add_argument("--model", required=True, help="Model ID (e.g., gemini-3.5-flash-lite).")
+    p_add.add_argument("--base-url", default="", help="Optional API base URL override.")
+    p_add.add_argument(
+        "--api-key-env",
+        default="",
+        help="Environment variable name holding the API key (never pass raw secrets).",
+    )
+    p_add.add_argument("--ctx", type=int, default=8_192, help="Context window tokens (>= 512).")
+    p_add.add_argument("--rpm", type=int, default=0, help="Requests per minute limit (0=none).")
+    p_add.add_argument("--rpd", type=int, default=0, help="Requests per day limit (0=none).")
+    p_add.add_argument("--priority", type=int, default=10, help="Priority order within tier.")
+    p_add.add_argument("--disabled", action="store_true", help="Create/update as disabled.")
+    _add_home_arg(p_add)
+
+    p_rm = llm_sub.add_parser("remove", help="Delete an LLM profile by profile_id.")
+    p_rm.add_argument("profile_id", help="Profile ID to remove.")
+    _add_home_arg(p_rm)
+
+    p_chk = llm_sub.add_parser(
+        "check",
+        help="Check API key env var availability for enabled profiles (never prints secrets).",
+    )
+    _add_home_arg(p_chk)
+
+
+def _key_status_label(spec: LlmProfileSpec) -> str:
+    if spec.provider == "llama_server" or not spec.api_key_env.strip():
+        return "NO_KEY_NEEDED"
+    has_key, _ = resolve_profile_key_status(spec)
+    return "SET" if has_key else "MISSING_KEY"
+
+
+def _require_db(home_override: Path | None) -> Path | None:
+    paths = resolve_agentdev_home(home_override=home_override)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return None
+    return paths.db_path
+
+
+def _cmd_presets() -> int:
+    for name in list_llm_preset_names():
+        specs = get_llm_preset(name)
+        print(f"{name} ({len(specs)} profiles):")
+        for s in specs:
+            env_hint = f" env={s.api_key_env}" if s.api_key_env else ""
+            print(
+                f"  T{int(s.tier)} p={s.priority} | {s.profile_id} -> "
+                f"{s.provider}:{s.model}{env_hint}"
+            )
+    return 0
+
+
+def _cmd_apply_preset(args: argparse.Namespace) -> int:
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            try:
+                profiles = LlmProfileRepository(session).apply_preset(
+                    args.name,
+                    replace_existing=not bool(args.keep_existing),
+                )
+            except ValueError as exc:
+                print(f"Error: {exc}")
+                return 1
+            session.commit()
+        LlmProfileCache.invalidate()
+        print(f"Applied preset '{args.name}' ({len(profiles)} total profiles).")
+        return 0
+    finally:
+        engine.dispose()
+
+
+def _cmd_list(args: argparse.Namespace) -> int:
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            repo = LlmProfileRepository(session)
+            if args.tier is not None:
+                specs = repo.list_by_tier(TierLevel(args.tier), enabled_only=False)
+            else:
+                specs = repo.list_all(enabled_only=False)
+        if not specs:
+            print(
+                "(no LLM profiles configured — run `agentdev llm apply-preset gemini-efficiency`)"
+            )
+            return 0
+        for s in specs:
+            state = "enabled" if s.enabled else "disabled"
+            env_hint = s.api_key_env or "-"
+            print(
+                f"T{int(s.tier)} p={s.priority} | {s.profile_id} | {s.provider} | "
+                f"{s.model} | ctx={s.context_window} | env={env_hint} | {state}"
+            )
+        return 0
+    finally:
+        engine.dispose()
+
+
+def _cmd_add(args: argparse.Namespace) -> int:
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    try:
+        spec = LlmProfileSpec(
+            profile_id=args.profile_id.strip(),
+            tier=TierLevel(args.tier),
+            provider=args.provider,
+            model=args.model.strip(),
+            base_url=(args.base_url or "").strip(),
+            api_key_env=(args.api_key_env or "").strip(),
+            context_window=int(args.ctx),
+            rpm_limit=int(args.rpm),
+            rpd_limit=int(args.rpd),
+            priority=int(args.priority),
+            enabled=not bool(args.disabled),
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            LlmProfileRepository(session).upsert(spec)
+            session.commit()
+        LlmProfileCache.invalidate()
+        print(
+            f"Saved LLM profile '{spec.profile_id}' "
+            f"(T{int(spec.tier)} {spec.provider}:{spec.model})."
+        )
+        return 0
+    finally:
+        engine.dispose()
+
+
+def _cmd_remove(args: argparse.Namespace) -> int:
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            deleted = LlmProfileRepository(session).delete(args.profile_id.strip())
+            if not deleted:
+                print(f"Error: unknown LLM profile '{args.profile_id}'.")
+                return 1
+            session.commit()
+        LlmProfileCache.invalidate()
+        print(f"Removed LLM profile '{args.profile_id}'.")
+        return 0
+    finally:
+        engine.dispose()
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            specs = LlmProfileRepository(session).list_all(enabled_only=True)
+        if not specs:
+            print("(no enabled LLM profiles)")
+            return 0
+        for s in specs:
+            status = _key_status_label(s)
+            env_hint = s.api_key_env or "-"
+            print(
+                f"T{int(s.tier)} | {s.profile_id} | {s.provider}:{s.model} | "
+                f"{env_hint} -> {status}"
+            )
+        return 0
+    finally:
+        engine.dispose()
+
+
+def cmd_llm(args: argparse.Namespace) -> int:
+    """Dispatch `agentdev llm` subcommands."""
+    if args.llm_command == "presets":
+        return _cmd_presets()
+    if args.llm_command == "apply-preset":
+        return _cmd_apply_preset(args)
+    if args.llm_command == "list":
+        return _cmd_list(args)
+    if args.llm_command == "add":
+        return _cmd_add(args)
+    if args.llm_command == "remove":
+        return _cmd_remove(args)
+    if args.llm_command == "check":
+        return _cmd_check(args)
+    return 1

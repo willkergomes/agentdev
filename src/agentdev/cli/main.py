@@ -40,6 +40,7 @@ from .commands_goal import (
     cmd_project_set_tier,
     register_project_parser,
 )
+from .commands_llm import cmd_llm, register_llm_parser
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
 from .commands_pr import (
     cmd_pr_cleanup,
@@ -262,6 +263,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_home_arg(ui_p)
 
     register_pr_parser(sub)
+    register_llm_parser(sub)
 
     return parser
 
@@ -417,6 +419,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_worker(args)
     if args.command == "ui":
         return _cmd_ui(args)
+    if args.command == "llm":
+        return cmd_llm(args)
     if args.command == "pr":
         if args.pr_command == "list":
             return cmd_pr_list(args)

@@ -452,9 +452,19 @@ Two sub-tabs (`auto_refresh=False` so inputs stay untouched):
 
 ### Workspace 4: `Logs & FinOps`
 
-Two auto-refreshed sub-tabs:
-- **`Live Logs & Diffs`:** Side-by-side redacted worker/task logs plus `Filter by Task ID` and paginated **Recent Attempts — Diff & Gate Inspector**.
-- **`FinOps & HITL Approvals`:** Total calls, secrets/PII redacted counter, tier bar chart, and paginated `BLOCKED_HUMAN` approval cards.
+Three sub-tabs:
+- **`Live Logs & Diffs`** *(auto-refreshed)*: Side-by-side redacted worker/task logs plus `Filter by Task ID` and paginated **Recent Attempts — Diff & Gate Inspector**.
+- **`FinOps & HITL Approvals`** *(auto-refreshed)*: Total calls, secrets/PII redacted counter, tier bar chart, and paginated `BLOCKED_HUMAN` approval cards.
+- **`LLM Tiers & Providers`** *(manual save, outside auto-refresh)*: Manage per-tier LLM provider stacks stored in SQLite (`llm_profiles`) with an auto-invalidated RAM cache (`(COUNT(*), MAX(updated_at))`). Apply built-in presets (`gemini-efficiency`, `hybrid-gemini-openrouter`, `openai-compat-stack`), add/update profiles with free-text model IDs, toggle enabled/disabled, or delete profiles. Only `api_key_env` variable names are persisted — never raw API keys (`key_status` displays only `NO_KEY_NEEDED`, `SET`, or `MISSING_KEY`).
+  - CLI equivalents:
+    ```powershell
+    agentdev llm presets
+    agentdev llm apply-preset gemini-efficiency
+    agentdev llm list --tier 2
+    agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --api-key-env MY_API_KEY
+    agentdev llm check
+    agentdev llm remove custom-t2
+    ```
 
 ### Workspace 5: `Ecosystem (Graph, Council & Flows)`
 

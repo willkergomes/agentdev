@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.12.0` (De-Vendoring & `agentkit v0.5.0` migration complete)
+- **Version:** `0.13.0` (Configurable per-tier LLM stacks CLI & UI complete)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** **`agentdev v1.0.0`** — Public packaging (`pipx`), OS scheduler templates, and second `ToolchainAdapter`.
 
@@ -38,12 +38,13 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Turbo `LlamaServerClient` (`v0.9.0`):** `cache_prompt: true` + `cached_input_tokens` telemetry, `response_format` (`json_schema`/`json_object`) with HTTP `400`/`422` fallback, `/props` + `/tokenize` real context-budget detection, `stop` sequences for docstrings, and `build_retry_llm_client` (`seed`/`temperature` escalation on retries).
 - [x] **Smart Child Tasks (`v0.10.0`):** Symbol-scoped `coverage-tests` (unique `test_auto_<stem>_<sym>.py`), oversized-scope splitting for `coverage-tests`/`bugfix`/`refactor`, `symbols:` scoping prefix, and `try_split_failed_task()` fallback before marking a multi-symbol `.py` task `FAILED`.
 - [x] **FIM `/infill` & Live GPU/Slots Telemetry (`v0.11.0`):** `LlamaServerClient.infill()` + optional `AGENTDEV_USE_FIM=1` mode for `docstrings` (transparent fallback to `chat()`), `get_live_telemetry()` (`/props` + `/slots`), pure `ui/telemetry.py`, and live **`Local LLM / GPU`** sidebar card.
-- [x] **De-Vendoring & `agentkit v0.5.1` Adoption (`v0.12.0`):** Removed `src/agentdev/_vendor/` (31 files, ~6K lines), pinned CI to `agentkit@v0.5.1`, reduced `llama_server.py`/`safety.py` to pure re-export facades (removed temporary `_HttpxTransportAdapter` and `mypy` overrides), delegated `TieredModelGateway` to `TieredBudgetRouter`, and delegated `build_retry_llm_client` to `RetrySamplingPolicy` + `_SanitizedCloudClient.with_sampling()`.
-- [ ] **Wave 10 (`v1.0.0`):** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
+- [x] **Wave 12 (`v0.12.0`) — De-Vendoring & `agentkit v0.5.1` Adoption:** Removed `src/agentdev/_vendor/` (31 files, ~6K lines), pinned CI to `agentkit@v0.5.1`, reduced `llama_server.py`/`safety.py` to pure re-export facades (removed temporary `_HttpxTransportAdapter` and `mypy` overrides), delegated `TieredModelGateway` to `TieredBudgetRouter`, and delegated `build_retry_llm_client` to `RetrySamplingPolicy` + `_SanitizedCloudClient.with_sampling()`.
+- [x] **Wave 13 (`v0.13.0`) — Configurable Per-Tier LLM Stacks & Escalation Policy UI:** `ProjectRepository.update_max_tier()` + UI/CLI `project set-tier`, Alembic `0005_llm_profiles` + RAM `LlmProfileCache`, Gemini 3.5/3.8/3.1 & OpenAI-compat presets, `provider_factory.py` (`GeminiRESTProvider`/`OpenAICompatibleRESTProvider`/`GatewayLlmAdapter`), `agentdev llm` CLI, and **`Logs & FinOps` → `LLM Tiers & Providers`** UI tab.
+- [ ] **Wave 14 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 73 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 124 passed (`80.05%` coverage).
-- `python -m agentdev --version` — `agentdev 0.12.0`.
+- `mypy src` — passed (strict mode, 0 issues in 78 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 131 passed (`80.81%` coverage).
+- `python -m agentdev --version` — `agentdev 0.13.0`.
