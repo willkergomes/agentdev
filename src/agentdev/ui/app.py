@@ -20,7 +20,6 @@ from agentdev.ui.loading import (
     render_busy_banner_if_active,
     ui_loading_guard,
 )
-from agentdev.ui.office_3d import render_virtual_office_3d_page
 from agentdev.ui.office_view import get_builtin_ui_plugins, render_virtual_office_page
 from agentdev.ui.queries import (
     load_blocked_tasks,
@@ -338,23 +337,11 @@ def render_app() -> None:
     )
 
     if active_page == "Overview & Office":
-        view_dim = str(
-            st.radio(
-                "Office Dimension",
-                ["2D (SVG)", "3D (Demo)"],
-                horizontal=True,
-                label_visibility="collapsed",
-                key="office_dimension_toggle",
-            )
+        _run_fragment(
+            st,
+            run_every,
+            lambda: render_virtual_office_page(st, factory, paths.logs_dir),
         )
-        if view_dim == "3D (Demo)":
-            render_virtual_office_3d_page(st, factory, paths.logs_dir)
-        else:
-            _run_fragment(
-                st,
-                run_every,
-                lambda: render_virtual_office_page(st, factory, paths.logs_dir),
-            )
 
     elif active_page == "Projects & Queue":
         tab_q, tab_p, tab_pr = st.tabs(

@@ -224,6 +224,8 @@ def test_office_3d_payload_html_escape_and_plugin(tmp_path: Path) -> None:
         assert "sessionStorage" in rendered
         assert "glRenderer" in rendered
         assert "fitRadius" in rendered
+        assert "scrollIntoView" not in rendered
+        assert "#drawer.closed{display:none}" in rendered
         assert "Demo <\\/script> Repo" in rendered
         assert "Demo </script> Repo" not in rendered
     finally:

@@ -1,378 +1,273 @@
-# agentdev User Guide (`v0.7.0`)
+# agentdev User Guide (`v0.17.0`)
 
-Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Includes architecture diagrams, CLI recipes, environment configuration, screen-by-screen Streamlit Control Plane expectations, and overnight troubleshooting.
+Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the 6-workspace Streamlit Control Plane (including the Hybrid 3D Demo Virtual Office), and overnight troubleshooting.
 
 ---
 
 ## 1. Architecture & Process Separation
 
-`agentdev` deliberately separates the **background execution daemon** from the **optional Streamlit Control Plane**. Long LLM inference and test loops never execute inside Streamlit reruns; both processes communicate exclusively through **SQLite in WAL mode** and secret-redacted log files under `~/.agentdev/`.
+`agentdev` separates the **background execution daemon** from the **optional Streamlit Control Plane**. Long LLM inference, git operations, and test loops never block Streamlit reruns; both processes communicate exclusively through **SQLite in WAL mode** (`NullPool`, `PRAGMA busy_timeout=30000`, `run_with_sqlite_retry`) and secret-redacted logs under `~/.agentdev/`.
 
 ```mermaid
 flowchart TB
     subgraph Control["Control Plane (Optional)"]
-        UI["agentdev ui (Streamlit · 5 task-oriented workspaces)"]
-        CLI["agentdev CLI (init, project, goal, logs)"]
+        UI["agentdev ui (Streamlit · 6 workspaces)"]
+        CLI["agentdev CLI (init, project, goal, llm, persona, council, flow, playbook, pr, logs)"]
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic)")]
-        LOGS["logs/ (worker-*.log & task-*.log)"]
+        DB[("state.db (SQLite WAL + Alembic 0001-0007)")]
+        LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
+        WTS["worktrees/ (isolated per goal_id)"]
+        GSK["skills/ (global read-only SKILL.md)"]
     end
 
     subgraph Daemon["Execution Plane"]
-        WRK["agentdev worker (low OS priority, active window)"]
-        RUN["SingleWorkerRunner (feedback loop)"]
-        WT["Isolated git worktree per branch group"]
+        WRK["agentdev worker (cosmic ID, --role, low OS priority)"]
+        RUN["SingleWorkerRunner + PlaybookRunner"]
     end
 
-    subgraph Tiers["4-Tier Model Escalation Ladder"]
+    subgraph Tiers["4-Tier Escalation Ladder (agentkit>=0.5.1)"]
         T0["Tier 0: Deterministic (ruff, AST, pytest-cov)"]
-        T1["Tier 1: Local llama-server / Ollama"]
-        T2["Tier 2: Cloud Free / Budget (InputGuard gated)"]
+        T1["Tier 1: Local llama-server (KV cache, FIM /infill)"]
+        T2["Tier 2: Cloud Free/Budget (Gemini 3.5/3.8, OpenRouter, Groq)"]
         T3["Tier 3: Frontier (HITL approval gate)"]
     end
 
     UI -->|"Reads snapshots & writes control_commands"| DB
-    CLI -->|"Registers repos, enqueues goals, reads state"| DB
+    CLI -->|"Configures repos, stacks, roles & queues"| DB
     UI -->|"Reads redacted tails"| LOGS
     CLI -->|"agentdev logs --follow"| LOGS
 
-    WRK -->|"Polls commands & claims goals"| DB
-    WRK -->|"Appends redacted events"| LOGS
+    WRK -->|"Polls IPC (PAUSE/RESUME/UPDATE_CONFIG/SET_ROLE/RUN_PLAYBOOK)"| DB
     WRK --> RUN
-    RUN -->|"Mutates only isolated branch"| WT
+    RUN -->|"Mutates only isolated goal branch"| WTS
+    RUN -.->|"Read-only skill lookup (never copies)"| GSK
     RUN --> T0
     RUN --> T1
-    RUN -->|"Redacted via CodeAndEnvRedactor + InputGuard"| T2
+    RUN -->|"Mandatory CodeAndEnvRedactor + InputGuard"| T2
     RUN -->|"Only after APPROVE_TIER_ESCALATION"| T3
-```
-
-### Runtime Directory Layout (`~/.agentdev/`)
-
-Override with `AGENTDEV_HOME` or `--home PATH`:
-
-```text
-~/.agentdev/
-├── state.db           # SQLite WAL database (projects, goals, tasks, attempts, telemetry, control_commands)
-├── logs/
-│   ├── worker-<id>.log
-│   └── task-<id>.log
-└── worktrees/
-    └── <project-slug>/
-        └── agentdev-<YYYY-MM-DD>-<group>/
 ```
 
 ---
 
-## 2. Autonomous Queue & Feedback Loop
+## 2. Autonomous Queue, Smart Child Tasks & Delivery Lifecycle
 
-`agentdev` is built to operate as autonomously as possible from a queued goal, using real tool output (`ruff`, `pytest`, `pytest-cov`, AST Safety Guard, and diff size) to reflect and adapt rather than blindly looping.
+### 2.1 `Execute -> Verify -> Reflect` Feedback Loop
 
 ```mermaid
 stateDiagram-v2
     [*] --> READY: "goal add / import-queue / goal plan"
     READY --> CLAIMED: "worker claims task"
-    CLAIMED --> Executing: "Run Tier 0/1/2/3 in git worktree"
-    Executing --> Verifying: "AST Guard + ruff + pytest + diff size"
+    CLAIMED --> Executing: "Run Tier 0/1/2/3 in goal worktree"
+    Executing --> Verifying: "AST Guard + ruff + mypy + pytest"
 
     Verifying --> COMMITTED: "All gates pass & atomic commit"
-    Verifying --> Reflecting: "Gate failure / context limit / infra error"
+    Verifying --> Reflecting: "Failure / context overflow / infra error"
 
     Reflecting --> READY: "Transient infra error (retry same tier)"
-    Reflecting --> SPLIT: "Oversized scope -> AST auto-split into subtasks"
-    SPLIT --> READY: "Enqueue child subtasks (<= 400 lines each)"
+    Reflecting --> SPLIT: "Oversized scope or try_split_failed_task()"
+    SPLIT --> READY: "Spawn symbol-scoped child tasks (test_auto_<stem>_<sym>.py)"
     Reflecting --> ESCALATED: "Capability failure -> next allowed tier"
-    ESCALATED --> READY: "Retry with traceback feedback"
+    ESCALATED --> READY: "Retry with traceback + RetrySamplingPolicy"
     Reflecting --> BLOCKED_HUMAN: "Max tier reached or budget/retry cap hit"
 
     BLOCKED_HUMAN --> READY: "HITL: APPROVE_TIER_ESCALATION or RETRY_TASK"
-    COMMITTED --> ParentRollup: "If child subtask, update parent status"
+    COMMITTED --> ParentRollup: "Update parent task & goal status"
     COMMITTED --> DraftPR: "If --push-and-pr (gh -> REST -> Compare URL)"
     ParentRollup --> [*]
     DraftPR --> [*]
+```
+
+### 2.2 Per-Goal Worktree & PR Reconciliation Lifecycle (`v0.8.0+`)
+
+Every goal executes in its own isolated `git worktree` and branch (`agentdev/<date>-<group>-g<goal_id>`) so interrupted goals never overwrite each other's commits.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ACTIVE_WORKTREE: "Create isolated worktree for goal_id"
+    ACTIVE_WORKTREE --> ACTIVE_WORKTREE: "Atomic commits + sync disk/git state"
+    ACTIVE_WORKTREE --> PR_OPEN: "Push branch & open Draft PR (gh -> REST -> Compare)"
+    PR_OPEN --> MERGED_CLEANED: "Reconcile sees MERGED -> remove worktree & local branch"
+    PR_OPEN --> CLOSED_CLEANED: "Reconcile sees CLOSED -> remove worktree & local branch"
+    ACTIVE_WORKTREE --> Guarded: "Manual cleanup requested"
+    Guarded --> CLEANED: "0 unpushed commits"
+    Guarded --> BLOCKED_UNPUSHED: "Unpushed commits protected"
+    MERGED_CLEANED --> [*]
+    CLOSED_CLEANED --> [*]
+    CLEANED --> [*]
 ```
 
 ### Supported Task Types
 
 | Task Type | Default Tier | Directory Expansion | Description |
 | --- | --- | --- | --- |
-| `context` | Tier 0 (0 tokens) | No | Generates a compact AST repository digest (`--output` optional). |
+| `context` | Tier 0 (0 tokens) | No | Compact AST repository digest (`--output` optional). |
 | `lint-fix` | Tier 0 (0 tokens) | Yes | Runs `ruff check --fix` and formats Python files safely. |
-| `docstrings` | Tier 1 (Local LLM) | Yes | Injects missing docstrings verified by the AST Safety Guard, auto-wrapping at `<= 100` cols with byte-exact LF/CRLF rollback on failure. |
-| `coverage-tests` | Tier 1 (Local LLM) | Yes | Discovers uncovered lines via `pytest-cov` and writes isolated tests validated by `pytest`. |
-| `docs-draft` | Tier 1 (Local LLM) | No | Drafts markdown documentation for a target file (`--output` specifies destination). Always review drafts before merging. |
-| `bugfix` | Tier 1/2 | No | Applies unique `SEARCH/REPLACE` patches (no fragile line numbers) verified by tests and lint. |
-| `refactor` | Tier 1/2 | No | Applies bounded `SEARCH/REPLACE` refactors verified by tests and lint. |
+| `docstrings` | Tier 1 (Local LLM) | Yes | AST Safety Guard docstring injection (auto-wrap `<= 100` cols, optional FIM `/infill`, byte-exact LF/CRLF rollback). |
+| `coverage-tests` | Tier 1 (Local LLM) | Yes | Symbol-scoped coverage tests (`test_auto_<stem>_<sym>.py`) validated by `pytest`. |
+| `docs-draft` | Tier 1 (Local LLM) | No | Draft markdown documentation for a target file (`--output` destination). |
+| `bugfix` | Tier 1/2 | No | Unique `SEARCH/REPLACE` patches (no fragile line numbers) verified by tests and lint. |
+| `refactor` | Tier 1/2 | No | Bounded `SEARCH/REPLACE` refactors with split-before-fail fallback. |
 
 ---
 
 ## 3. Complete CLI Reference & Recipes
 
-On Windows PowerShell 5.1, invoke via `.\.venv\Scripts\python.exe -m agentdev` (or `agentdev` if the venv is activated). Every subcommand accepts `--home PATH` to override `AGENTDEV_HOME`.
+On Windows PowerShell 5.1, invoke via `agentdev` (with `.venv` active) or `.\.venv\Scripts\python.exe -m agentdev`. Every subcommand supports `--home PATH` to override `AGENTDEV_HOME`.
 
-### 3.1 Initialization & Status
-
-> **Purpose & Practical Use Case:** Run `init` once to create the centralized `~/.agentdev/` runtime home (keeping every target repository clean), and use `status` anytime to confirm the SQLite WAL database, active project count, and resolved paths before launching an overnight worker.
-
-```mermaid
-flowchart LR
-    INIT["agentdev init"] --> HOME["~/.agentdev/ (AGENTDEV_HOME)"]
-    HOME --> DB[("state.db (SQLite WAL)")]
-    HOME --> LOGS["logs/ (redacted)"]
-    HOME --> WTS["worktrees/ (isolated)"]
-
-    ADD["agentdev project add"] --> VENV["Auto-detect .venv Python"]
-    VENV --> REG["Store slug, branch, lang, max_tier"]
-    REG --> DB
-
-    STATUS["agentdev status / project list"] --> DB
-```
-
+### 3.1 Initialization, Projects & Escalation Policy
 ```powershell
 agentdev --version
 agentdev init
 agentdev status
-```
 
-### 3.2 Managing Projects (`project add` / `project list`)
-
-```powershell
-agentdev project add my-app `
-  --path D:\Projects\my-app `
-  --name "My App" `
-  --github owner/my-app `
-  --branch main `
-  --lang en `
-  --max-tier 1
-
+# Register with read-only Tier 0 profiling & bidirectional auto-linking
+agentdev project add my-app --path D:\Projects\my-app --lang en --max-tier 1 --auto-profile
 agentdev project list
+agentdev project profile --all
+agentdev project profile my-app --with-llm --cloud
+agentdev project set-tier my-app 2
+agentdev project link agentdev depends_on agentkit
+agentdev project links
 ```
 
-`project add` automatically detects the target repository's `.venv` Python interpreter and stores it as `venv_python_path`. Use `--lang pt-br` (or another locale) to customize generated prompt/output language per repository while keeping `agentdev` itself in English.
-
-### 3.3 Creating Goals & Queues (`goal add`, `import-queue`, `plan`, `list`)
-
-> **Purpose & Practical Use Case:** Feed work into the queue using whichever path fits best — quick targeted edits (`goal add` with directory expansion), zero-friction migration of an existing `local_queue.json` (`import-queue`, UTF-8/BOM safe), or automated gap discovery (`goal plan` deterministic AST/coverage or LLM-assisted).
-
-```mermaid
-flowchart TB
-    A["goal add (single file or directory)"] --> EXP["Expand eligible .py files"]
-    B["goal import-queue (local_queue.json)"] --> BOM["Read utf-8-sig (Windows BOM safe)"]
-    C["goal plan (scope src + optional LLM)"] --> PROP["Preview type, tier, depth, priority"]
-
-    EXP --> Q[("GoalORM + TaskORM (READY) in state.db")]
-    BOM --> Q
-    PROP -->|"--enqueue or UI button"| Q
-    Q --> LIST["goal list / Live Queue UI"]
-```
-
+### 3.2 Goals, Queues, Execution & PR Reconciliation
 ```powershell
-# Single file or directory expansion (lint-fix, docstrings, coverage-tests)
+# Queue goals (single file or directory expansion)
 agentdev goal add my-app --type lint-fix --target src/my_app --group cleanup
 agentdev goal add my-app --type docstrings --target src/my_app --group docs --push-and-pr
-agentdev goal add my-app --type context --target src --output docs/repo_map.md
-agentdev goal add my-app --type docs-draft --target src/my_app/service.py --output docs/service.md
-
-# Import an existing local_queue.json (UTF-8 / UTF-8-BOM safe via utf-8-sig)
 agentdev goal import-queue my-app --file scripts/local_queue.json --push-and-pr
-
-# Deterministic AST/coverage-aware queue proposal (preview only)
-agentdev goal plan my-app --scope src
-
-# LLM-assisted queue proposal (local llama-server) and enqueue immediately
-agentdev goal plan my-app --scope src `
-  --objective "Prioritize missing docstrings and low-coverage core services" `
-  --with-llm --base-url http://127.0.0.1:8080/v1 --model local-model `
-  --group planned --enqueue --push-and-pr
-
-# List goals (optionally filtered by project)
+agentdev goal plan my-app --scope src --with-llm --enqueue
 agentdev goal list --project my-app
-```
 
-When using a cloud LLM endpoint for `goal plan --with-llm`, pass `--cloud` so the prompt is sanitized before leaving your machine.
+# Run once or start a background worker (auto-assigns cosmic ID when --worker-id is omitted)
+agentdev run-once --goal 1
+agentdev worker --role developer --parallel 1 --cooldown 20 --window 22-6 --console-log --log-level INFO
+agentdev worker --unlock dev-europa --skip-task
 
-### 3.4 Running Goals (`run-once` & `worker`)
-
-> **Purpose & Practical Use Case:** Use `run-once --dry-run` during the day to validate a single goal synchronously before touching Git, and run `agentdev worker` overnight with low OS priority, an active-hours window (`22-6`), cooldowns, per-project locks (`parallel > 1`), and automatic SQLite lock retries.
-
-```mermaid
-flowchart TB
-    Q[("READY Goals in state.db")] --> MODE{"Execution Mode"}
-    MODE -->|"Daytime / smoke test"| RO["agentdev run-once --goal ID"]
-    MODE -->|"Overnight / background"| WRK["agentdev worker (low OS priority)"]
-
-    WRK --> CMD["Poll control_commands (PAUSE/RESUME/UPDATE_CONFIG)"]
-    CMD --> WIN{"Within ActiveWindow?"}
-    WIN -->|"No"| SLEEP["Sleep poll_interval (IDLE)"]
-    WIN -->|"Yes"| LOCK["Pick READY goals (distinct project_id locks)"]
-
-    RO --> RUN["SingleWorkerRunner (isolated git worktree)"]
-    LOCK --> RUN
-    RUN --> CD["Cooldown + SQLite retry-safe heartbeat"]
-    CD --> WIN
-```
-
-```powershell
-# Execute a single goal synchronously (dry-run skips git commit/push)
-agentdev run-once --goal 1 --dry-run
-agentdev run-once --goal 1 --base-url http://127.0.0.1:8080/v1 --model local-model
-
-# Single worker tick (useful for smoke tests or external schedulers)
-agentdev worker --once --worker-id night-1
-
-# Overnight background daemon (low OS priority, active window 22:00-06:00, 20s cooldown)
-agentdev worker --worker-id night-1 --parallel 1 --cooldown 20 --window 22-6 `
-  --base-url http://127.0.0.1:8080/v1 --model local-model
-
-# Emergency unlock of a stuck worker (re-queue task to READY, or add --skip-task / --force-kill)
-agentdev worker --unlock worker-DESKTOP-1UI7SHV
-agentdev worker --unlock worker-DESKTOP-1UI7SHV --skip-task --force-kill
-
-# Git deliveries, Draft PR creation, PR reconciliation & worktree cleanup
-agentdev pr list
-agentdev pr push 1
-agentdev pr reconcile
-agentdev pr cleanup 1
-```
-
-Pass `--skip-health-check` to `run-once` only when running Tier 0 goals (`lint-fix`, `context`) or testing with a mock endpoint. Pass `--no-low-priority` to `worker` if you want normal OS scheduling priority.
-
-### 3.5 Inspecting Logs & Launching UI (`logs` & `ui`)
-
-> **Purpose & Practical Use Case:** Monitor background runs in real time without blocking the worker daemon — tail redacted logs from any terminal via `agentdev logs --follow`, or open the Streamlit Control Plane with active-page auto-refresh (`@st.fragment`) and contextual SQL pagination (`◀ Prev` / `Next ▶` only when needed).
-
-```mermaid
-flowchart LR
-    WRK["agentdev worker / Council / Flow"] -->|"Secret-redacted events"| LOGS["~/.agentdev/logs/ (worker-*.log, task-*.log)"]
-    WRK -->|"Short WAL tx"| DB[("state.db (SQLite WAL)")]
-
-    LOGS --> CLI["agentdev logs --follow"]
-    LOGS --> UI["agentdev ui --refresh 10 (Live Logs & Diff Inspector)"]
-    DB --> UI
-    UI --> FRAG["Active-page @st.fragment + contextual pagination"]
-```
-
-```powershell
-# List available worker and task logs
+# Redacted live logs
 agentdev logs --list
+agentdev logs --worker dev-europa --follow
+agentdev logs --task 12 --lines 200
 
-# Tail the last 100 lines of a worker or task log
-agentdev logs --worker night-1 --lines 100
-agentdev logs --task 12 --lines 100
-
-# Follow live updates (Ctrl+C to stop)
-agentdev logs --worker night-1 --follow
-
-# Launch the optional 5-page Streamlit Control Plane (requires .[ui]; auto-refreshes active page every 10s by default)
-agentdev ui --port 8501 --refresh 10
+# Deliveries & PR lifecycle
+agentdev pr list
+agentdev pr sync
+agentdev pr push 7
+agentdev pr reconcile
+agentdev pr cleanup 7
 ```
 
-### 3.6 Cross-Project Links & Persona Councils (`v0.6.0`)
-
-> **Purpose & Practical Use Case:** Connect repositories in a dependency graph (e.g., `agentdev` depends on `agentkit`, `wenna-web` consumes `agentkit`) so structured personas with **separate, compact Tier 0 context packs** (`<= 1.8K` tokens/repo) can evaluate improvements and consumer impact *before* modifying any code. By default, sessions stay **`propose_only` (HITL-by-default)** and force `BLOCKED_HUMAN` if any breaking change is raised.
-
-```mermaid
-sequenceDiagram
-    participant AD as "PROPOSER (agentdev)"
-    participant AK as "MAINTAINER (agentkit)"
-    participant WW as "CONSUMER (wenna-web · auto-discovered)"
-    participant AR as "ARBITER (synthesis)"
-    participant H as "Human (CLI / Graph & Council UI)"
-
-    AD->>AK: "Turn 1: Propose improvement from real gap / vendored code"
-    AK->>WW: "Turn 2: Assess API fit, scope & breaking changes"
-    WW-->>AR: "Turn 3: Consumer import audit & compatibility check"
-    AR-->>H: "Turn 4: synthesis_markdown + proposed actions (CONSENSUS or BLOCKED_HUMAN)"
-    H->>AK: "Approve via council apply or UI (PLANNED / READY goals)"
-```
-
-Connect registered repositories and run bounded, structured persona discussions (`PROPOSER` / `MAINTAINER` / `CONSUMER` / `ARBITER`) using compact Tier 0 context packs:
-
+### 3.3 Configurable LLM Tier Stacks (`agentdev llm`, `v0.13.0`)
 ```powershell
-# Register directed dependency links
-agentdev project link agentdev agentkit --relation depends_on --notes "Uses tiered budget/safety"
-agentdev project link wenna-web agentkit --relation consumes_api --notes "Peer consumer"
-agentdev project links --project agentkit
+agentdev llm presets
+agentdev llm apply-preset gemini-efficiency
+agentdev llm list --tier 2
+agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --api-key-env MY_API_KEY
+agentdev llm check       # prints NO_KEY_NEEDED / SET / MISSING_KEY (never raw secrets)
+agentdev llm remove custom-t2
+```
 
-# Run a Persona Council (HITL-by-default: propose_only; auto-discovers peer consumers)
-agentdev council run --from agentdev --about agentkit `
-  --topic "Multi-tier BudgetRouter & code-aware InputGuard" `
-  --objective "Promote vendored workaround to native agentkit v0.5.0" `
-  --delivery propose_only
+### 3.4 Worker Roles, Portable `SKILL.md` & Advisor (`agentdev persona`, `v0.14.0`)
+```powershell
+agentdev persona presets
+agentdev persona seed
+agentdev persona list
+agentdev persona show architect
+agentdev persona skills --project my-app --all-origins
+agentdev persona recommend --role architect --project my-app --with-llm --cloud
+agentdev persona add security_lead --prefix sec --scale black_hole --max-tier 2 --skill qa-gate-audit --llm local-llama
+```
 
-# Run with local llama-server (or add --cloud to sanitize prompts for Tier 2 cloud)
-agentdev council run --from agentdev --about agentkit `
-  --topic "Multi-tier BudgetRouter" --with-llm --model local-model
-
-# Inspect sessions and explicitly approve/materialize proposals into queued goals
+### 3.5 Persona Councils, Declarative Flows & Playbooks (`v0.6.0`–`v0.17.0`)
+```powershell
+# Cross-project Persona Council (with optional role-based veto seats)
+agentdev council run --from agentdev --about agentkit --topic "Promote retry policy" --delivery propose_only
 agentdev council list
 agentdev council show 1
 agentdev council apply 1 --mode enqueue_planned
-```
 
-### 3.7 Declarative Cross-Project Flows (`v0.7.0`)
-
-> **Purpose & Practical Use Case:** Turn repeatable multi-repo evolutions into a single checkpointed JSON pipeline (`utf-8-sig` BOM-safe). Each step persists its state in SQLite WAL (`flow_runs`), pausing safely at `HITL_GATE` (or if a council hits `BLOCKED_HUMAN`) so you can approve and resume from the CLI or the **`Virtual Office (2D)`** UI — even after a machine restart.
-
-```mermaid
-stateDiagram-v2
-    [*] --> CONTEXT: "agentdev flow run --file flow.json"
-    CONTEXT --> COUNCIL: "Pack repo contexts (Tier 0)"
-    COUNCIL --> PAUSED_HITL: "If COUNCIL returns BLOCKED_HUMAN"
-    COUNCIL --> HITL_GATE: "If CONSENSUS"
-    HITL_GATE --> PAUSED_HITL: "Checkpoint current_step_index in SQLite"
-    PAUSED_HITL --> ENQUEUE_GOAL: "flow resume ID (CLI or Virtual Office UI)"
-    ENQUEUE_GOAL --> RIPPLE_TEST: "Materialize goals & run consumer pytest"
-    RIPPLE_TEST --> SUCCEEDED: "All steps complete"
-    CONTEXT --> FAILED: "Unhandled error (saved in error_message)"
-    RIPPLE_TEST --> FAILED: "Execution error"
-    SUCCEEDED --> [*]
-    FAILED --> [*]
-```
-
-Chain context extraction, Persona Councils, human approval gates, goal enqueueing, and consumer ripple tests in a checkpointed JSON file (`utf-8-sig` BOM-safe):
-
-```powershell
-agentdev flow plan --from agentdev --about agentkit `
-  --objective "Promote multi-tier BudgetRouter & CodeAndEnvRedactor" `
-  --with-llm --output flows/evolve-agentkit.json
-agentdev flow run --file flows/evolve-agentkit.json
+# Checkpointed declarative JSON flows
+agentdev flow plan --from agentdev --about agentkit --objective "Evolve provider helpers" --output flows/evolve.json
+agentdev flow run --file flows/evolve.json
 agentdev flow list
 agentdev flow resume 1
+
+# Autonomous Playbook Simulation Room (default strictly --mode simulate)
+agentdev playbook presets
+agentdev playbook run --preset feature-kickoff --project my-app --duration 15m --max-rounds 3 --max-cost-usd 0.00
+agentdev playbook run --preset feature-kickoff --project my-app --orchestration free_chat --max-turns 10 --duration 5m
+agentdev playbook list
+agentdev playbook status 1
+agentdev playbook report 1 --export-scenarios tests/scenarios_draft.py
 ```
 
 ---
 
-## 4. Model Escalation Ladder, Cloud Safety Gate & Environment Variables
+## 4. Tiered LLM Stacks, Cloud Safety, Roles & Portable `SKILL.md`
 
-Every Tier 2 and Tier 3 cloud call is strictly gated by `CodeAndEnvRedactor` and `agentkit.safety.InputGuard`, plus per-tier `BudgetRouter` quotas. Secrets, `.env*` values, API keys, and PII are redacted before any network call leaves your machine.
+### 4.1 Effective Per-Role / Per-Skill LLM Priority Chain
+
+```mermaid
+flowchart LR
+    P["Project.max_tier_allowed"] --> I["intersect()"]
+    R["Role.max_tier & default_llm_chain"] --> I
+    S["Skill.recommended_max_tier & override_llm_chain"] --> I
+    I --> C["LlmProfileCache (RAM, invalidated by COUNT + MAX updated_at)"]
+    C -->|"Tier 1"| L["llama-server (KV cache, /props, /tokenize, FIM /infill)"]
+    C -->|"Tier 2 / 3"| G["CodeAndEnvRedactor + InputGuard -> agentkit REST Provider"]
+```
+
+- **Built-in presets:** `gemini-efficiency` (`local-llama` → `gemini-3.5-flash-lite` → `gemini-3.8-flash` → `gemini-3.1-pro-preview`), `hybrid-gemini-openrouter`, and `openai-compat-stack`. The `model` field accepts any free-text ID.
+- **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys.
+
+### 4.2 Read-Only `SKILL.md` Precedence (Zero Copying)
+
+```mermaid
+flowchart TD
+    REQ["Resolve skill_id or namespaced ref (project:/global:/builtin:)"] --> P1{"<repo>/.agents/skills/<id>/SKILL.md"}
+    P1 -->|"Found"| O1["Use [project] (read-only, versioned in repo Git)"]
+    P1 -->|"Missing"| P2{"~/.agentdev/skills/<id>/SKILL.md"}
+    P2 -->|"Found"| O2["Use [global] (read-only, host-wide)"]
+    P2 -->|"Missing"| O3["Use [builtin] (package preset)"]
+```
+
+### 4.3 Cosmic Auto-Naming Convention
+
+When `agentdev worker` starts without `--worker-id`, `domain/cosmic_names.py` assigns `<role-short>-<cosmic-name>`:
+
+| Cosmic Scale | Roles | Prefix | Example IDs |
+| --- | --- | --- | --- |
+| Galaxies | `ceo`, `cto`, `cfo` | `ceo-`, `cto-`, `cfo-` | `ceo-andromeda`, `cfo-sombrero` |
+| Stars | `architect` | `arch-` | `arch-vega`, `arch-sirius` |
+| Black Holes / Nebulae | `qa` | `qa-` | `qa-cygnus-x1`, `qa-sagittarius-a` |
+| Planets | `pmo`, `product_manager` | `pmo-`, `pm-` | `pmo-saturn`, `pm-kepler` |
+| Moons | `developer`, `doc_specialist` | `dev-`, `doc-` | `dev-europa`, `doc-titan` |
+| Comets / Probes | `tester`, `project_user_persona` | `tst-`, `usr-` | `tst-halley`, `usr-voyager` |
+
+### 4.4 Cloud Safety Gate
 
 ```mermaid
 sequenceDiagram
     participant R as SingleWorkerRunner
     participant G as TieredModelGateway
     participant S as CodeAndEnvRedactor + InputGuard
-    participant B as BudgetRouter (per tier)
+    participant B as TieredBudgetRouter
     participant P as Tier 2/3 Cloud Provider
 
     R->>G: "invoke(tier=2, prompt, code_context)"
     G->>S: "Scan & redact secrets / PII / .env values"
     alt "Blocked secret or injection detected"
-        S-->>G: "Reject call (increment redaction/block counter)"
-        G-->>R: "Return safety block -> mark BLOCKED_HUMAN"
+        S-->>G: "Reject call (increment redaction counter)"
+        G-->>R: "Return safety block -> BLOCKED_HUMAN"
     else "Sanitized payload ready"
         S-->>G: "sanitized_prompt + redaction_count"
-        G->>B: "Reserve quota / check daily cap (micro_usd)"
-        alt "Quota exceeded"
-            B-->>G: "Quota exhausted"
-            G-->>R: "Escalate policy / BLOCKED_HUMAN"
-        else "Within budget"
-            B-->>G: "Allowed"
-            G->>P: "Send sanitized prompt"
-            P-->>G: "Completion + token usage"
-            G-->>R: "Record AttemptORM + TelemetryORM (micro_usd)"
-        end
+        G->>B: "Reserve quota / check cap (integer micro_usd)"
+        B-->>G: "Allowed"
+        G->>P: "Send sanitized prompt"
+        P-->>G: "Completion + token usage"
+        G-->>R: "Record AttemptORM + LlmCallORM (micro_usd)"
     end
 ```
 
@@ -380,145 +275,72 @@ sequenceDiagram
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENTDEV_HOME` | `~/.agentdev` | Root directory for `state.db`, `logs/`, and `worktrees/`. |
-| `AGENTDEV_UI_REFRESH_SECONDS` | `10` | Default auto-refresh period in seconds for the active UI page (`0` starts disabled; clamped to `1..3600`). |
-| `AGENTDEV_DB_URL` | *(derived from `AGENTDEV_HOME`)* | Optional SQLAlchemy/Alembic database URL override. |
-| `AGENTDEV_GITHUB_PAT` | *(unset)* | Optional GitHub PAT for REST API fallback when `gh` CLI is unavailable (PRs & Issue ingestion). |
-| `AGENTDEV_TIER2_BASE_URL` | *(unset)* | OpenAI-compatible base URL for Tier 2 (free/budget cloud). |
-| `AGENTDEV_TIER2_MODEL` | *(unset)* | Model identifier for Tier 2. |
-| `AGENTDEV_TIER2_API_KEY` | *(unset)* | API key for Tier 2 (never stored in Git or SQLite). |
-| `AGENTDEV_TIER3_BASE_URL` | *(unset)* | OpenAI-compatible base URL for Tier 3 (frontier under hard cap). |
-| `AGENTDEV_TIER3_MODEL` | *(unset)* | Model identifier for Tier 3. |
-| `AGENTDEV_TIER3_API_KEY` | *(unset)* | API key for Tier 3 (requires explicit `APPROVE_TIER_ESCALATION`). |
-
-All monetary telemetry (`actual_cost_micro_usd` and `baseline_cloud_cost_micro_usd`) is tracked in integer `micro_usd` (`1_000_000 = $1.00`), avoiding floating-point rounding drift.
+| `AGENTDEV_HOME` | `~/.agentdev` | Root directory for `state.db`, `logs/`, `skills/`, and `worktrees/`. |
+| `AGENTDEV_UI_REFRESH_SECONDS` | `10` | Default auto-refresh interval for active read views (`0` disables). |
+| `AGENTDEV_DB_URL` | *(derived)* | Optional SQLAlchemy/Alembic database URL override. |
+| `AGENTDEV_USE_FIM` | `0` | Set to `1` to enable optional `llama-server` `/infill` for `docstrings` (transparent fallback to `chat()`). |
+| `AGENTDEV_GITHUB_PAT` | *(unset)* | Optional GitHub PAT for REST API PR/Issue fallback. |
+| `GEMINI_API_KEY` | *(unset)* | API key env var referenced by `gemini-*` presets in `llm_profiles`. |
+| `OPENROUTER_API_KEY` | *(unset)* | API key env var referenced by `openrouter-t2-free`. |
+| `GROQ_API_KEY` | *(unset)* | API key env var referenced by `groq-t2-fast`. |
+| `OPENAI_API_KEY` | *(unset)* | API key env var referenced by `openai-t3-frontier`. |
 
 ---
 
-## 5. Streamlit Control Plane (`agentdev ui`) — 5-Workspace Guide
+## 5. Autonomous Playbook Simulation Room (`structured` vs `free_chat`)
 
-Install the optional UI extra first:
+```mermaid
+flowchart TB
+    IN["Playbook Preset or JSON (default --mode simulate)"] --> MODE{"orchestration_mode"}
+    MODE -->|"structured (default)"| ST["Deterministic round-robin turns (lowest tokens)"]
+    MODE -->|"free_chat (Demo / AutoGen-style)"| FC["Dynamic speaker: @mention -> keyword affinity -> least-spoken (anti-monologue)"]
+    ST --> VETO{"Role Veto Check (cfo / architect / qa)"}
+    FC --> VETO
+    VETO -->|"BLOCK"| HITL["PAUSED_HITL (BLOCKED_HUMAN)"]
+    VETO -->|"OK"| STOP{"Bounds & Convergence (GOAL_MET / TIME_LIMIT / MAX_ROUNDS / COST_CAP)"}
+    STOP -->|"Done"| OUT["SQLite + playbook-*.jsonl + Scenario Export (.json/.py/.md) + A/B Comparator"]
+```
+
+---
+
+## 6. Streamlit Control Plane (`agentdev ui`) — 6-Workspace Guide
+
+Install the optional UI extra and launch:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[ui]"
 agentdev ui --port 8501 --refresh 10
 ```
 
-If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warning instructing you to run `agentdev init`.
+### Sidebar & Global Controls
+- **Live Auto-Refresh:** Toggles active-page `@st.fragment` refresh (`5s`–`60s`) for read views; forms and the 3D Demo tab are deliberately isolated from auto-refresh so edits and camera state never reset.
+- **Worker Controls:** `Pause All`, `Resume All`, and `Worker Settings` (`parallel_slots`, `cooldown_seconds`, `Apply Config`).
+- **Local LLM / GPU (`v0.11.0`):** Live `/props` + `/slots` telemetry (`ONLINE`/`OFFLINE`, model, `n_ctx`, active slots, live/avg `tk/s`, KV-cache tokens).
+- **Workers:** Live heartbeats with role badge, PID state (`ALIVE`/`DEAD PID`/`REMOTE`), active task summary, `STALE?` alert, and 2-level **`Manage / Unlock`** (re-queue / skip / confirmed force-kill).
+- **Global Loading Overlay:** Every mutation button locks under a full-screen translucent overlay until completion.
 
-### Global Header & Sidebar
-
-- **Top KPI Bar (4 metrics):** `Cloud Tokens Saved`, `Actual Spend` (`micro_usd`), `Frontier Avoided`, and `Blocked (HITL)`.
-- **Global Loading Overlay & Button Lock:** Clicking any action button across the sidebar, tabs, forms, or ecosystem views mounts a full-screen translucent loading overlay with a spinner and locks all buttons (`disabled` + `pointer-events: none`) until the operation completes (always released in `finally` even on errors).
-- **Sidebar (`Live Auto-Refresh`, `Worker Controls`, `Local LLM / GPU` & `Workers`):**
-  - **Local LLM / GPU (Live Telemetry, `v0.11.0`):** Queries `llama-server` `/props` + `/slots` alongside SQLite `llm_calls` aggregates to show `ONLINE`/`OFFLINE`, model, `n_ctx`, active slots (`busy/total`), live or avg `tk/s`, live KV cache tokens, and total DB KV-cache hits. Set `AGENTDEV_USE_FIM=1` to enable optional Fill-In-the-Middle (`/infill`) generation for `docstrings` (with transparent fallback to `chat()`).
-  - **Live Auto-Refresh:** Toggle active-view auto-refresh (`@st.fragment`), choose interval (`5s`–`60s`), or click `Refresh Now`.
-  - **Worker Controls:** Side-by-side **`Pause All`** / **`Resume All`** buttons plus a collapsible **`Worker Settings`** expander (`Parallel slots`, `Cooldown (s)`, `Apply Config`).
-  - **Workers (Live Status + 2-Level Unlock):** Each worker card shows `status`, PID badge (`ALIVE` / `DEAD PID` / `REMOTE`), LLM health (`ONLINE` / `OFFLINE`), heartbeat time (`hb`), active task (`↳ Running: ...`), and `STALE?` alert. Expanding **`Manage / Unlock`** lets you:
-    1. **Unlock Worker State:** choose `Re-queue task (READY)` or `Skip task (FAILED)`.
-    2. **Force Kill PID & Unlock:** shown only for live local PIDs after explicit confirmation.
-- **Contextual Pagination (all list views):** Hidden when empty; compact caption when `<= 10` rows on 1 page; **`◀ Prev` | `Showing X-Y of Z (Page P/T)` | `Next ▶` | `Rows/page`** placed directly below the table when larger.
-
-### Workspace 1: `Overview & Office` *(default landing view)*
-
-- **2D Virtual Office (SVG):** Clip-free responsive floorplan (`preserveAspectRatio="xMidYMid meet"`) with **Normal / `⛶ Fullscreen` / `— Minimize`** controls and a native monitor fullscreen button (`⛶`) inside the frame.
-  - **Workstations (Projects):** One desk per registered repo; `BUSY` workers appear seated with a pulsing **`W`** badge.
-  - **Meeting Room / QA Bench / HITL Desk / Coffee Lounge:** Live council personas with speech bubbles, empty-zone hints when idle, native `<title>` hover tooltips on every zone/desk/avatar, and a separated **Status** + **Personas & Acronyms** legend.
-- **Latest Council Speech Log:** Bordered turn cards below the floorplan.
-- **Recent Declarative Flow Runs:** Paginated table with **`Resume Selected Flow`** for `PAUSED_HITL` runs.
-
-### Workspace 2: `Projects & Queue`
-
-Three focused sub-tabs:
-- **`Live Queue & Subtasks`:** SQL-paginated queue across all tasks with **Project** & **State** filters and a collapsible **`Cancel a Goal`** control.
-- **`Registered Projects`:** Portfolio table (including `toolchain`, `tech_stack`, and `purpose`), **`Re-profile Selected` / `Re-profile All`** controls (with optional `Enrich with LLM` checkbox), **`Project Escalation Policy (max_tier_allowed)`** (`0`–`3`, effective on the next task without restarting workers), and a collapsible **`Register New Repository`** form with `.venv` auto-detection and **`Auto-profile repo & detect links`** enabled by default.
-  - Read-only Tier 0 profiling reads `pyproject.toml`, `requirements*.txt`, `package.json`, `pom.xml`/`build.gradle*`, `Dockerfile`, and `README.md` (zero worktrees created), enriches SVG tooltips on **Virtual Office (2D)** and **Dependency Graph**, and auto-creates bidirectional `project_links` (`depends_on`, `shares_spec`) safely.
-  - CLI equivalents:
-    ```powershell
-    agentdev project add my-app --path D:\Projects\my-app --auto-profile
-    agentdev project profile --all
-    agentdev project profile my-app --with-llm --cloud
-    agentdev project set-tier my-app 2
-    ```
-- **`Deliveries & PRs`:** Paginated `git_deliveries` table (`commits_count`, `pushed`, `status`, `pr_url`) with spinner & persistent feedback:
-  - **`Reconcile Open PRs & Cleanup`:** Checks every `PR_OPEN` delivery on GitHub (`gh` CLI or `AGENTDEV_GITHUB_PAT`). When a PR is `MERGED` or `CLOSED`, removes the isolated worktree, deletes the local `agentdev/*` branch, and updates delivery/goal status (`MERGED_CLEANED` / `CLOSED_CLEANED`). Leaves `OPEN` and `UNKNOWN` deliveries untouched.
-  - **`Push & Open PR` / `Clean Worktree & Branch`:** Manual actions for any selected `Delivery ID`.
-
-### Workspace 3: `Plan & Build`
-
-Two sub-tabs (`auto_refresh=False` so inputs stay untouched):
-- **`Manual Goal`:** Create single-file or directory-expanded goals (`Push branch & open Draft PR` defaults to checked).
-- **`AI Queue Planner`:** Preview deterministic or LLM-assisted task proposals with tier/depth/priority and enqueue in 1 click.
-
-### Workspace 4: `Logs & FinOps`
-
-Three sub-tabs:
-- **`Live Logs & Diffs`** *(auto-refreshed)*: Side-by-side redacted worker/task logs plus `Filter by Task ID` and paginated **Recent Attempts — Diff & Gate Inspector**.
-- **`FinOps & HITL Approvals`** *(auto-refreshed)*: Total calls, secrets/PII redacted counter, tier bar chart, and paginated `BLOCKED_HUMAN` approval cards.
-- **`LLM Tiers & Providers`** *(manual save, outside auto-refresh)*: Manage per-tier LLM provider stacks stored in SQLite (`llm_profiles`) with an auto-invalidated RAM cache (`(COUNT(*), MAX(updated_at))`). Apply built-in presets (`gemini-efficiency`, `hybrid-gemini-openrouter`, `openai-compat-stack`), add/update profiles with free-text model IDs, toggle enabled/disabled, or delete profiles. Only `api_key_env` variable names are persisted — never raw API keys (`key_status` displays only `NO_KEY_NEEDED`, `SET`, or `MISSING_KEY`).
-  - CLI equivalents:
-    ```powershell
-    agentdev llm presets
-    agentdev llm apply-preset gemini-efficiency
-    agentdev llm list --tier 2
-    agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --api-key-env MY_API_KEY
-    agentdev llm check
-    agentdev llm remove custom-t2
-    ```
-- **`Team & Personas`** *(manual save, outside auto-refresh)*: Seed built-in worker role presets (`ceo`, `cto`, `cfo`, `pmo`, `product_manager`, `architect`, `developer`, `doc_specialist`, `tester`, `qa`, `project_user_persona`), inspect read-only `SKILL.md` catalogs (`[project]`, `[global]`, `[builtin]`, zero copying into `~/.agentdev/`), run the Advisor (`Recommend Skills & LLM Chain`), and bind roles to workers (omitting `--worker-id` auto-generates `<role-short>-<cosmic-name>`, e.g., `arch-vega`, `dev-europa`).
-  - CLI equivalents:
-    ```powershell
-    agentdev persona presets
-    agentdev persona seed
-    agentdev persona skills --project my-app
-    agentdev persona recommend --role architect --project my-app
-    agentdev worker --role developer
-    ```
-- **Autonomous Playbook Simulation Room (`agentdev playbook`, `v0.15.0`):** Run bounded multi-role simulations with cosmic IDs, role-based veto checks (`cfo`, `architect`, `qa`), `.jsonl` event logs, and test scenario export — defaulting strictly to `--mode simulate` (read-only in Git):
-  ```powershell
-  agentdev playbook presets
-  agentdev playbook run --preset feature-kickoff --project my-app --duration 15m --max-rounds 3 --max-cost-usd 0.00
-  agentdev playbook list
-  agentdev playbook status 1
-  agentdev playbook report 1 --export-scenarios tests/scenarios_draft.py
-  ```
-
-### Workspace 5: `Ecosystem (Graph, Council & Flows)`
-
-Four focused sub-tabs (`auto_refresh=False`):
-- **`Dependency Graph`:** Pure SVG directed graph, **Add Project Link** form, and paginated links table with **Delete Link**.
-- **`Persona Council`:** Configure & run bounded cross-project debates (auto-discovers peers when consult list is empty) and inspect/apply paginated sessions (`PLANNED` or `READY` goals).
-- **`Flow Builder`:** Propose validated cross-project flow JSON (Tier 0 deterministic or LLM with secret-safe cloud sanitization & automatic `HITL_GATE`), preview, **Save Flow JSON** (e.g., `flows/evolve-agentkit.json`), or **Run Flow Now**.
-- **`Playbook Studio` (`v0.16.0`–`v0.17.0`):** Launch bounded multi-role simulations strictly in `simulate` mode (instant Tier 0 or queued via `RUN_PLAYBOOK` IPC to the background worker). Choose **`structured`** (deterministic turns for daily/overnight runs) or **`free_chat`** (AutoGen-style dynamic `@mention` debate for live demos), inspect the **Live Dialogue Feed** and paginated tables, compare any two runs side-by-side in the **A/B Model-Stack Benchmark Comparator** (exact integer `micro_usd` deltas), and materialize captured scenarios into `PLANNED` goals via explicit HITL confirmation.
-  - CLI demo example:
-    ```powershell
-    agentdev playbook run --preset feature-kickoff --orchestration free_chat --max-turns 10 --duration 5m
-    ```
-- **`Virtual Office 3D (Demo)` (`v0.17.0`):** Toggle **`2D (SVG) | 3D (Demo)`** inside **`Overview & Office`** or open the standalone **`Virtual Office 3D (Demo)`** workspace. Runs a game-grade **Hybrid 3D Orbital Studio** (Three.js WebGL when online, automatic 100% offline 3D-projected HTML5 Canvas fallback) with cosmic ringed avatars, volumetric speaker spotlight, camera presets (`Iso`, `Arena`, `Orbit`, `Top`), floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, and 1-click **`Run Live Free-Chat Demo`** button.
+### Workspaces
+1. **`Overview & Office`** *(auto-refreshed 2D SVG)*: Clip-free 2D Virtual Office floorplan with **cosmic role badges** (`ARCH`, `DEV`, `QA`, etc.), hover tooltips, latest Playbook status pill, **`Fullscreen` / `Minimize`**, **Latest Council Speech Log**, and paginated **Recent Declarative Flow Runs** with `Resume Selected Flow`.
+2. **`Projects & Queue`**:
+   - **`Live Queue & Subtasks`:** SQL-paginated tasks with Project/State filters and `Cancel Goal`.
+   - **`Registered Projects`:** Portfolio table, **`Re-profile Selected` / `Re-profile All`**, **`Project Escalation Policy (max_tier_allowed)`** card, and **`Register New Repository`** form.
+   - **`Deliveries & PRs`:** Paginated `git_deliveries` table with **`Reconcile Open PRs & Cleanup`**, **`Push & Open PR`**, and **`Clean Worktree & Branch`**.
+3. **`Plan & Build`**: `Manual Goal` (single file or directory expansion) and `AI Queue Planner` (deterministic or LLM-assisted).
+4. **`Logs & FinOps`**:
+   - **`Live Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
+   - **`FinOps & HITL Approvals`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
+   - **`LLM Tiers & Providers`**: Apply presets, manage `llm_profiles`, toggle enabled, view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).
+   - **`Team & Personas`**: Seed built-in role presets, edit custom roles/Least-Privilege actions, inspect read-only `SKILL.md` origin badges, and run the **Advisor**.
+5. **`Ecosystem (Graph, Council & Flows)`**: `Dependency Graph`, `Persona Council`, `Flow Builder`, and **`Playbook Studio`** (`structured` / `free_chat` selector, Live Dialogue Feed, instant Tier 0 or `RUN_PLAYBOOK` IPC launcher, captured scenarios, HITL **`Materialize as PLANNED Goal`**, and exact integer `micro_usd` **A/B Model-Stack Benchmark Comparator**).
+6. **`Virtual Office 3D (Demo)`** *(dedicated tab, no auto-refresh resets)*: Game-grade **Hybrid 3D Orbital Studio** — Three.js WebGL when online with automatic **100% offline 3D-projected Isometric HTML5 Canvas fallback**. Includes camera presets (`Iso`, `Arena`, `Orbit`, `Top`), **`Reset`** (and double-click reset), strict above-floor camera clamping, `sessionStorage` camera/replay persistence, volumetric speaker spotlight, cosmic ringed avatars, floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, `Fullscreen`, and 1-click **`Run Live Free-Chat Demo`**.
 
 ---
 
-## 6. Overnight Operations & Troubleshooting
+## 7. Overnight Operations & Troubleshooting
 
-- **Protected branch & path invariants:** `agentdev` never mutates your main working tree and refuses to push or delete `main`, `master`, `production`, or `develop`. Changes always land on `agentdev/<date>-<group>` inside `~/.agentdev/worktrees/<slug>/`.
-- **SQLite WAL lock resilience:** Engine uses `NullPool`, `PRAGMA busy_timeout=30000`, and `run_with_sqlite_retry`; Persona Council uses strictly short-lived transactions (no open DB lock during LLM calls).
-- **Worker Console Logging & Levels:** Pass `--console-log` and `--log-level {DEBUG,INFO,WARNING,ERROR}` to `agentdev worker` to stream redacted worker and task logs directly to the terminal while keeping file logs under `~/.agentdev/logs/`:
-  ```powershell
-  agentdev worker --console-log --log-level DEBUG
-  agentdev worker --console-log --log-level WARNING --parallel 1
-  ```
-- **Automatic orphan recovery & self-healing:** On startup, `WorkerDaemon` recovers orphaned tasks left by stopped/dead workers back to `READY` and picks up `PLANNED`, `READY`, and `RUNNING` goals. Directory targets for `context` safely write `docs/repo_context.md`, and generated coverage tests run `ruff check --fix` before the final gate.
-- **Local LLM (`llama-server`) timeouts & turbo mode (`v0.9.0`):** Unattended runs use a dedicated `>= 180s` timeout and `max_tokens=1536`, plus `cache_prompt: true` (`timings.cache_n` persisted in `llm_calls.cached_input_tokens`), constrained JSON schema decoding (with automatic fallback on HTTP `400`/`422`), `/props` + `/tokenize` real `n_ctx` budget checks before splitting oversized files, `stop` sequences on docstrings, and deterministic-to-exploratory `seed`/`temperature` retry escalation.
-  - **Recommended speculative decoding preset (server side, ~1.5–2.2x faster):**
-    ```powershell
-    llama-server -m qwen2.5-coder-14b-instruct.gguf -md qwen2.5-coder-1.5b-instruct.gguf -c 8192 --parallel 1
-    ```
-- **Handling `BLOCKED_HUMAN` tasks:** Open **`Logs & FinOps` → `FinOps & HITL Approvals`** to inspect `blocked_reason` before approving escalation or retrying.
-- **Cleaning stale worktrees:** Use **`Projects & Queue` → `Deliveries & PRs` → `Reconcile Open PRs & Cleanup`** (or `agentdev pr reconcile` / `agentdev pr cleanup <id>`). For manual git cleanup:
-  ```powershell
-  git -C D:\Projects\my-app worktree list
-  git -C D:\Projects\my-app worktree remove C:\Users\<you>\.agentdev\worktrees\my-app\agentdev-YYYY-MM-DD-group
-  git -C D:\Projects\my-app worktree prune
-  ```
-- **Windows UTF-8 BOM JSON files:** `agentdev goal import-queue`, `flow run`, and config loaders read JSON with `encoding="utf-8-sig"`, tolerating Windows PowerShell 5.1 UTF-8 BOM.
-- **Draft PR delivery fallbacks:** When `--push-and-pr` is enabled, `GhCliPullRequestAdapter` tries (1) `gh` CLI, (2) GitHub REST API via `AGENTDEV_GITHUB_PAT`, and (3) a safe manual compare URL fallback.
+- **Protected branches & worktree safety:** Never mutates your main working tree or pushes to `main`, `master`, `production`, or `develop`.
+- **SQLite WAL resilience:** Uses `NullPool`, `PRAGMA busy_timeout=30000`, `run_with_sqlite_retry`, and short-lived transactions across all worker/UI operations.
+- **Worker console logs:** Run `agentdev worker --console-log --log-level DEBUG` for real-time redacted terminal output alongside `~/.agentdev/logs/`.
+- **Local `llama-server` tuning:** Unattended calls use `timeout >= 180s`, `cache_prompt: true`, constrained JSON decoding with single HTTP `400`/`422` fallback, `/props` + `/tokenize` context budgeting, and optional `AGENTDEV_USE_FIM=1`.
+- **Windows UTF-8 BOM JSON:** All config, queue, flow, playbook, and `SKILL.md` loaders read with `encoding="utf-8-sig"`.
+- **Stale worktrees:** Use **`Projects & Queue` → `Deliveries & PRs` → `Reconcile Open PRs & Cleanup`** or `agentdev pr reconcile`.
