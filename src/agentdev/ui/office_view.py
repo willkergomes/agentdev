@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from agentdev.application.flows import FlowRunner
 from agentdev.ui.council_view import render_graph_and_council_page
 from agentdev.ui.loading import button_disabled, ui_loading_guard
+from agentdev.ui.office_3d import render_virtual_office_3d_page
 from agentdev.ui.office_state import (
     build_office_snapshot,
     render_office_svg,
@@ -37,6 +38,19 @@ def render_virtual_office_page(
 ) -> None:
     """Render the live SVG 2D Virtual Office plus recent council cards and flow runs."""
     import streamlit.components.v1 as components
+
+    view_dim = str(
+        st.radio(
+            "Office Dimension",
+            ["2D (SVG)", "3D (Demo)"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="office_dimension_toggle",
+        )
+    )
+    if view_dim == "3D (Demo)":
+        render_virtual_office_3d_page(st, factory, logs_dir)
+        return
 
     f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
@@ -186,6 +200,11 @@ def get_builtin_ui_plugins() -> tuple[UIPluginPage, ...]:
             name="Virtual Office (2D)",
             render=render_virtual_office_page,
             auto_refresh=True,
+        ),
+        UIPluginPage(
+            name="Virtual Office 3D (Demo)",
+            render=render_virtual_office_3d_page,
+            auto_refresh=False,
         ),
         UIPluginPage(
             name="Graph & Council",

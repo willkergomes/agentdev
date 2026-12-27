@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.16.0` (Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry complete)
+- **Version:** `0.17.0` (AutoGen-style `free_chat` playbooks & Hybrid game-grade 3D Virtual Office complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **Wave 17 (`agentdev v1.0.0`)** — Public Stability & Multi-Language Validation (`pipx`, OS schedulers, 2nd `ToolchainAdapter`).
+- **Next Milestone:** **Wave 18 (`agentdev v1.0.0`)** — Public Stability & Multi-Language Validation (`pipx`, OS schedulers, 2nd `ToolchainAdapter`).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -20,6 +20,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - **`ADR-010`:** Configurable per-tier LLM stacks in SQLite (`0005_llm_profiles`, `api_key_env` names only — never raw secrets) with versioned RAM `LlmProfileCache` (`(COUNT(*), MAX(updated_at))`) and `agentkit` REST providers.
 - **`ADR-011`:** Worker roles (`ceo`..`project_user_persona`), `<role-short>-<cosmic-name>` auto-naming, read-only `SKILL.md` precedence (`project > global > builtin`, zero copying, optional namespacing), Least-Privilege guard, and `intersect(Project, Role, Skill/Role LLM chain)`.
 - **`ADR-012`:** Backward-compatible Council Persona Seats (with role veto matrix) and checkpointed `PlaybookRunner` defaulting to `--mode simulate` with hard bounds, scenario capture, and A/B model benchmarking.
+- **`ADR-013`:** Dual Playbook Orchestration (`structured` default vs `free_chat` AutoGen-style demo mode) & Hybrid Zero-Build 3D Virtual Office (Three.js WebGL + automatic 100% offline 3D Canvas fallback).
 
 ## Wave Checklist
 - [x] **Wave 0 (`v0.0.1`):** Bootstrap, `.gitignore`, `pyproject.toml`, `AGENTS.md`, `.agents/`, `docs/` Hot/Warm/Cold, GitHub Actions CI, Clean Architecture skeleton, CLI skeleton (`init`/`status`/`--version`), guardrail unit tests. Spec: [`000`](../specs/000-architecture-and-governance.md).
@@ -50,11 +51,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 14B (`v0.14.0`) — Worker Roles, `SKILL.md` Loader, Cosmic Naming & Per-Role LLM Ladders:** Pure `domain/cosmic_names.py` & `domain/personas.py`, Alembic `0006_personas_and_worker_roles`, `PersonaProfileRepository`/`Cache`, read-only `SkillLoader` (`project > global > builtin`, zero copying), `PersonaAdvisorService`, `SET_ROLE` IPC, `--role` cosmic auto-naming on `agentdev worker`, `agentdev persona` CLI, and `Logs & FinOps -> Team & Personas` UI tab. Spec: [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
 - [x] **Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room:** Pure `domain/playbooks.py` (4 playbook + 3 squad presets, `evaluate_role_veto`), Alembic `0007_playbook_runs`, `PlaybookRepository`, backward-compatible `seat_roles` + veto matrix in `PersonaCouncilService`, `PlaybookRunner` (default `--mode simulate`, stop bounds, `.jsonl` logs, scenario export), and `agentdev playbook` CLI. Spec: [`015`](../specs/015-persona-council-seats-and-playbook-sim-spec.md).
 - [x] **Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry:** Cosmic role badges & Playbook status pill in pure-SVG `Virtual Office (2D)`, `RUN_PLAYBOOK` background IPC command, pure `ui/playbook_state.py` (SQL pagination, exact integer `micro_usd` A/B comparator, HITL materialize-to-`PLANNED`), and `Ecosystem -> Playbook Studio` UI tab. Spec: [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
-- [ ] **Wave 17 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
+- [x] **Wave 17 (`v0.17.0`) — Free-Chat Playbook Orchestration & Hybrid 3D Demo Virtual Office:** `PlaybookOrchestrationMode` (`structured` | `free_chat`), `@mention`/affinity/anti-monologue speaker selector, `playbook_orchestration.py`, CLI `--orchestration`/`--max-turns`, `Playbook Studio` dialogue feed, and game-grade Hybrid `Virtual Office 3D (Demo)` (`office_3d.py` + `ui/assets/office_3d.html`, Three.js WebGL + automatic offline 3D Canvas fallback, `2D / 3D Demo` toggle + standalone `UIPluginPage`). Spec: [`017`](../specs/017-free-chat-orchestration-and-3d-demo-office-spec.md).
+- [ ] **Wave 18 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 94 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 147 passed (`82.95%` coverage).
-- `python -m agentdev --version` — `agentdev 0.16.0`.
+- `mypy src` — passed (strict mode, 0 issues in 96 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 152 passed (`83.47%` coverage).
+- `python -m agentdev --version` — `agentdev 0.17.0`.

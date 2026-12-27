@@ -167,6 +167,9 @@ class _FakeSt:
     def container(self, **kwargs: object) -> _FakeCtx:
         return _FakeCtx(self)
 
+    def expander(self, label: str, **kwargs: object) -> _FakeCtx:
+        return _FakeCtx(self)
+
     def empty(self) -> _FakeCtx:
         return _FakeCtx(self)
 

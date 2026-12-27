@@ -136,6 +136,16 @@ def execute_playbook_control_command(
         definition = replace(definition, max_rounds=int(payload["max_rounds"]))
     if isinstance(payload.get("max_cost_micro_usd"), int) and payload["max_cost_micro_usd"] >= 0:
         definition = replace(definition, max_cost_micro_usd=int(payload["max_cost_micro_usd"]))
+    if isinstance(payload.get("max_turns"), int) and payload["max_turns"] >= 1:
+        definition = replace(definition, max_turns=int(payload["max_turns"]))
+    orch_raw = payload.get("orchestration_mode")
+    if isinstance(orch_raw, str) and orch_raw.strip().lower() in ("structured", "free_chat"):
+        from agentdev.domain.playbooks import PlaybookOrchestrationMode
+
+        definition = replace(
+            definition,
+            orchestration_mode=PlaybookOrchestrationMode(orch_raw.strip().lower()),
+        )
 
     mode_str = str(payload.get("mode") or PlaybookMode.SIMULATE.value).strip().lower()
     mode = PlaybookMode.STAGE if mode_str == PlaybookMode.STAGE.value else PlaybookMode.SIMULATE

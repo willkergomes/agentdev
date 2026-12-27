@@ -24,6 +24,7 @@ from agentdev.domain.playbooks import (
     PlaybookCastMember,
     PlaybookDefinition,
     PlaybookMode,
+    PlaybookOrchestrationMode,
     PlaybookRunStatus,
     PlaybookStopReason,
     evaluate_role_veto,
@@ -45,11 +46,35 @@ from agentdev.infrastructure.llm import LlamaServerClient, sanitize_for_cloud
 from agentdev.infrastructure.skills import SkillLoader
 
 from .context_packer import CrossProjectContextPacker
+from .playbook_orchestration import run_free_chat_turns
 from .playbook_report import export_playbook_report, safe_scenario_slug
 
 
-def _safe_slug(text: str) -> str:
-    return safe_scenario_slug(text)
+def _finish_run_tx(
+    session_factory: sessionmaker[Session],
+    run_id: int,
+    *,
+    status: PlaybookRunStatus,
+    stop_reason: PlaybookStopReason,
+    rounds_completed: int,
+    actual_cost: int,
+    cloud_tokens_saved: int,
+) -> PlaybookRunORM:
+    def _finish() -> PlaybookRunORM:
+        with session_factory() as session:
+            row = PlaybookRepository(session).finish_run(
+                run_id,
+                status=status.value,
+                stop_reason=stop_reason.value,
+                rounds_completed=rounds_completed,
+                actual_cost_micro_usd=actual_cost,
+                cloud_tokens_saved=cloud_tokens_saved,
+            )
+            session.commit()
+            assert row is not None
+            return row
+
+    return run_with_sqlite_retry(_finish)
 
 
 class PlaybookRunner:
@@ -166,6 +191,24 @@ class PlaybookRunner:
         final_status = PlaybookRunStatus.SUCCEEDED
         stop_reason = PlaybookStopReason.MAX_ROUNDS
 
+        if definition.orchestration_mode == PlaybookOrchestrationMode.FREE_CHAT:
+            st, sr, rc, ac, sv, sc = run_free_chat_turns(
+                session_factory=self._session_factory, run_id=run_id, definition=definition,
+                cast=cast, primary_root=primary_root, first_slug=first_slug,
+                project_max_tier=project_max_tier, global_skills_dir=self._global_skills_dir,
+                llm_client=llm_client, cloud_sanitize=cloud_sanitize, start_mono=start_mono,
+                now_monotonic=now_monotonic, append_jsonl=self._append_jsonl,
+            )
+            if effective_mode == PlaybookMode.STAGE and st == PlaybookRunStatus.SUCCEEDED:
+                if not apply_stage:
+                    st, sr = PlaybookRunStatus.PAUSED_HITL, PlaybookStopReason.BLOCKED_HUMAN
+                elif proj_refs:
+                    self._stage_planned_goals(definition, proj_refs, sc)
+            return _finish_run_tx(
+                self._session_factory, run_id, status=st, stop_reason=sr,
+                rounds_completed=rc, actual_cost=ac, cloud_tokens_saved=sv,
+            )
+
         for round_no in range(1, definition.max_rounds + 1):
             if (now_monotonic() - start_mono) >= max_wall_sec:
                 stop_reason = PlaybookStopReason.TIME_LIMIT
@@ -262,7 +305,7 @@ class PlaybookRunner:
                             f"Given {first_slug} context, when {definition.name} executes "
                             f"round {round_no}, then {role.role_id} criteria hold."
                         ),
-                        target_path=f"tests/scenarios/test_{_safe_slug(sc_key)}.py",
+                        target_path=f"tests/scenarios/test_{safe_scenario_slug(sc_key)}.py",
                         priority=100 if role.role_id == "qa" else 200,
                         source_role=role.role_id,
                     )
@@ -288,29 +331,17 @@ class PlaybookRunner:
                     with self._session_factory() as session:
                         pb_repo = PlaybookRepository(session)
                         pb_repo.add_event(
-                            playbook_run_id=run_id,
-                            round_no=_round,
-                            turn_no=_turn,
-                            cosmic_id=_cid,
-                            role_id=_rid,
-                            skill_id=_sk,
-                            position=_pos,
-                            summary=_sum,
-                            llm_profile_id=_llm,
-                            input_tokens=_tin,
-                            cached_input_tokens=_cin,
-                            output_tokens=_tout,
-                            latency_ms=_lat,
-                            cost_micro_usd=_cost,
+                            playbook_run_id=run_id, round_no=_round, turn_no=_turn,
+                            cosmic_id=_cid, role_id=_rid, skill_id=_sk, position=_pos,
+                            summary=_sum, llm_profile_id=_llm, input_tokens=_tin,
+                            cached_input_tokens=_cin, output_tokens=_tout,
+                            latency_ms=_lat, cost_micro_usd=_cost,
                         )
                         if _sc is not None:
                             pb_repo.add_scenario(
-                                playbook_run_id=run_id,
-                                scenario_key=_sc.scenario_id,
-                                title=_sc.title,
-                                given_when_then=_sc.given_when_then,
-                                target_path=_sc.target_path,
-                                priority=_sc.priority,
+                                playbook_run_id=run_id, scenario_key=_sc.scenario_id,
+                                title=_sc.title, given_when_then=_sc.given_when_then,
+                                target_path=_sc.target_path, priority=_sc.priority,
                                 source_role=_sc.source_role,
                             )
                         session.commit()
@@ -366,21 +397,11 @@ class PlaybookRunner:
                     stop_reason = PlaybookStopReason.GOAL_MET
                 break
 
-        def _finish() -> PlaybookRunORM:
-            with self._session_factory() as session:
-                row = PlaybookRepository(session).finish_run(
-                    run_id,
-                    status=final_status.value,
-                    stop_reason=stop_reason.value,
-                    rounds_completed=rounds_completed,
-                    actual_cost_micro_usd=actual_cost,
-                    cloud_tokens_saved=cloud_tokens_saved,
-                )
-                session.commit()
-                assert row is not None
-                return row
-
-        return run_with_sqlite_retry(_finish)
+        return _finish_run_tx(
+            self._session_factory, run_id, status=final_status, stop_reason=stop_reason,
+            rounds_completed=rounds_completed, actual_cost=actual_cost,
+            cloud_tokens_saved=cloud_tokens_saved,
+        )
 
     def _stage_planned_goals(
         self,

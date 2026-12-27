@@ -2,7 +2,7 @@
 
 Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_CONTEXT.md`](SYNC_CONTEXT.md).
 
-Waves are numbered sequentially from bootstrap (`Wave 0`) through public stability (`Wave 17`).
+Waves are numbered sequentially from bootstrap (`Wave 0`) through public stability (`Wave 18`).
 
 ## Wave 0 (`v0.0.1`) — Bootstrap, Governance & CI *(Completed)*
 - Spec: [`specs/000-architecture-and-governance.md`](../specs/000-architecture-and-governance.md).
@@ -100,6 +100,11 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Cosmic avatars, role badges, and live playbook room status in pure-SVG `Virtual Office (2D)`.
 - `Playbook Studio` UI view with cast/squad picker, live simulation runner, captured test scenarios table, A/B model-stack benchmark comparator (`micro_usd`, latency, convergence), and HITL materialize-to-queue control.
 
-## Wave 17 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*
+## Wave 17 (`v0.17.0`) — Free-Chat Playbook Orchestration & Game-Grade 3D Demo Virtual Office *(Completed)*
+- Spec: [`specs/017-free-chat-orchestration-and-3d-demo-office-spec.md`](../specs/017-free-chat-orchestration-and-3d-demo-office-spec.md).
+- Opt-in AutoGen-style `free_chat` orchestration (`@mentions`, anti-monologue, keyword affinity, `[CONSENSUS]`/`[DONE]` convergence, `max_turns` cap) in domain, `playbook_orchestration.py`, CLI (`--orchestration`/`--max-turns`), `RUN_PLAYBOOK` IPC, and `Playbook Studio` dialogue feed.
+- Game-grade **Hybrid `Virtual Office 3D (Demo)`** (`ui/office_3d.py` + `ui/assets/office_3d.html`): Three.js WebGL when online + automatic 100% offline 3D-projected Canvas fallback, cosmic ringed avatars, walking animations, volumetric speaker spotlight, camera presets, Replay Director, 1-click Live Free-Chat Demo button, toggle `2D / 3D Demo`, and standalone `UIPluginPage`.
+
+## Wave 18 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

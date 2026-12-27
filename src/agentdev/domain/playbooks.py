@@ -8,12 +8,21 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from .cosmic_names import ROLE_COSMIC_DEFAULTS
+
 
 class PlaybookMode(StrEnum):
     """Execution safety mode for a Playbook simulation run."""
 
     SIMULATE = "simulate"
     STAGE = "stage"
+
+
+class PlaybookOrchestrationMode(StrEnum):
+    """Turn orchestration strategy inside a Playbook room."""
+
+    STRUCTURED = "structured"
+    FREE_CHAT = "free_chat"
 
 
 class PlaybookRunStatus(StrEnum):
@@ -60,6 +69,8 @@ class PlaybookDefinition:
     max_rounds: int = 3
     max_cost_micro_usd: int = 0
     default_mode: PlaybookMode = PlaybookMode.SIMULATE
+    orchestration_mode: PlaybookOrchestrationMode = PlaybookOrchestrationMode.STRUCTURED
+    max_turns: int = 12
 
 
 @dataclass(frozen=True)
@@ -279,8 +290,21 @@ def validate_playbook_definition(raw: Mapping[str, Any]) -> PlaybookDefinition:
     max_wall = int(raw.get("max_wall_minutes", 15))
     max_rounds = int(raw.get("max_rounds", 3))
     max_cost = int(raw.get("max_cost_micro_usd", 0))
-    if max_wall < 1 or max_rounds < 1 or max_cost < 0:
-        raise ValueError("Playbook bounds must have max_wall>=1, max_rounds>=1, max_cost>=0.")
+    max_turns = int(raw.get("max_turns", 12))
+    orch_str = str(
+        raw.get("orchestration_mode") or PlaybookOrchestrationMode.STRUCTURED.value
+    ).strip().lower()
+    if orch_str not in (
+        PlaybookOrchestrationMode.STRUCTURED.value,
+        PlaybookOrchestrationMode.FREE_CHAT.value,
+    ):
+        raise ValueError(
+            f"Invalid orchestration_mode '{orch_str}'. Expected 'structured' or 'free_chat'."
+        )
+    if max_wall < 1 or max_rounds < 1 or max_cost < 0 or max_turns < 1:
+        raise ValueError(
+            "Playbook bounds must have max_wall>=1, max_rounds>=1, max_turns>=1, max_cost>=0."
+        )
     return PlaybookDefinition(
         name=name,
         description=str(raw.get("description") or "").strip(),
@@ -291,6 +315,8 @@ def validate_playbook_definition(raw: Mapping[str, Any]) -> PlaybookDefinition:
         max_rounds=max_rounds,
         max_cost_micro_usd=max_cost,
         default_mode=PlaybookMode(mode_str),
+        orchestration_mode=PlaybookOrchestrationMode(orch_str),
+        max_turns=max_turns,
     )
 
 
@@ -305,6 +331,8 @@ def playbook_definition_to_dict(definition: PlaybookDefinition) -> dict[str, Any
         "max_rounds": definition.max_rounds,
         "max_cost_micro_usd": definition.max_cost_micro_usd,
         "default_mode": definition.default_mode.value,
+        "orchestration_mode": definition.orchestration_mode.value,
+        "max_turns": definition.max_turns,
         "cast": [
             {
                 "role_id": m.role_id,
@@ -316,3 +344,56 @@ def playbook_definition_to_dict(definition: PlaybookDefinition) -> dict[str, Any
             for m in definition.cast
         ],
     }
+
+
+_KEYWORD_AFFINITY: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("budget", "cost", "usd", "finops", "price", "micro_usd"), ("cfo",)),
+    (("spec", "arch", "domain", "adr", "layer", "module"), ("architect", "cto")),
+    (("test", "bug", "qa", "verify", "scenario", "edge"), ("qa", "tester")),
+    (
+        ("user", "ux", "story", "journey", "customer", "flow"),
+        ("project_user_persona", "product_manager"),
+    ),
+    (("code", "refactor", "fix", "patch", "implement"), ("developer", "doc_specialist")),
+)
+
+
+def detect_free_chat_convergence(summary: str) -> bool:
+    """Return True when a free-chat message signals explicit `[CONSENSUS]` or `[DONE]`."""
+    upper = (summary or "").upper()
+    return "[CONSENSUS]" in upper or "[DONE]" in upper
+
+
+def select_next_free_chat_speaker(
+    cast: Sequence[PlaybookCastMember],
+    *,
+    last_speaker_role: str | None,
+    last_summary: str,
+    turn_counts: Mapping[str, int],
+) -> PlaybookCastMember:
+    """Choose the next speaker (`@mention` -> keyword affinity -> least-spoken, anti-monologue)."""
+    if not cast:
+        raise ValueError("Cannot select speaker from an empty cast.")
+    if len(cast) == 1:
+        return cast[0]
+
+    candidates = [m for m in cast if m.role_id != last_speaker_role] or list(cast)
+    low = (last_summary or "").lower()
+
+    # Priority 1: explicit @role_id or @short_prefix mention
+    for member in candidates:
+        tokens = [f"@{member.role_id.lower()}"]
+        if member.role_id in ROLE_COSMIC_DEFAULTS:
+            tokens.append(f"@{ROLE_COSMIC_DEFAULTS[member.role_id][0].lower()}")
+        if any(re.search(rf"{re.escape(tok)}\b", low) for tok in tokens):
+            return member
+
+    # Priority 2: topic keyword affinity
+    for keywords, target_roles in _KEYWORD_AFFINITY:
+        if any(kw in low for kw in keywords):
+            for member in candidates:
+                if member.role_id in target_roles:
+                    return member
+
+    # Priority 3: least-spoken member (deterministic tie-break by cast order)
+    return min(candidates, key=lambda m: turn_counts.get(m.role_id, 0))

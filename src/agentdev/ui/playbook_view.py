@@ -13,6 +13,7 @@ from agentdev.application.playbooks import PlaybookRunner
 from agentdev.domain.playbooks import (
     BUILTIN_SQUAD_PRESETS,
     PlaybookMode,
+    PlaybookOrchestrationMode,
     get_playbook_preset,
     list_playbook_preset_names,
     playbook_definition_to_dict,
@@ -72,6 +73,22 @@ def render_playbook_studio_tab(
             value="tier0-deterministic",
             key="pb_stack_label",
         )
+        o1, o2 = st.columns([2, 1])
+        orch_mode = str(
+            o1.selectbox(
+                "Orchestration Mode",
+                ["structured", "free_chat"],
+                format_func=lambda v: (
+                    "structured (deterministic turns)"
+                    if v == "structured"
+                    else "free_chat (Demo / AutoGen-style)"
+                ),
+                key="pb_orch_mode",
+            )
+        )
+        max_turns = int(
+            o2.number_input("Max Turns (free_chat)", min_value=2, value=10, key="pb_max_turns")
+        )
 
         def _build_def() -> Any:
             defn = get_playbook_preset(preset_name, project_slugs=tuple(sel_projects))
@@ -84,6 +101,8 @@ def render_playbook_studio_tab(
                 max_rounds=max_rounds,
                 max_cost_micro_usd=cap_micro,
                 default_mode=PlaybookMode.SIMULATE,
+                orchestration_mode=PlaybookOrchestrationMode(orch_mode),
+                max_turns=max_turns,
             )
 
         btn1, btn2 = st.columns(2)
@@ -125,6 +144,8 @@ def render_playbook_studio_tab(
                     payload={
                         "definition": playbook_definition_to_dict(defn),
                         "mode": PlaybookMode.SIMULATE.value,
+                        "orchestration_mode": orch_mode,
+                        "max_turns": max_turns,
                         "llm_stack_label": stack_label.strip() or "tier0-deterministic",
                     },
                 )
@@ -168,6 +189,14 @@ def render_playbook_studio_tab(
 
     st.markdown("**Turn Events & Telemetry**")
     if events:
+        with st.expander("Live Dialogue Feed (Chat Bubbles)", expanded=True):
+            for ev in events[:12]:
+                with st.container(border=True):
+                    st.markdown(
+                        f"**`{ev.cosmic_id}`** ({ev.role_id}) · `{ev.position}` · "
+                        f"T{ev.turn_no}"
+                    )
+                    st.caption(ev.summary)
         st.dataframe([asdict(e) for e in events], use_container_width=True, hide_index=True)
         render_table_pagination(st, key_prefix="pb_events", meta=ev_meta, default_page_size=25)
     else:

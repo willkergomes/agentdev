@@ -9,6 +9,7 @@ from pathlib import Path
 from agentdev.application.playbooks import PlaybookRunner
 from agentdev.domain.playbooks import (
     PlaybookMode,
+    PlaybookOrchestrationMode,
     get_playbook_preset,
     list_playbook_preset_names,
     parse_duration_minutes,
@@ -48,6 +49,18 @@ def register_playbook_parser(sub: argparse._SubParsersAction[argparse.ArgumentPa
     )
     p_run.add_argument("--duration", default=None, help="Time cap (e.g., 15m, 1h, 90s).")
     p_run.add_argument("--max-rounds", type=int, default=None)
+    p_run.add_argument(
+        "--orchestration",
+        choices=("structured", "free_chat"),
+        default=None,
+        help="Turn orchestration: 'structured' (default) or 'free_chat' (AutoGen-style demo).",
+    )
+    p_run.add_argument(
+        "--max-turns",
+        type=int,
+        default=None,
+        help="Maximum dynamic speaker turns for free_chat mode.",
+    )
     p_run.add_argument("--max-cost-usd", type=float, default=None)
     p_run.add_argument("--llm-stack", default="tier0-deterministic")
     p_run.add_argument("--with-llm", action="store_true")
@@ -121,6 +134,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 )
             if args.max_rounds is not None:
                 definition = replace(definition, max_rounds=max(1, int(args.max_rounds)))
+            if args.orchestration:
+                definition = replace(
+                    definition,
+                    orchestration_mode=PlaybookOrchestrationMode(args.orchestration),
+                )
+            if args.max_turns is not None:
+                definition = replace(definition, max_turns=max(1, int(args.max_turns)))
             if args.max_cost_usd is not None:
                 cap_micro = max(0, int(round(float(args.max_cost_usd) * 1_000_000)))
                 definition = replace(definition, max_cost_micro_usd=cap_micro)
