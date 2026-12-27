@@ -190,6 +190,20 @@ def test_handle_oversized_scope_triggers_split_via_token_budget(tmp_path: Path) 
 
 
 def test_build_retry_llm_client_sampling_and_cloud_preservation() -> None:
+    captured_prompts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        captured_prompts.append(body["messages"][-1]["content"])
+        return httpx.Response(
+            200,
+            json={
+                "model": "cloud-m",
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+            },
+        )
+
     base = LlamaServerClient(base_url="http://127.0.0.1:8080/v1", model="local")
     c1 = build_retry_llm_client(base, 1)
     c2 = build_retry_llm_client(base, 2)
@@ -198,10 +212,18 @@ def test_build_retry_llm_client_sampling_and_cloud_preservation() -> None:
     assert c2.default_temperature == 0.2 and c2.default_seed == 44
     assert c3.default_temperature == 0.3 and c3.default_seed == 45
 
-    cloud = _SanitizedCloudClient(base_url="https://api.example.com/v1", model="cloud-m")
+    cloud = _SanitizedCloudClient(
+        base_url="https://api.example.com/v1",
+        model="cloud-m",
+        http_client=_make_mock_http(httpx.MockTransport(handler)),
+    )
     cloud_r = build_retry_llm_client(cloud, 2)
     assert isinstance(cloud_r, _SanitizedCloudClient)
     assert cloud_r.default_seed == 44
+    res = cloud_r.chat("sys", "API_SECRET=supersecretvalue123")
+    assert res.ok is True
+    assert captured_prompts
+    assert "supersecretvalue123" not in captured_prompts[0]
 
 
 def test_run_docstrings_passes_stop_sequences(tmp_path: Path) -> None:

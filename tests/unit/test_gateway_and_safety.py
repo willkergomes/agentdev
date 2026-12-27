@@ -205,3 +205,41 @@ def test_tiered_gateway_maps_transient_and_fatal_provider_errors(tmp_path: Path)
         assert res2.failure_category == FailureCategory.INFRA_FATAL
     finally:
         gw2.close()
+
+    gw_empty = TieredModelGateway(tmp_path / "empty_ledger.db", [])
+    try:
+        res_empty = gw_empty.invoke(tier=TierLevel.LOCAL, system_prompt="sys", user_prompt="hi")
+        assert res_empty.ok is False
+        assert res_empty.failure_category == FailureCategory.INFRA_FATAL
+        assert "No profiles configured" in (res_empty.error or "")
+    finally:
+        gw_empty.close()
+
+    gw_ctx = TieredModelGateway(
+        tmp_path / "ctx_ledger.db",
+        [
+            TierProfileConfig(
+                TierLevel.LOCAL,
+                AccountProfile(
+                    profile_id="tiny-ctx",
+                    provider="llama",
+                    account_id="local",
+                    model="qwen-7b",
+                    tier="free",
+                    context_window=10,
+                ),
+                _StubProvider("llama"),
+            )
+        ],
+    )
+    try:
+        res_ctx = gw_ctx.invoke(
+            tier=TierLevel.LOCAL,
+            system_prompt="sys",
+            user_prompt="x" * 200,
+            max_tokens=100,
+        )
+        assert res_ctx.ok is False
+        assert res_ctx.failure_category == FailureCategory.CAPACITY_SCOPE
+    finally:
+        gw_ctx.close()

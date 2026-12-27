@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from agentkit.budget import RetrySamplingPolicy, SamplingParams
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -210,8 +211,24 @@ def rollup_parent_subtasks(session: Session, parent_task_id: int | None) -> None
     session.flush()
 
 
+_DEFAULT_RETRY_POLICY = RetrySamplingPolicy()
+
+
 class _SanitizedCloudClient(LlamaServerClient):
     """Wraps cloud OpenAI-compat calls with mandatory `sanitize_for_cloud` redaction."""
+
+    def with_sampling(self, params: SamplingParams) -> _SanitizedCloudClient:
+        """Return a sanitized clone preserving cloud redaction across retry attempts."""
+        return _SanitizedCloudClient(
+            base_url=self.base_url,
+            model=self.model,
+            timeout_seconds=self.timeout_seconds,
+            api_key=self._api_key,
+            http_client=self._raw_http_client,
+            default_temperature=params.temperature,
+            default_seed=params.seed,
+            cache_prompt=self.cache_prompt,
+        )
 
     def chat(
         self,
@@ -248,20 +265,9 @@ class _SanitizedCloudClient(LlamaServerClient):
 
 
 def build_retry_llm_client(client: LlamaServerClient, attempt_no: int) -> LlamaServerClient:
-    """Return a sampling-tuned client: deterministic on try 1, varied seed/temp on retries."""
-    attempt = max(1, int(attempt_no))
-    temp = 0.1 if attempt == 1 else round(min(0.35, 0.1 + 0.1 * (attempt - 1)), 2)
-    seed = 42 if attempt == 1 else 42 + attempt
-    cls = _SanitizedCloudClient if isinstance(client, _SanitizedCloudClient) else LlamaServerClient
-    return cls(
-        base_url=client.base_url,
-        model=client.model,
-        timeout_seconds=client.timeout_seconds,
-        http_client=client._http_client,
-        default_temperature=temp,
-        default_seed=seed,
-        cache_prompt=client.cache_prompt,
-    )
+    """Return a sampling-tuned client using `agentkit.budget.RetrySamplingPolicy`."""
+    params = _DEFAULT_RETRY_POLICY.for_attempt(attempt_no)
+    return client.with_sampling(params)
 
 
 def handle_oversized_scope(

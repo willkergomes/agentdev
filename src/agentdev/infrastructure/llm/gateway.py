@@ -1,4 +1,4 @@
-"""Per-tier `agentkit.budget` gateway with strict tier isolation and cloud safety gate."""
+"""Thin domain adapter over `agentkit.budget.TieredBudgetRouter` with cloud safety gate."""
 
 from __future__ import annotations
 
@@ -8,14 +8,15 @@ from pathlib import Path
 
 from agentkit.budget import (
     AccountProfile,
-    BudgetRouter,
     CallSpec,
     ErrorKind,
     LLMProvider,
-    ProviderCallError,
     RouterConfig,
     RoutingAction,
+    SanitizationDecision,
     SQLiteQuotaLedger,
+    TieredBudgetRouter,
+    TierLaneConfig,
 )
 
 from agentdev.domain.escalation import compute_baseline_cloud_cost_micro_usd
@@ -55,6 +56,26 @@ class GatewayCallResult:
     error: str | None = None
 
 
+class _CloudPromptSanitizer:
+    """Adapts `agentkit.safety.sanitize_for_cloud` to `TieredBudgetRouter`'s `PromptSanitizer`."""
+
+    def sanitize(
+        self,
+        text: str,
+        *,
+        tier: str,
+        external_untrusted: bool = False,
+    ) -> SanitizationDecision:
+        del tier
+        res = sanitize_for_cloud(text, external_untrusted=external_untrusted)
+        return SanitizationDecision(
+            allowed=res.allowed,
+            text=res.wrapped_text,
+            redactions_count=res.redactions_count,
+            rejection_reason=res.rejection_reason,
+        )
+
+
 def _map_error_kind(kind: ErrorKind) -> FailureCategory:
     if kind in (ErrorKind.NETWORK, ErrorKind.PROVIDER_5XX, ErrorKind.TRANSIENT_RATE_LIMIT):
         return FailureCategory.INFRA_TRANSIENT
@@ -69,7 +90,7 @@ def _map_error_kind(kind: ErrorKind) -> FailureCategory:
 
 
 class TieredModelGateway:
-    """Routes LLM calls strictly within a requested `TierLevel` using `agentkit.budget`."""
+    """Routes LLM calls strictly within a requested `TierLevel` via `TieredBudgetRouter`."""
 
     def __init__(
         self,
@@ -83,21 +104,23 @@ class TieredModelGateway:
         self._ledger = SQLiteQuotaLedger(str(ledger_path))
         self._baseline_in = baseline_input_per_1m_usd
         self._baseline_out = baseline_output_per_1m_usd
-        self._providers: dict[str, LLMProvider] = {}
-        self._routers: dict[TierLevel, BudgetRouter] = {}
-
-        profiles_by_tier: dict[TierLevel, list[AccountProfile]] = {}
-        for cfg in configs:
-            self._providers[cfg.profile.profile_id] = cfg.provider
-            profiles_by_tier.setdefault(cfg.tier, []).append(cfg.profile)
-
-        for tier, tier_profiles in profiles_by_tier.items():
-            ttl = 300.0 if tier == TierLevel.LOCAL else 120.0
-            self._routers[tier] = BudgetRouter(
-                tier_profiles,
-                self._ledger,
-                config=RouterConfig(reservation_ttl_sec=ttl),
+        lanes = [
+            TierLaneConfig(
+                tier=cfg.tier.name,
+                profile=cfg.profile,
+                provider=cfg.provider,
+                require_sanitizer=cfg.tier in _CLOUD_TIERS,
+                router_config=RouterConfig(
+                    reservation_ttl_sec=300.0 if cfg.tier == TierLevel.LOCAL else 120.0
+                ),
             )
+            for cfg in configs
+        ]
+        self._router: TieredBudgetRouter | None = (
+            TieredBudgetRouter(self._ledger, lanes, sanitizer=_CloudPromptSanitizer())
+            if lanes
+            else None
+        )
 
     def close(self) -> None:
         """Close the underlying SQLite quota ledger cleanly."""
@@ -114,31 +137,12 @@ class TieredModelGateway:
         external_untrusted: bool = False,
     ) -> GatewayCallResult:
         """Invoke a model strictly inside `tier`, enforcing cloud redaction before routing."""
-        redactions_count = 0
-        eff_user = user_prompt
-
-        if tier in _CLOUD_TIERS:
-            sanitized = sanitize_for_cloud(user_prompt, external_untrusted=external_untrusted)
-            if not sanitized.allowed:
-                return GatewayCallResult(
-                    ok=False,
-                    tier=tier,
-                    profile_id="safety-gate",
-                    model="",
-                    failure_category=FailureCategory.SAFETY_BLOCKED,
-                    error=f"Cloud safety gate rejected prompt: {sanitized.rejection_reason}",
-                )
-            eff_user = sanitized.wrapped_text
-            redactions_count = sanitized.redactions_count
-
-        router = self._routers.get(tier)
-        if router is None:
+        if self._router is None or self._router.router_for(tier.name) is None:
             return GatewayCallResult(
                 ok=False,
                 tier=tier,
                 profile_id="",
                 model="",
-                redactions_count=redactions_count,
                 failure_category=FailureCategory.INFRA_FATAL,
                 error=f"No profiles configured for tier {tier.name}.",
             )
@@ -146,79 +150,48 @@ class TieredModelGateway:
         spec = CallSpec(
             task_type=task_type,
             system_text=system_prompt,
-            prompt_text=eff_user,
+            prompt_text=user_prompt,
             expected_output_tokens=max_tokens,
             metadata={"max_tokens": max_tokens},
         )
-        decision = router.plan_call(spec)
+        res = self._router.invoke(tier.name, spec, external_untrusted=external_untrusted)
 
-        if decision.action == RoutingAction.WAIT:
-            return GatewayCallResult(
-                ok=False,
-                tier=tier,
-                profile_id=decision.profile.profile_id if decision.profile else "",
-                model=decision.profile.model if decision.profile else "",
-                redactions_count=redactions_count,
-                failure_category=FailureCategory.INFRA_TRANSIENT,
-                error=decision.reason,
-            )
-
-        if decision.action not in (
-            RoutingAction.ALLOW,
-            RoutingAction.FALLBACK,
-            RoutingAction.DOWNGRADE,
-        ):
-            reasons = " ".join(r for _, r in decision.rejected_profiles)
-            is_ctx = "context_window_exceeded" in reasons
-            return GatewayCallResult(
-                ok=False,
-                tier=tier,
-                profile_id="",
-                model="",
-                redactions_count=redactions_count,
-                failure_category=(
+        if not res.ok:
+            if res.error is not None:
+                failure = _map_error_kind(res.error.kind)
+                err_msg = res.error.message
+                prof_id = res.profile_id
+            elif res.action == RoutingAction.WAIT:
+                failure = FailureCategory.INFRA_TRANSIENT
+                err_msg = res.rejection_reason or "wait"
+                prof_id = res.profile_id
+            elif res.decision is None:
+                failure = FailureCategory.SAFETY_BLOCKED
+                err_msg = f"Cloud safety gate rejected prompt: {res.rejection_reason}"
+                prof_id = "safety-gate"
+            else:
+                reasons = " ".join(r for _, r in res.decision.rejected_profiles)
+                is_ctx = "context_window_exceeded" in reasons
+                failure = (
                     FailureCategory.CAPACITY_SCOPE if is_ctx else FailureCategory.INFRA_FATAL
-                ),
-                error=f"{decision.reason} ({reasons})".strip(),
-            )
-
-        profile = decision.profile
-        assert profile is not None
-        estimate = decision.estimate
-        assert estimate is not None
-        provider = self._providers[profile.profile_id]
-
-        try:
-            resp = provider.invoke(profile, spec)
-        except ProviderCallError as exc:
-            router.record_error(
-                profile.profile_id,
-                exc.error,
-                reservation_id=decision.reservation_id,
-            )
+                )
+                err_msg = f"{res.rejection_reason} ({reasons})".strip()
+                prof_id = res.profile_id
             return GatewayCallResult(
                 ok=False,
                 tier=tier,
-                profile_id=profile.profile_id,
-                model=profile.model,
-                redactions_count=redactions_count,
-                failure_category=_map_error_kind(exc.error.kind),
-                error=exc.error.message,
+                profile_id=prof_id,
+                model=res.model,
+                redactions_count=res.redactions_count,
+                failure_category=failure,
+                error=err_msg,
             )
 
-        router.record_outcome(
-            profile.profile_id,
-            spec,
-            estimate,
-            resp.usage,
-            rate_limits=resp.rate_limits,
-            reservation_id=decision.reservation_id,
-            effective_thinking_level=decision.effective_thinking_level,
-        )
-
-        in_tok = resp.usage.input_tokens + resp.usage.cached_input_tokens
-        out_tok = resp.usage.output_tokens + resp.usage.thinking_tokens
-        actual_micro = round(resp.usage.cost_usd * 1_000_000)
+        usage = res.usage
+        assert usage is not None
+        in_tok = usage.input_tokens + usage.cached_input_tokens
+        out_tok = usage.output_tokens + usage.thinking_tokens
+        actual_micro = round(usage.cost_usd * 1_000_000)
         baseline_micro = compute_baseline_cloud_cost_micro_usd(
             in_tok,
             out_tok,
@@ -230,14 +203,14 @@ class TieredModelGateway:
         return GatewayCallResult(
             ok=True,
             tier=tier,
-            profile_id=profile.profile_id,
-            model=profile.model,
-            text=resp.text,
+            profile_id=res.profile_id,
+            model=res.model,
+            text=res.text,
             input_tokens=in_tok,
             output_tokens=out_tok,
             actual_cost_micro_usd=actual_micro,
             baseline_cloud_cost_micro_usd=baseline_micro,
             cloud_tokens_saved=saved,
-            redactions_count=redactions_count,
-            latency_ms=resp.usage.latency_ms,
+            redactions_count=res.redactions_count,
+            latency_ms=usage.latency_ms,
         )
