@@ -219,6 +219,11 @@ def test_office_3d_payload_html_escape_and_plugin(tmp_path: Path) -> None:
         assert "three@0.160.0" in rendered
         assert "Offline 3D Canvas" in rendered
         assert "Stage Dialogue Feed" in rendered
+        assert "btn-reset" in rendered
+        assert "Math.max(1.8" in rendered
+        assert "sessionStorage" in rendered
+        assert "glRenderer" in rendered
+        assert "fitRadius" in rendered
         assert "Demo <\\/script> Repo" in rendered
         assert "Demo </script> Repo" not in rendered
     finally:

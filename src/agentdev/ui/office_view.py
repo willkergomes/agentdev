@@ -39,19 +39,6 @@ def render_virtual_office_page(
     """Render the live SVG 2D Virtual Office plus recent council cards and flow runs."""
     import streamlit.components.v1 as components
 
-    view_dim = str(
-        st.radio(
-            "Office Dimension",
-            ["2D (SVG)", "3D (Demo)"],
-            horizontal=True,
-            label_visibility="collapsed",
-            key="office_dimension_toggle",
-        )
-    )
-    if view_dim == "3D (Demo)":
-        render_virtual_office_3d_page(st, factory, logs_dir)
-        return
-
     f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
         snapshot = build_office_snapshot(session)

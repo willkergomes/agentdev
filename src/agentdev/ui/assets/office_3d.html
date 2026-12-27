@@ -8,13 +8,13 @@
   :root{--bg:#060b16;--panel:rgba(10,16,32,0.78);--border:rgba(100,145,255,0.25);--text:#e6eeff;--muted:#8aa0c8;--cyan:#38bdf8;--emerald:#22c55e;--amber:#f59e0b;--rose:#ef4444;--violet:#a855f7}
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 25%,#12203f 0%,#060b16 68%,#03060d 100%);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--text)}
-  #stage{position:relative;width:100%;height:100vh;overflow:hidden;user-select:none}
+  #stage{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;user-select:none}
   canvas.view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
   canvas.view:active{cursor:grabbing}
   .hud{position:absolute;z-index:20;pointer-events:none}
   .hud *{pointer-events:auto}
   .glass{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--border);box-shadow:0 8px 32px rgba(0,0,0,0.45)}
-  #hud-tl{top:12px;left:12px;padding:10px 14px;border-radius:12px;max-width:410px}
+  #hud-tl{top:10px;left:10px;padding:9px 12px;border-radius:12px;max-width:min(370px,44vw)}
   .title-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
   .title-row h1{font-size:14px;font-weight:700;letter-spacing:.4px}
   .pill{font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid rgba(56,189,248,.45);background:rgba(56,189,248,.14);color:#7dd3fc;text-transform:uppercase;letter-spacing:.5px}
@@ -25,7 +25,7 @@
   .kpi span{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
   .kpi strong{font-size:12px;font-variant-numeric:tabular-nums}
   .pb-line{margin-top:6px;font-size:10px;color:#c4b5fd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #hud-tr{top:12px;right:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:430px}
+  #hud-tr{top:10px;right:10px;display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:min(490px,50vw)}
   .btn{font-size:11px;font-weight:600;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:5px 9px;cursor:pointer;transition:all .15s ease;backdrop-filter:blur(8px)}
   .btn:hover{border-color:rgba(56,189,248,.75);background:rgba(30,50,90,.88);transform:translateY(-1px)}
   .btn.active{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#bae6fd}
@@ -49,7 +49,7 @@
   .d-item.active{border-color:#38bdf8;background:rgba(56,189,248,.16)}
   .d-item .meta{display:flex;justify-content:space-between;font-size:9.5px;color:var(--muted);margin-bottom:3px}
   .d-item .txt{font-size:10.5px;line-height:1.32;color:#dbe7ff}
-  #replay{bottom:12px;left:50%;transform:translateX(-50%);padding:7px 12px;border-radius:12px;display:flex;align-items:center;gap:8px;min-width:440px;max-width:92vw}
+  #replay{bottom:10px;left:50%;transform:translateX(-50%);padding:7px 11px;border-radius:12px;display:flex;align-items:center;gap:7px;min-width:0;width:min(450px,88vw)}
   #scrubber{flex:1;accent-color:#38bdf8;cursor:pointer;height:4px}
   .r-count{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:62px;text-align:center}
   #hint{bottom:14px;left:14px;font-size:10px;color:#6f86b2;pointer-events:none}
@@ -80,6 +80,7 @@
     <button class="btn cam-btn" data-cam="arena">Arena</button>
     <button class="btn cam-btn" data-cam="orbit">Orbit</button>
     <button class="btn cam-btn" data-cam="top">Top</button>
+    <button class="btn" id="btn-reset" title="Reset camera framing (or double-click)">Reset</button>
     <button class="btn" id="btn-engine" title="Switch WebGL / Offline 3D Canvas">Switch Engine</button>
     <button class="btn" id="btn-drawer">Chat Feed</button>
     <button class="btn" id="btn-fs" title="Toggle fullscreen">⛶</button>
@@ -196,12 +197,36 @@
   });
   const ACTORS = Array.from(actorMap.values());
 
+  // Auto-fit bounding box across desks, Conference Arena, and actors
+  let minX = arenaX - (arenaR + 1.2), maxX = arenaX + (arenaR + 1.2);
+  let minZ = arenaZ - (arenaR + 1.2), maxZ = arenaZ + (arenaR + 1.2);
+  deskLayout.forEach(d => {
+    minX = Math.min(minX, d.x - 1.8); maxX = Math.max(maxX, d.x + 1.8);
+    minZ = Math.min(minZ, d.z - 1.4); maxZ = Math.max(maxZ, d.z + 1.4);
+  });
+  ACTORS.forEach(a => {
+    minX = Math.min(minX, a.homeX - 1.2); maxX = Math.max(maxX, a.homeX + 1.2);
+    minZ = Math.min(minZ, a.homeZ - 1.2); maxZ = Math.max(maxZ, a.homeZ + 1.2);
+  });
+  const fitCX = (minX + maxX) * 0.5;
+  const fitCZ = (minZ + maxZ) * 0.5;
+  const span = Math.max(maxX - minX, maxZ - minZ);
+  const fitRadius = Math.max(19, Math.min(34, span * 1.18));
+
   // Camera state (shared between WebGL & Offline Canvas)
+  const STATE_KEY = 'agentdev_o3d_state_v1';
+  const EL_MIN = 0.24, EL_MAX = 1.38, R_MIN = 9, R_MAX = 44;
+  const clampCam = c => {
+    c.el = Math.max(EL_MIN, Math.min(EL_MAX, Number.isFinite(c.el) ? c.el : 0.62));
+    c.r = Math.max(R_MIN, Math.min(R_MAX, Number.isFinite(c.r) ? c.r : fitRadius));
+    if (!Number.isFinite(c.az)) c.az = 0.68;
+    return c;
+  };
   const CAM_PRESETS = {
-    iso:   { az: 0.72, el: 0.62, r: 24.5, tx: -1.0, ty: 0.4, tz: 0.2 },
-    arena: { az: 0.55, el: 0.48, r: 12.6, tx: arenaX, ty: 1.0, tz: arenaZ },
-    orbit: { az: 0.72, el: 0.54, r: 22.0, tx: -0.5, ty: 0.5, tz: 0.0 },
-    top:   { az: 0.0,  el: 1.42, r: 26.0, tx: -0.5, ty: 0.0, tz: 0.5 }
+    iso:   { az: 0.68, el: 0.62, r: fitRadius, tx: fitCX, ty: 0.5, tz: fitCZ },
+    arena: { az: 0.55, el: 0.50, r: 12.6, tx: arenaX, ty: 1.0, tz: arenaZ },
+    orbit: { az: 0.68, el: 0.56, r: Math.max(18, fitRadius * 0.94), tx: fitCX, ty: 0.5, tz: fitCZ },
+    top:   { az: 0.0,  el: 1.36, r: Math.max(20, fitRadius * 1.05), tx: fitCX, ty: 0.0, tz: fitCZ }
   };
   let camMode = 'iso';
   const cam = Object.assign({}, CAM_PRESETS.iso);
@@ -216,6 +241,29 @@
   let burstTimer = 0;
   const speeds = [0.8, 1.0, 1.5, 2.2];
   let speedIdx = 1;
+
+  function saveViewState() {
+    try {
+      sessionStorage.setItem(STATE_KEY, JSON.stringify({
+        camMode, camGoal: clampCam(Object.assign({}, camGoal)), turnIdx, playing, speedIdx
+      }));
+    } catch (_e) {}
+  }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null');
+    if (saved && saved.camGoal) {
+      camMode = CAM_PRESETS[saved.camMode] ? saved.camMode : 'iso';
+      Object.assign(camGoal, clampCam(saved.camGoal));
+      Object.assign(cam, camGoal);
+      if (typeof saved.speedIdx === 'number' && speeds[saved.speedIdx]) {
+        speedIdx = saved.speedIdx; speed = speeds[speedIdx];
+      }
+      if (typeof saved.playing === 'boolean') playing = saved.playing;
+      if (typeof saved.turnIdx === 'number' && TURNS.length) {
+        turnIdx = Math.max(0, Math.min(TURNS.length - 1, saved.turnIdx));
+      }
+    }
+  } catch (_e) {}
 
   const scrubber = document.getElementById('scrubber');
   scrubber.max = String(Math.max(0, TURNS.length - 1));
@@ -264,30 +312,49 @@
       if (i === turnIdx) ch.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
   }
-  if (TURNS.length) setTurn(0);
+  if (TURNS.length) setTurn(turnIdx >= 0 ? turnIdx : 0);
+
+  function resetCamera() {
+    camMode = 'iso';
+    Object.assign(camGoal, CAM_PRESETS.iso);
+    clampCam(camGoal);
+    document.querySelectorAll('.cam-btn').forEach(x => x.classList.toggle('active', x.dataset.cam === 'iso'));
+    try { sessionStorage.removeItem(STATE_KEY); } catch (_e) {}
+  }
 
   // Wire buttons
   document.querySelectorAll('.cam-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.cam === camMode);
     b.addEventListener('click', () => {
       document.querySelectorAll('.cam-btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       camMode = b.dataset.cam;
       Object.assign(camGoal, CAM_PRESETS[camMode]);
+      clampCam(camGoal);
+      saveViewState();
     });
   });
-  document.getElementById('btn-prev').addEventListener('click', () => setTurn(turnIdx - 1));
-  document.getElementById('btn-next').addEventListener('click', () => setTurn(turnIdx + 1));
-  document.getElementById('btn-play').addEventListener('click', e => {
+  document.getElementById('btn-reset').addEventListener('click', resetCamera);
+  document.getElementById('btn-prev').addEventListener('click', () => { setTurn(turnIdx - 1); saveViewState(); });
+  document.getElementById('btn-next').addEventListener('click', () => { setTurn(turnIdx + 1); saveViewState(); });
+  const playBtn = document.getElementById('btn-play');
+  playBtn.textContent = playing ? '⏸' : '▶';
+  playBtn.classList.toggle('active', playing);
+  playBtn.addEventListener('click', e => {
     playing = !playing;
     e.currentTarget.textContent = playing ? '⏸' : '▶';
     e.currentTarget.classList.toggle('active', playing);
+    saveViewState();
   });
-  document.getElementById('btn-speed').addEventListener('click', e => {
+  const spdBtn = document.getElementById('btn-speed');
+  spdBtn.textContent = `${speed}x`;
+  spdBtn.addEventListener('click', e => {
     speedIdx = (speedIdx + 1) % speeds.length;
     speed = speeds[speedIdx];
     e.currentTarget.textContent = `${speed}x`;
+    saveViewState();
   });
-  scrubber.addEventListener('input', () => setTurn(Number(scrubber.value)));
+  scrubber.addEventListener('input', () => { setTurn(Number(scrubber.value)); saveViewState(); });
   document.getElementById('btn-drawer').addEventListener('click', e => {
     const d = document.getElementById('drawer');
     d.classList.toggle('closed');
@@ -305,19 +372,21 @@
     if (e.target.closest('.hud')) return;
     dragging = true; lastPX = e.clientX; lastPY = e.clientY;
   });
-  window.addEventListener('pointerup', () => { dragging = false; });
+  stage.addEventListener('dblclick', e => { if (!e.target.closest('.hud')) resetCamera(); });
+  window.addEventListener('pointerup', () => { if (dragging) { dragging = false; saveViewState(); } });
   window.addEventListener('pointermove', e => {
     mouseX = e.clientX; mouseY = e.clientY;
     if (!dragging) return;
     camGoal.az -= (e.clientX - lastPX) * 0.007;
-    camGoal.el = Math.max(0.2, Math.min(1.48, camGoal.el + (e.clientY - lastPY) * 0.006));
+    camGoal.el = Math.max(EL_MIN, Math.min(EL_MAX, camGoal.el + (e.clientY - lastPY) * 0.006));
     lastPX = e.clientX; lastPY = e.clientY;
     if (camMode === 'orbit') camMode = 'iso';
   });
   stage.addEventListener('wheel', e => {
     if (e.target.closest('#drawer')) return;
     e.preventDefault();
-    camGoal.r = Math.max(8, Math.min(42, camGoal.r + e.deltaY * 0.015));
+    camGoal.r = Math.max(R_MIN, Math.min(R_MAX, camGoal.r + e.deltaY * 0.015));
+    saveViewState();
   }, { passive: false });
 
   // Floating Speech Bubble update helper
@@ -349,7 +418,9 @@
 
   function stepActors(dt, t) {
     if (camMode === 'orbit' && !dragging) camGoal.az += dt * 0.16;
+    clampCam(camGoal);
     ['az','el','r','tx','ty','tz'].forEach(k => { cam[k] += (camGoal[k] - cam[k]) * Math.min(1, dt * 6.5); });
+    clampCam(cam);
     ACTORS.forEach(a => {
       const dx = a.targetX - a.x, dz = a.targetZ - a.z;
       const dist = Math.hypot(dx, dz);
@@ -551,15 +622,18 @@
   }
 
   // --------- ENGINE 1: THREE.JS WEBGL ORBITAL STUDIO ---------
+  let glRenderer = null;
   function startThreeWebGL() {
     const T = window.THREE;
     if (!T) { startOfflineCanvas(); return; }
-    let renderer;
-    try {
-      renderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
-    } catch (_e) {
-      startOfflineCanvas(); return;
+    if (!glRenderer) {
+      try {
+        glRenderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
+      } catch (_e) {
+        startOfflineCanvas(); return;
+      }
     }
+    const renderer = glRenderer;
     if (rafId) cancelAnimationFrame(rafId);
     activeEngine = 'webgl';
     cvCanvas.style.display = 'none';
@@ -697,7 +771,8 @@
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const tSec = now * 0.001;
       const w = stage.clientWidth, h = stage.clientHeight;
-      if (glCanvas.width !== w || glCanvas.height !== h) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (glCanvas.width !== Math.round(w * dpr) || glCanvas.height !== Math.round(h * dpr)) {
         renderer.setSize(w, h, false);
         camera.aspect = w / Math.max(1, h);
         camera.updateProjectionMatrix();
@@ -706,7 +781,7 @@
 
       camera.position.set(
         cam.tx + cam.r * Math.cos(cam.el) * Math.sin(cam.az),
-        cam.ty + cam.r * Math.sin(cam.el),
+        Math.max(1.8, cam.ty + cam.r * Math.sin(cam.el)),
         cam.tz + cam.r * Math.cos(cam.el) * Math.cos(cam.az)
       );
       camera.lookAt(cam.tx, cam.ty, cam.tz);
