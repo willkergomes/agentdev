@@ -2,7 +2,7 @@
 
 Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_CONTEXT.md`](SYNC_CONTEXT.md).
 
-Waves are numbered sequentially from bootstrap (`Wave 0`) through public stability (`Wave 14`).
+Waves are numbered sequentially from bootstrap (`Wave 0`) through public stability (`Wave 17`).
 
 ## Wave 0 (`v0.0.1`) — Bootstrap, Governance & CI *(Completed)*
 - Spec: [`specs/000-architecture-and-governance.md`](../specs/000-architecture-and-governance.md).
@@ -85,6 +85,21 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - `agentkit` REST provider factory (`GeminiRESTProvider`, `OpenAICompatibleRESTProvider`, `GatewayLlmAdapter`, `build_gateway_for_tier`).
 - CLI (`agentdev llm presets|apply-preset|list|add|remove|check`) and UI control panel (**`Logs & FinOps` → `LLM Tiers & Providers`**).
 
-## Wave 14 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*
+## Wave 14 (`v0.14.0`) — Worker Roles, Portable `SKILL.md`, Cosmic Auto-Naming & Per-Role LLM Ladders *(Specs Ready)*
+- Spec: [`specs/014-worker-roles-skills-and-cosmic-naming-spec.md`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
+- Pure `domain/cosmic_names.py` (`<role-short>-<cosmic-name>`) and `domain/personas.py` (`ceo`, `cto`, `cfo`, `pmo`, `product_manager`, `architect`, `developer`, `doc_specialist`, `tester`, `qa`, `project_user_persona`).
+- Alembic `0006_personas_and_worker_roles`, read-only `SkillLoader` (`project > global > builtin`, zero copying, optional namespacing), `PersonaAdvisorService`, Least-Privilege action guard, `agentdev persona ...` CLI, `--role` on `agentdev worker`, and `Team & Personas` UI panel.
+
+## Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room *(Specs Ready)*
+- Spec: [`specs/015-persona-council-seats-and-playbook-sim-spec.md`](../specs/015-persona-council-seats-and-playbook-sim-spec.md).
+- Backward-compatible `PersonaProfile` seats & deterministic veto matrix in `PersonaCouncilService`.
+- Alembic `0007_playbook_runs`, pure `domain/playbooks.py`, squad & playbook presets, checkpointed `PlaybookRunner` defaulting to `--mode simulate` with hard bounds (`goal_criterion`, `max_wall_minutes`, `max_rounds`, `max_cost_micro_usd`), `.jsonl` event logs, scenario capture, and `agentdev playbook ...` CLI.
+
+## Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry *(Specs Ready)*
+- Spec: [`specs/016-playbook-studio-ui-and-ab-telemetry-spec.md`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
+- Cosmic avatars, role badges, and live playbook room status in pure-SVG `Virtual Office (2D)`.
+- `Playbook Studio` UI view with cast/squad picker, live simulation runner, captured test scenarios table, A/B model-stack benchmark comparator (`micro_usd`, latency, convergence), and HITL materialize-to-queue control.
+
+## Wave 17 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

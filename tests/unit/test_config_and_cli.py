@@ -222,6 +222,9 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/011-smart-child-tasks-spec.md",
         "specs/012-fim-infill-and-gpu-telemetry-spec.md",
         "specs/013-configurable-llm-tier-stacks-spec.md",
+        "specs/014-worker-roles-skills-and-cosmic-naming-spec.md",
+        "specs/015-persona-council-seats-and-playbook-sim-spec.md",
+        "specs/016-playbook-studio-ui-and-ab-telemetry-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path
