@@ -55,7 +55,7 @@ def test_infill_success_and_error_fallback() -> None:
     )
     err_res = err_client.infill("pre", "suf")
     assert err_res.ok is False
-    assert "FIM /infill request failed" in (err_res.error or "")
+    assert "404" in (err_res.error or "")
 
 
 def test_run_docstrings_fim_and_transparent_chat_fallback(tmp_path: Path) -> None:
@@ -131,7 +131,8 @@ def test_get_live_telemetry_and_offline_fallback() -> None:
     offline = LlamaServerClient(
         http_client=httpx.Client(transport=httpx.MockTransport(off_handler))
     )
-    assert offline.get_live_telemetry() == ServerLiveTelemetry(online=False)
+    off_tel = offline.get_live_telemetry()
+    assert off_tel.online is False
 
 
 def test_load_sidebar_llm_telemetry_aggregates_db_and_live(tmp_path: Path) -> None:

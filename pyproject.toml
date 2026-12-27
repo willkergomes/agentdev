@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
+    "agentkit>=0.5.0",
     "sqlalchemy>=2.0",
     "alembic>=1.13",
     "pydantic>=2.7",
@@ -35,7 +36,6 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["src/agentdev/_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -44,18 +44,14 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-exclude = ["src/agentdev/_vendor"]
 
 [[tool.mypy.overrides]]
-module = "agentdev._vendor.*"
-ignore_errors = true
+module = ["agentkit", "agentkit.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "streamlit"
 ignore_missing_imports = true
-
-[tool.coverage.run]
-omit = ["src/agentdev/_vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

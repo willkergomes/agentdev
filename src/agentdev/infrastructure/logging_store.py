@@ -73,7 +73,7 @@ class ExecutionLogger:
 
     def _sanitize(self, message: str) -> str:
         text, _ = self._redactor.redact(message)
-        return text.replace("\r\n", "\n").strip()
+        return str(text).replace("\r\n", "\n").strip()
 
     def _format_line(self, level: str, prefix: str, message: str) -> str:
         stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

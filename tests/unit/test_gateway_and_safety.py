@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentdev._vendor.agentkit.budget import (
+from agentkit.budget import (
     AccountProfile,
     ActualUsage,
     CallSpec,
@@ -13,6 +13,7 @@ from agentdev._vendor.agentkit.budget import (
     ProviderError,
     ProviderResponse,
 )
+
 from agentdev.domain import FailureCategory, TierLevel
 from agentdev.infrastructure.llm import (
     CodeAndEnvRedactor,

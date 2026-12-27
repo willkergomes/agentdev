@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 from sqlalchemy import select
@@ -221,7 +222,7 @@ class _SanitizedCloudClient(LlamaServerClient):
         timeout_seconds: float | None = None,
         temperature: float | None = None,
         cache_prompt: bool | None = None,
-        response_format: dict[str, object] | None = None,
+        response_format: Mapping[str, Any] | None = None,
         seed: int | None = None,
         stop: Sequence[str] | None = None,
     ) -> LlmInvocationResult:

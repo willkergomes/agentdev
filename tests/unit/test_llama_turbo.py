@@ -217,3 +217,110 @@ def test_run_docstrings_passes_stop_sequences(tmp_path: Path) -> None:
     outcome = adapter.run_docstrings(tmp_path, "sample.py", mock_llm, dry_run=True)
     assert outcome.ok is True
     assert mock_llm.chat.call_args.kwargs["stop"] == ("\n```", "\n\ndef ", "\n\nclass ")
+
+
+def test_llama_client_with_sampling_preserves_httpx_adapter() -> None:
+    from agentkit.budget import SamplingParams
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen",
+                "choices": [{"message": {"content": f"t={body['temperature']},s={body['seed']}"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    base = LlamaServerClient(http_client=_make_mock_http(httpx.MockTransport(handler)))
+    cloned = base.with_sampling(SamplingParams(temperature=0.25, seed=99))
+    assert isinstance(cloned, LlamaServerClient)
+    res = cloned.chat("sys", "usr")
+    assert res.ok is True
+    assert res.text == "t=0.25,s=99"
+
+
+def test_adapt_http_client_and_task_dispatch_branches(tmp_path: Path) -> None:
+    import pytest
+
+    from agentdev.application.task_dispatch import execute_task
+    from agentdev.infrastructure.db.models import TaskORM
+    from agentdev.infrastructure.llm.llama_server import (
+        HttpResponse,
+        _adapt_http_client,
+        _HttpxTransportAdapter,
+    )
+
+    class _NativeTransport:
+        def request(
+            self,
+            method: str,
+            url: str,
+            *,
+            json_body: dict[str, object] | None = None,
+            headers: dict[str, str] | None = None,
+            timeout: float = 30.0,
+        ) -> HttpResponse:
+            return HttpResponse(200, b"{}")
+
+    native = _NativeTransport()
+    assert _adapt_http_client(None) is None
+    assert _adapt_http_client(native) is native
+    with pytest.raises(ValueError, match="Unsupported HTTP method"):
+        _HttpxTransportAdapter(MagicMock()).request("DELETE", "http://example.com")
+
+    tc = MagicMock(spec=PythonToolchainAdapter)
+    tc.run_coverage_tests.return_value = ToolchainOutcome(ok=True, detail="cov ok")
+    tc.run_code_edit.return_value = ToolchainOutcome(ok=True, detail="edit ok")
+    llm = MagicMock(spec=LlamaServerClient)
+
+    t_cov = TaskORM(
+        goal_id=1, project_id=1, task_type="coverage-tests",
+        target_path="a.py", target_symbol="alpha,beta", current_tier=1,
+    )
+    out_cov, tier_cov, strat_cov = execute_task(tc, tmp_path, t_cov, llm, dry_run=True)
+    assert out_cov.ok is True and tier_cov == 1 and strat_cov == "isolated_test_file"
+    assert tc.run_coverage_tests.call_args.kwargs["allowed_symbols"] == frozenset(
+        {"alpha", "beta"}
+    )
+
+    t_bug = TaskORM(
+        goal_id=1, project_id=1, task_type="bugfix",
+        target_path="a.py", target_symbol="symbols:alpha", current_tier=1,
+    )
+    out_bug, tier_bug, strat_bug = execute_task(tc, tmp_path, t_bug, llm, dry_run=True)
+    assert out_bug.ok is True and tier_bug == 1 and strat_bug == "search_replace"
+    assert "Focus strictly on symbols (alpha)" in tc.run_code_edit.call_args.args[2]
+
+    t_unk = TaskORM(
+        goal_id=1, project_id=1, task_type="unknown", target_path="a.py", current_tier=0,
+    )
+    out_unk, _, strat_unk = execute_task(tc, tmp_path, t_unk, llm, dry_run=True)
+    assert out_unk.ok is False and strat_unk == "none"
+
+    from agentdev.application.reflection_runner import gate_name_for_strategy
+
+    assert gate_name_for_strategy("ast_docstring") == "ast_guard+ruff"
+    assert gate_name_for_strategy("isolated_test_file") == "pytest-cov+ruff+pytest"
+    assert gate_name_for_strategy("search_replace") == "search_replace+ast+ruff"
+    assert gate_name_for_strategy("docs_draft") == "docs_guard"
+    assert gate_name_for_strategy("tier0_tool") == "ruff"
+
+    t_ctx = TaskORM(
+        goal_id=1, project_id=1, task_type="context", target_path="docs/ctx.md", current_tier=0,
+    )
+    tc.run_context.return_value = ToolchainOutcome(ok=True, detail="ctx ok")
+    assert execute_task(tc, tmp_path, t_ctx, llm, dry_run=True)[2] == "tier0_tool"
+
+    t_lint = TaskORM(
+        goal_id=1, project_id=1, task_type="lint-fix", target_path="a.py", current_tier=0,
+    )
+    tc.run_lint_fix.return_value = ToolchainOutcome(ok=True, detail="lint ok")
+    assert execute_task(tc, tmp_path, t_lint, llm, dry_run=True)[2] == "tier0_tool"
+
+    t_doc = TaskORM(
+        goal_id=1, project_id=1, task_type="docs-draft", target_path="a.py", current_tier=1,
+    )
+    tc.run_docs_draft.return_value = ToolchainOutcome(ok=True, detail="draft ok")
+    assert execute_task(tc, tmp_path, t_doc, llm, dry_run=True)[2] == "docs_draft"

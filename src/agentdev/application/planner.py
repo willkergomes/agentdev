@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agentkit.structured import ExtractionError, extract_json
 from sqlalchemy.orm import Session
 
-from agentdev._vendor.agentkit.structured import ExtractionError, extract_json
 from agentdev.domain.models import TaskState
 from agentdev.domain.policies import MAX_LOCAL_FILE_LINES, ProtectedPathPolicy
 from agentdev.infrastructure.db.models import GoalORM, ProjectORM, TaskORM

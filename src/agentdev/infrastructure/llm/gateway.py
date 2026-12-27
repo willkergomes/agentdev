@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentdev._vendor.agentkit.budget import (
+from agentkit.budget import (
     AccountProfile,
     BudgetRouter,
     CallSpec,
@@ -17,6 +17,7 @@ from agentdev._vendor.agentkit.budget import (
     RoutingAction,
     SQLiteQuotaLedger,
 )
+
 from agentdev.domain.escalation import compute_baseline_cloud_cost_micro_usd
 from agentdev.domain.models import FailureCategory, TierLevel
 

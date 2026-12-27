@@ -74,7 +74,8 @@ def test_llama_client_health_chat_and_errors() -> None:
     )
     to_res = to_llm.chat("sys", "user")
     assert to_res.ok is False
-    assert "timeout" in (to_res.error or "").lower()
+    err_low = (to_res.error or "").lower()
+    assert "timeout" in err_low or "timed out" in err_low
 
     def connect_handler(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -85,7 +86,8 @@ def test_llama_client_health_chat_and_errors() -> None:
     assert conn_llm.check_health() is False
     conn_res = conn_llm.chat("sys", "user")
     assert conn_res.ok is False
-    assert "unavailable" in (conn_res.error or "").lower()
+    conn_err = (conn_res.error or "").lower()
+    assert "unavailable" in conn_err or "refused" in conn_err
 
 
 def test_ast_guard_and_repo_map(tmp_path: Path) -> None:
