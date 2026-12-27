@@ -43,6 +43,7 @@ from agentdev.ui.tabs_ops import (
     render_planner_tab,
     render_table_pagination,
 )
+from agentdev.ui.tabs_personas import render_personas_tab
 from agentdev.ui.tabs_projects import render_projects_tab
 from agentdev.ui.telemetry import load_sidebar_llm_telemetry
 
@@ -114,10 +115,11 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Pa
             "REMOTE" if w.pid_alive is None else ("ALIVE" if w.pid_alive else "DEAD PID")
         )
         stale_badge = " · **STALE?**" if w.is_stale else ""
+        role_badge = f" · role `{w.role_id}`" if w.role_id else ""
         with st.container(border=True):
             st.markdown(
                 f"**{w.worker_id}**  \n`{w.status}` · `{pid_badge}` · LLM `{health}` "
-                f"· P={w.parallel_slots} · hb `{hb_str}`{stale_badge}"
+                f"· P={w.parallel_slots}{role_badge} · hb `{hb_str}`{stale_badge}"
             )
             if w.active_task_summary:
                 st.caption(f"↳ Running: {w.active_task_summary}")
@@ -379,8 +381,13 @@ def render_app() -> None:
         render_planner_tab(st, factory, portfolio)
 
     elif active_page == "Logs & FinOps":
-        tab_logs, tab_finops, tab_llm = st.tabs(
-            ["Live Logs & Diffs", "FinOps & HITL Approvals", "LLM Tiers & Providers"]
+        tab_logs, tab_finops, tab_llm, tab_team = st.tabs(
+            [
+                "Live Logs & Diffs",
+                "FinOps & HITL Approvals",
+                "LLM Tiers & Providers",
+                "Team & Personas",
+            ]
         )
         with tab_logs:
             _run_fragment(
@@ -396,6 +403,8 @@ def render_app() -> None:
             )
         with tab_llm:
             render_llm_profiles_tab(st, factory)
+        with tab_team:
+            render_personas_tab(st, factory, paths.home_dir / "skills")
 
     elif active_page == "Ecosystem (Graph, Council & Flows)":
         render_graph_and_council_page(st, factory, paths.logs_dir)

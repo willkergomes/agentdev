@@ -87,23 +87,39 @@ _PROJECT_PROFILE_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _ensure_project_profile_columns(engine: Engine) -> None:
-    """Add missing project profile columns on existing SQLite DBs created via `create_all`."""
+_WORKER_ROLE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("role_id", "VARCHAR(64)"),
+    ("persona_slug", "VARCHAR(128)"),
+)
+
+
+def _ensure_table_columns(
+    engine: Engine,
+    table_name: str,
+    columns: tuple[tuple[str, str], ...],
+) -> None:
+    """Add missing additive columns on existing SQLite DBs created via `create_all`."""
     with engine.begin() as conn:
-        rows = conn.execute(text("PRAGMA table_info(projects)")).fetchall()
+        rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
         if not rows:
             return
         existing = {str(row[1]) for row in rows}
-        for col_name, col_ddl in _PROJECT_PROFILE_COLUMNS:
+        for col_name, col_ddl in columns:
             if col_name not in existing:
-                conn.execute(text(f"ALTER TABLE projects ADD COLUMN {col_name} {col_ddl}"))
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+
+def _ensure_project_profile_columns(engine: Engine) -> None:
+    """Add missing project profile columns on existing SQLite DBs created via `create_all`."""
+    _ensure_table_columns(engine, "projects", _PROJECT_PROFILE_COLUMNS)
 
 
 def init_database(db_path: Path) -> Engine:
-    """Initialize SQLite WAL database, create missing tables, and upgrade profile columns."""
+    """Initialize SQLite WAL database, create missing tables, and upgrade additive columns."""
     from . import models as _models  # noqa: F401
 
     engine = create_sqlite_engine(db_path)
     Base.metadata.create_all(engine)
     _ensure_project_profile_columns(engine)
+    _ensure_table_columns(engine, "workers", _WORKER_ROLE_COLUMNS)
     return engine

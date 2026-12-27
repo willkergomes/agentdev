@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.13.0` (Specs `014`–`016`, `ADR-011`–`012`, and `docs/vault/` study archived)
+- **Version:** `0.14.0` (Worker roles, portable `SKILL.md` loader, cosmic auto-naming & per-role LLM ladders complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **Wave 14B (`agentdev v0.14.0`)** — Worker Roles, `SKILL.md` Loader, Cosmic Naming & Per-Role LLM Ladders.
+- **Next Milestone:** **Wave 15 (`agentdev v0.15.0`)** — Council Persona Seats & Autonomous Playbook Simulation Room.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -47,7 +47,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 12 (`v0.12.0`) — De-Vendoring & `agentkit v0.5.1` Adoption:** Removed `src/agentdev/_vendor/` (31 files, ~6K lines), pinned CI to `agentkit@v0.5.1`, reduced `llama_server.py`/`safety.py` to pure re-export facades (removed temporary `_HttpxTransportAdapter` and `mypy` overrides), delegated `TieredModelGateway` to `TieredBudgetRouter`, and delegated `build_retry_llm_client` to `RetrySamplingPolicy` + `_SanitizedCloudClient.with_sampling()`. Spec: [`003`](../specs/003-escalation-safety-and-breaker-spec.md).
 - [x] **Wave 13 (`v0.13.0`) — Configurable Per-Tier LLM Stacks & Escalation Policy UI:** `ProjectRepository.update_max_tier()` + UI/CLI `project set-tier`, Alembic `0005_llm_profiles` + RAM `LlmProfileCache`, Gemini 3.5/3.8/3.1 & OpenAI-compat presets, `provider_factory.py` (`GeminiRESTProvider`/`OpenAICompatibleRESTProvider`/`GatewayLlmAdapter`), `agentdev llm` CLI, and `Logs & FinOps -> LLM Tiers & Providers` UI tab. Spec: [`013`](../specs/013-configurable-llm-tier-stacks-spec.md).
 - [x] **Wave 14A (`v0.14.0`–`v0.16.0` Specs & Cold Study):** Archived design study in [`docs/vault/`](vault/README.md), added `ADR-011` and `ADR-012`, created executable specs [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md), [`015`](../specs/015-persona-council-seats-and-playbook-sim-spec.md), and [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md), and re-sequenced roadmap to `Wave 17 (v1.0.0)`.
-- [ ] **Wave 14B (`v0.14.0`) — Worker Roles, `SKILL.md` Loader, Cosmic Naming & Per-Role LLM Ladders:** Spec [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
+- [x] **Wave 14B (`v0.14.0`) — Worker Roles, `SKILL.md` Loader, Cosmic Naming & Per-Role LLM Ladders:** Pure `domain/cosmic_names.py` & `domain/personas.py`, Alembic `0006_personas_and_worker_roles`, `PersonaProfileRepository`/`Cache`, read-only `SkillLoader` (`project > global > builtin`, zero copying), `PersonaAdvisorService`, `SET_ROLE` IPC, `--role` cosmic auto-naming on `agentdev worker`, `agentdev persona` CLI, and `Logs & FinOps -> Team & Personas` UI tab. Spec: [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
 - [ ] **Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room:** Spec [`015`](../specs/015-persona-council-seats-and-playbook-sim-spec.md).
 - [ ] **Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry:** Spec [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
 - [ ] **Wave 17 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
@@ -55,6 +55,6 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 78 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 131 passed (`80.81%` coverage).
-- `python -m agentdev --version` — `agentdev 0.13.0`.
+- `mypy src` — passed (strict mode, 0 issues in 86 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 139 passed (`81.25%` coverage).
+- `python -m agentdev --version` — `agentdev 0.14.0`.

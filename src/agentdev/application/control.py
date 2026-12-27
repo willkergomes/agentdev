@@ -101,6 +101,12 @@ class ControlCommandService:
         if cmd in ("PAUSE", "RESUME", "UPDATE_CONFIG"):
             return "APPLIED", f"Signal {cmd} acknowledged."
 
+        if cmd == "SET_ROLE":
+            role_id = payload.get("role_id")
+            if not isinstance(role_id, str) or not role_id.strip():
+                return "REJECTED", "Expected non-empty string role_id."
+            return "APPLIED", f"Assigned role '{role_id.strip().lower()}'."
+
         if cmd == "APPROVE_TIER_ESCALATION":
             task_id = payload.get("task_id")
             target_tier = payload.get("target_tier")

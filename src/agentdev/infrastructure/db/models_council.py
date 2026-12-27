@@ -125,3 +125,26 @@ class LlmProfileORM(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
     )
+
+
+class PersonaProfileORM(Base):
+    """Configurable worker role / persona profile decoupled from skills and secrets."""
+
+    __tablename__ = "persona_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    role_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    short_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    cosmic_scale: Mapped[str] = mapped_column(String(32), nullable=False)
+    mission: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    allowed_actions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    allowed_task_types_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    suggested_skills_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    llm_priority_chain_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    max_tier: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    council_seat: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    veto_rules_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )

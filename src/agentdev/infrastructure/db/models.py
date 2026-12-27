@@ -208,6 +208,8 @@ class WorkerORM(Base):
     hostname: Mapped[str] = mapped_column(String(256), nullable=False)
     pid: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="IDLE")
+    role_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    persona_slug: Mapped[str | None] = mapped_column(String(128), nullable=True)
     parallel_slots: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     active_task_id: Mapped[int | None] = mapped_column(
@@ -240,6 +242,7 @@ from .models_council import (  # noqa: E402
     CouncilSessionORM,
     FlowRunORM,
     LlmProfileORM,
+    PersonaProfileORM,
     ProjectLinkORM,
 )
 
@@ -254,6 +257,7 @@ __all__ = [
     "GoalORM",
     "LlmCallORM",
     "LlmProfileORM",
+    "PersonaProfileORM",
     "ProjectLinkORM",
     "ProjectORM",
     "TaskORM",

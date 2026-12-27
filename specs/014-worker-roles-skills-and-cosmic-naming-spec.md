@@ -1,6 +1,6 @@
 # Spec 014 — Worker Roles, Portable `SKILL.md`, Cosmic Auto-Naming & Per-Role LLM Ladders
 
-**Status:** Planned (`Wave 14`, target `v0.14.0`)
+**Status:** Implemented (`Wave 14`, `v0.14.0`)
 
 ## 1. Purpose & Design Invariants
 

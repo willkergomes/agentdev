@@ -465,6 +465,15 @@ Three sub-tabs:
     agentdev llm check
     agentdev llm remove custom-t2
     ```
+- **`Team & Personas`** *(manual save, outside auto-refresh)*: Seed built-in worker role presets (`ceo`, `cto`, `cfo`, `pmo`, `product_manager`, `architect`, `developer`, `doc_specialist`, `tester`, `qa`, `project_user_persona`), inspect read-only `SKILL.md` catalogs (`[project]`, `[global]`, `[builtin]`, zero copying into `~/.agentdev/`), run the Advisor (`Recommend Skills & LLM Chain`), and bind roles to workers (omitting `--worker-id` auto-generates `<role-short>-<cosmic-name>`, e.g., `arch-vega`, `dev-europa`).
+  - CLI equivalents:
+    ```powershell
+    agentdev persona presets
+    agentdev persona seed
+    agentdev persona skills --project my-app
+    agentdev persona recommend --role architect --project my-app
+    agentdev worker --role developer
+    ```
 
 ### Workspace 5: `Ecosystem (Graph, Council & Flows)`
 

@@ -88,6 +88,8 @@ class WorkerSnapshot:
     active_task_summary: str | None = None
     is_stale: bool = False
     pid_alive: bool | None = None
+    role_id: str | None = None
+    persona_slug: str | None = None
 
 
 def load_portfolio_snapshot(session: Session) -> list[ProjectSnapshot]:
@@ -293,6 +295,8 @@ def load_workers(session: Session, *, stale_after_seconds: int = 600) -> list[Wo
                 active_task_summary=task_summary,
                 is_stale=is_stale,
                 pid_alive=is_local_pid_alive(w.hostname, w.pid),
+                role_id=w.role_id,
+                persona_slug=w.persona_slug,
             )
         )
     return snapshots

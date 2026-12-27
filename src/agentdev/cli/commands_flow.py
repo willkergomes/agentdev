@@ -8,11 +8,13 @@ from pathlib import Path
 
 from agentdev.application import FlowPlannerService, unlock_worker
 from agentdev.application.flows import FlowRunner
+from agentdev.domain.cosmic_names import generate_cosmic_worker_id
 from agentdev.domain.flows import flow_definition_to_dict
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
+from agentdev.infrastructure.db.models import WorkerORM
 from agentdev.infrastructure.db.repositories_council import FlowRunRepository
-from agentdev.infrastructure.llm import LlamaServerClient
+from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
 
@@ -180,6 +182,46 @@ def cmd_flow_plan(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def register_worker_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register `agentdev worker` CLI options (supports cosmic auto-naming and `--role`)."""
+    worker_p = sub.add_parser("worker", help="Run the background worker daemon loop.")
+    worker_p.add_argument(
+        "--worker-id",
+        default=None,
+        help="Explicit worker ID (omit to auto-generate cosmic `<role>-<body-name>`).",
+    )
+    worker_p.add_argument("--role", default=None, help="Role preset/profile ID (e.g., developer).")
+    worker_p.add_argument("--persona", default=None, help="Optional project persona slug.")
+    worker_p.add_argument("--parallel", type=int, default=1)
+    worker_p.add_argument("--cooldown", type=float, default=20.0)
+    worker_p.add_argument("--window", default=None, help="Active window hours (e.g., 22-6).")
+    worker_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
+    worker_p.add_argument("--model", default="local-model")
+    worker_p.add_argument("--once", action="store_true")
+    worker_p.add_argument("--no-low-priority", action="store_true")
+    worker_p.add_argument(
+        "--console-log",
+        action="store_true",
+        help="Mirror redacted worker and task logs to the console in real time.",
+    )
+    worker_p.add_argument(
+        "--log-level",
+        default="INFO",
+        type=str.upper,
+        choices=("DEBUG", "INFO", "WARNING", "ERROR"),
+        help="Minimum log level for worker/task logs (default: INFO).",
+    )
+    worker_p.add_argument("--unlock", default=None, help="Unlock a stuck worker ID and recover.")
+    worker_p.add_argument("--skip-task", action="store_true", help="Mark stuck task FAILED.")
+    worker_p.add_argument("--force-kill", action="store_true", help="Kill local worker PID tree.")
+    worker_p.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="Override AGENTDEV_HOME directory (default: ~/.agentdev).",
+    )
+
+
 def cmd_worker(args: argparse.Namespace) -> int:
     """Run the background worker daemon loop, or unlock a stuck worker."""
     paths = resolve_agentdev_home(home_override=args.home)
@@ -201,12 +243,26 @@ def cmd_worker(args: argparse.Namespace) -> int:
             print(unlock_res.note)
             return 0
         window = parse_active_window(args.window) if args.window else None
+        factory = create_session_factory(engine)
+        worker_id = (args.worker_id or "").strip()
+        if not worker_id:
+            from sqlalchemy import select
+
+            with factory() as session:
+                existing = list(session.scalars(select(WorkerORM.worker_id)).all())
+            worker_id = generate_cosmic_worker_id(
+                args.role or "developer",
+                existing_ids=existing,
+            )
+            print(f"Auto-assigned cosmic worker ID: {worker_id} (role={args.role or 'developer'})")
         daemon = WorkerDaemon(
-            create_session_factory(engine),
+            factory,
             worktrees_root=paths.worktrees_dir,
             logs_dir=paths.logs_dir,
             config=WorkerConfig(
-                worker_id=args.worker_id,
+                worker_id=worker_id,
+                role_id=args.role.strip().lower() if args.role else None,
+                persona_slug=args.persona.strip() if args.persona else None,
                 parallel_slots=args.parallel,
                 cooldown_seconds=args.cooldown,
                 active_window=window,

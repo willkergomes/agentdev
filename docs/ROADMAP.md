@@ -85,7 +85,7 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - `agentkit` REST provider factory (`GeminiRESTProvider`, `OpenAICompatibleRESTProvider`, `GatewayLlmAdapter`, `build_gateway_for_tier`).
 - CLI (`agentdev llm presets|apply-preset|list|add|remove|check`) and UI control panel (**`Logs & FinOps` → `LLM Tiers & Providers`**).
 
-## Wave 14 (`v0.14.0`) — Worker Roles, Portable `SKILL.md`, Cosmic Auto-Naming & Per-Role LLM Ladders *(Specs Ready)*
+## Wave 14 (`v0.14.0`) — Worker Roles, Portable `SKILL.md`, Cosmic Auto-Naming & Per-Role LLM Ladders *(Completed)*
 - Spec: [`specs/014-worker-roles-skills-and-cosmic-naming-spec.md`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
 - Pure `domain/cosmic_names.py` (`<role-short>-<cosmic-name>`) and `domain/personas.py` (`ceo`, `cto`, `cfo`, `pmo`, `product_manager`, `architect`, `developer`, `doc_specialist`, `tester`, `qa`, `project_user_persona`).
 - Alembic `0006_personas_and_worker_roles`, read-only `SkillLoader` (`project > global > builtin`, zero copying, optional namespacing), `PersonaAdvisorService`, Least-Privilege action guard, `agentdev persona ...` CLI, `--role` on `agentdev worker`, and `Team & Personas` UI panel.

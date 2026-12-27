@@ -34,6 +34,8 @@ class WorkerConfig:
     """Runtime settings for `WorkerDaemon`."""
 
     worker_id: str
+    role_id: str | None = None
+    persona_slug: str | None = None
     parallel_slots: int = 1
     cooldown_seconds: float = 20.0
     poll_interval_seconds: float = 5.0
@@ -120,6 +122,8 @@ class WorkerDaemon:
                         hostname=self._hostname,
                         pid=self._pid,
                         status=status,
+                        role_id=self._config.role_id,
+                        persona_slug=self._config.persona_slug,
                         parallel_slots=self._config.parallel_slots,
                         cooldown_seconds=int(self._config.cooldown_seconds),
                         last_heartbeat_at=now,
@@ -130,6 +134,8 @@ class WorkerDaemon:
                     worker.hostname = self._hostname
                     worker.pid = self._pid
                     worker.status = status
+                    worker.role_id = self._config.role_id
+                    worker.persona_slug = self._config.persona_slug
                     worker.parallel_slots = self._config.parallel_slots
                     worker.cooldown_seconds = int(self._config.cooldown_seconds)
                     worker.last_heartbeat_at = now
@@ -163,6 +169,36 @@ class WorkerDaemon:
             )
             self._log(
                 f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
+            )
+
+    def _apply_role_update(self, command_id: int) -> None:
+        with self._session_factory() as session:
+            row = session.get(ControlCommandORM, command_id)
+            if row is None:
+                return
+            try:
+                payload = json.loads(row.payload_json or "{}")
+            except json.JSONDecodeError:
+                return
+            if not isinstance(payload, dict):
+                return
+            new_role = payload.get("role_id")
+            if not isinstance(new_role, str) or not new_role.strip():
+                return
+            raw_persona = payload.get("persona_slug")
+            persona_slug = (
+                raw_persona.strip()
+                if isinstance(raw_persona, str) and raw_persona.strip()
+                else None
+            )
+            self._config = replace(
+                self._config,
+                role_id=new_role.strip().lower(),
+                persona_slug=persona_slug,
+            )
+            self._log(
+                f"Updated role: role_id={self._config.role_id}, "
+                f"persona_slug={self._config.persona_slug}"
             )
 
     def recover_orphaned_tasks(self) -> int:
@@ -271,6 +307,8 @@ class WorkerDaemon:
                 self._log("Received RESUME command.")
             elif item.status == "APPLIED" and item.command == "UPDATE_CONFIG":
                 self._apply_config_update(item.command_id)
+            elif item.status == "APPLIED" and item.command == "SET_ROLE":
+                self._apply_role_update(item.command_id)
 
         llm_healthy = self._llm.check_health()
 

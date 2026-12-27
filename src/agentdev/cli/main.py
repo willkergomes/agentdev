@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
-import socket
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -29,7 +28,14 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
-from .commands_flow import cmd_flow_list, cmd_flow_plan, cmd_flow_resume, cmd_flow_run, cmd_worker
+from .commands_flow import (
+    cmd_flow_list,
+    cmd_flow_plan,
+    cmd_flow_resume,
+    cmd_flow_run,
+    cmd_worker,
+    register_worker_parser,
+)
 from .commands_goal import (
     cmd_goal_add,
     cmd_goal_import_queue,
@@ -41,6 +47,7 @@ from .commands_goal import (
     register_project_parser,
 )
 from .commands_llm import cmd_llm, register_llm_parser
+from .commands_persona import cmd_persona, register_persona_parser
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
 from .commands_pr import (
     cmd_pr_cleanup,
@@ -226,31 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--skip-health-check", action="store_true")
     _add_home_arg(run_p)
 
-    worker_p = sub.add_parser("worker", help="Run the background worker daemon loop.")
-    worker_p.add_argument("--worker-id", default=f"worker-{socket.gethostname()}")
-    worker_p.add_argument("--parallel", type=int, default=1)
-    worker_p.add_argument("--cooldown", type=float, default=20.0)
-    worker_p.add_argument("--window", default=None, help="Active window hours (e.g., 22-6).")
-    worker_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
-    worker_p.add_argument("--model", default="local-model")
-    worker_p.add_argument("--once", action="store_true")
-    worker_p.add_argument("--no-low-priority", action="store_true")
-    worker_p.add_argument(
-        "--console-log",
-        action="store_true",
-        help="Mirror redacted worker and task logs to the console in real time.",
-    )
-    worker_p.add_argument(
-        "--log-level",
-        default="INFO",
-        type=str.upper,
-        choices=("DEBUG", "INFO", "WARNING", "ERROR"),
-        help="Minimum log level for worker/task logs (default: INFO).",
-    )
-    worker_p.add_argument("--unlock", default=None, help="Unlock a stuck worker ID and recover.")
-    worker_p.add_argument("--skip-task", action="store_true", help="Mark stuck task FAILED.")
-    worker_p.add_argument("--force-kill", action="store_true", help="Kill local worker PID tree.")
-    _add_home_arg(worker_p)
+    register_worker_parser(sub)
 
     ui_p = sub.add_parser("ui", help="Launch the optional Streamlit control plane.")
     ui_p.add_argument("--port", type=int, default=8501)
@@ -264,6 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     register_pr_parser(sub)
     register_llm_parser(sub)
+    register_persona_parser(sub)
 
     return parser
 
@@ -421,6 +405,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_ui(args)
     if args.command == "llm":
         return cmd_llm(args)
+    if args.command == "persona":
+        return cmd_persona(args)
     if args.command == "pr":
         if args.pr_command == "list":
             return cmd_pr_list(args)
