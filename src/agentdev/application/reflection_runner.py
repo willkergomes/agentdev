@@ -224,7 +224,7 @@ class _SanitizedCloudClient(LlamaServerClient):
             model=self.model,
             timeout_seconds=self.timeout_seconds,
             api_key=self._api_key,
-            http_client=self._raw_http_client,
+            http_client=self._http_client,
             default_temperature=params.temperature,
             default_seed=params.seed,
             cache_prompt=self.cache_prompt,

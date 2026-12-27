@@ -263,34 +263,9 @@ def test_llama_client_with_sampling_preserves_httpx_adapter() -> None:
     assert res.text == "t=0.25,s=99"
 
 
-def test_adapt_http_client_and_task_dispatch_branches(tmp_path: Path) -> None:
-    import pytest
-
+def test_task_dispatch_and_gate_name_branches(tmp_path: Path) -> None:
     from agentdev.application.task_dispatch import execute_task
     from agentdev.infrastructure.db.models import TaskORM
-    from agentdev.infrastructure.llm.llama_server import (
-        HttpResponse,
-        _adapt_http_client,
-        _HttpxTransportAdapter,
-    )
-
-    class _NativeTransport:
-        def request(
-            self,
-            method: str,
-            url: str,
-            *,
-            json_body: dict[str, object] | None = None,
-            headers: dict[str, str] | None = None,
-            timeout: float = 30.0,
-        ) -> HttpResponse:
-            return HttpResponse(200, b"{}")
-
-    native = _NativeTransport()
-    assert _adapt_http_client(None) is None
-    assert _adapt_http_client(native) is native
-    with pytest.raises(ValueError, match="Unsupported HTTP method"):
-        _HttpxTransportAdapter(MagicMock()).request("DELETE", "http://example.com")
 
     tc = MagicMock(spec=PythonToolchainAdapter)
     tc.run_coverage_tests.return_value = ToolchainOutcome(ok=True, detail="cov ok")
@@ -346,3 +321,20 @@ def test_adapt_http_client_and_task_dispatch_branches(tmp_path: Path) -> None:
     )
     tc.run_docs_draft.return_value = ToolchainOutcome(ok=True, detail="draft ok")
     assert execute_task(tc, tmp_path, t_doc, llm, dry_run=True)[2] == "docs_draft"
+
+    from agentdev.application.reflection_runner import build_escalation_llm_client
+    from agentdev.domain.models import TierLevel
+
+    assert build_escalation_llm_client(TierLevel.LOCAL, llm, env={}) is llm
+    assert build_escalation_llm_client(TierLevel.CLOUD_FREE, llm, env={}) is None
+    esc_client = build_escalation_llm_client(
+        TierLevel.CLOUD_FREE,
+        llm,
+        env={
+            "AGENTDEV_TIER2_BASE_URL": "https://api.example.com/v1",
+            "AGENTDEV_TIER2_MODEL": "flash-model",
+            "AGENTDEV_TIER2_API_KEY": "secret-key",
+        },
+    )
+    assert isinstance(esc_client, _SanitizedCloudClient)
+    assert esc_client.model == "flash-model"

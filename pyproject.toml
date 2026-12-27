@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "agentkit>=0.5.0",
+    "agentkit>=0.5.1",
     "sqlalchemy>=2.0",
     "alembic>=1.13",
     "pydantic>=2.7",
@@ -44,10 +44,6 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-
-[[tool.mypy.overrides]]
-module = ["agentkit", "agentkit.*"]
-ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "streamlit"

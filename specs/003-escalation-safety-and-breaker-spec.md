@@ -1,11 +1,11 @@
 # Spec 003 — `agentkit` Escalation Ladder, Cloud Safety Gate, AST Auto-Split & Smart Breaker
 
-**Status:** Implemented (`Wave 2B`, baseline `v0.2.0`; de-vendored in `v0.12.0` over `agentkit>=0.5.0`)
+**Status:** Implemented (`Wave 2B`, baseline `v0.2.0`; de-vendored in `v0.12.0` over `agentkit>=0.5.1`)
 
 ## 1. `agentkit` Integration Boundary (`ADR-005`)
 
-- Reuse `agentkit>=0.5.0` subpackages `budget` (`providers`, `retry`, `tiered`), `safety`, and `structured` directly without duplicating quota, circuit-breaker, `llama-server` transport, or PII/secret redaction logic.
-- **No vendoring (`v0.12.0+`):** `src/agentdev/_vendor/` has been completely removed. Local development uses editable install (`pip install -e ..\agentkit --no-deps`); public GitHub Actions CI installs `git+https://github.com/willkergomes/agentkit.git@v0.5.0` before `pip install -e ".[dev]"` until `agentkit` is published on PyPI.
+- Reuse `agentkit>=0.5.1` subpackages `budget` (`providers`, `retry`, `tiered`), `safety`, and `structured` directly without duplicating quota, circuit-breaker, `llama-server` transport, or PII/secret redaction logic.
+- **No vendoring (`v0.12.0+`):** `src/agentdev/_vendor/` has been completely removed. Local development uses editable install (`pip install -e ..\agentkit --no-deps`); public GitHub Actions CI installs `git+https://github.com/willkergomes/agentkit.git@v0.5.1` before `pip install -e ".[dev]"` until `agentkit` is published on PyPI.
 
 ## 2. Per-Tier `ModelGateway` (`src/agentdev/infrastructure/llm/gateway.py`)
 
