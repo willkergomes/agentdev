@@ -474,6 +474,14 @@ Three sub-tabs:
     agentdev persona recommend --role architect --project my-app
     agentdev worker --role developer
     ```
+- **Autonomous Playbook Simulation Room (`agentdev playbook`, `v0.15.0`):** Run bounded multi-role simulations with cosmic IDs, role-based veto checks (`cfo`, `architect`, `qa`), `.jsonl` event logs, and test scenario export — defaulting strictly to `--mode simulate` (read-only in Git):
+  ```powershell
+  agentdev playbook presets
+  agentdev playbook run --preset feature-kickoff --project my-app --duration 15m --max-rounds 3 --max-cost-usd 0.00
+  agentdev playbook list
+  agentdev playbook status 1
+  agentdev playbook report 1 --export-scenarios tests/scenarios_draft.py
+  ```
 
 ### Workspace 5: `Ecosystem (Graph, Council & Flows)`
 

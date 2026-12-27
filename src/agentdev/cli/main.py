@@ -49,6 +49,7 @@ from .commands_goal import (
 from .commands_llm import cmd_llm, register_llm_parser
 from .commands_persona import cmd_persona, register_persona_parser
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
+from .commands_playbook import cmd_playbook, register_playbook_parser
 from .commands_pr import (
     cmd_pr_cleanup,
     cmd_pr_list,
@@ -248,6 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_pr_parser(sub)
     register_llm_parser(sub)
     register_persona_parser(sub)
+    register_playbook_parser(sub)
 
     return parser
 
@@ -407,6 +409,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_llm(args)
     if args.command == "persona":
         return cmd_persona(args)
+    if args.command == "playbook":
+        return cmd_playbook(args)
     if args.command == "pr":
         if args.pr_command == "list":
             return cmd_pr_list(args)

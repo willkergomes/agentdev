@@ -245,6 +245,11 @@ from .models_council import (  # noqa: E402
     PersonaProfileORM,
     ProjectLinkORM,
 )
+from .models_playbooks import (  # noqa: E402
+    PlaybookEventORM,
+    PlaybookRunORM,
+    PlaybookScenarioORM,
+)
 
 __all__ = [
     "AttemptORM",
@@ -258,6 +263,9 @@ __all__ = [
     "LlmCallORM",
     "LlmProfileORM",
     "PersonaProfileORM",
+    "PlaybookEventORM",
+    "PlaybookRunORM",
+    "PlaybookScenarioORM",
     "ProjectLinkORM",
     "ProjectORM",
     "TaskORM",

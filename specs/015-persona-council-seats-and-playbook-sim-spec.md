@@ -1,6 +1,6 @@
 # Spec 015 — Council Persona Seats & Autonomous Playbook Simulation Room
 
-**Status:** Planned (`Wave 15`, target `v0.15.0`)
+**Status:** Implemented (`Wave 15`, `v0.15.0`)
 
 ## 1. Purpose & Design Invariants
 

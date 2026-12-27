@@ -90,7 +90,7 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Pure `domain/cosmic_names.py` (`<role-short>-<cosmic-name>`) and `domain/personas.py` (`ceo`, `cto`, `cfo`, `pmo`, `product_manager`, `architect`, `developer`, `doc_specialist`, `tester`, `qa`, `project_user_persona`).
 - Alembic `0006_personas_and_worker_roles`, read-only `SkillLoader` (`project > global > builtin`, zero copying, optional namespacing), `PersonaAdvisorService`, Least-Privilege action guard, `agentdev persona ...` CLI, `--role` on `agentdev worker`, and `Team & Personas` UI panel.
 
-## Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room *(Specs Ready)*
+## Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room *(Completed)*
 - Spec: [`specs/015-persona-council-seats-and-playbook-sim-spec.md`](../specs/015-persona-council-seats-and-playbook-sim-spec.md).
 - Backward-compatible `PersonaProfile` seats & deterministic veto matrix in `PersonaCouncilService`.
 - Alembic `0007_playbook_runs`, pure `domain/playbooks.py`, squad & playbook presets, checkpointed `PlaybookRunner` defaulting to `--mode simulate` with hard bounds (`goal_criterion`, `max_wall_minutes`, `max_rounds`, `max_cost_micro_usd`), `.jsonl` event logs, scenario capture, and `agentdev playbook ...` CLI.

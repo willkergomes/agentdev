@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from collections.abc import Mapping
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.domain.council import (
     CouncilDeliveryMode,
+    CouncilPosition,
     CouncilStatus,
     CouncilTurnPayload,
     PersonaRole,
@@ -19,6 +21,8 @@ from agentdev.domain.council import (
     evaluate_council_outcome,
 )
 from agentdev.domain.models import TaskState
+from agentdev.domain.personas import get_persona_preset
+from agentdev.domain.playbooks import evaluate_role_veto
 from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.models import ProjectORM
 from agentdev.infrastructure.db.models_council import CouncilSessionORM
@@ -31,6 +35,7 @@ from agentdev.infrastructure.db.repositories_council import (
     CouncilRepository,
     ProjectLinkRepository,
 )
+from agentdev.infrastructure.db.repositories_personas import PersonaProfileRepository
 from agentdev.infrastructure.llm.llama_server import LlamaServerClient
 from agentdev.infrastructure.llm.safety import sanitize_for_cloud
 from agentdev.infrastructure.logging_store import ExecutionLogger
@@ -115,6 +120,12 @@ class PersonaCouncilService:
         cloud_sanitize: bool = False,
         tier: int = 1,
         model: str = "local-model",
+        seat_roles: Mapping[PersonaRole, str] | None = None,
+        max_cost_micro_usd: int = 0,
+        estimated_cost_micro_usd: int = 0,
+        has_test_scenarios: bool = True,
+        max_file_lines: int = 0,
+        domain_import_violation: bool = False,
     ) -> CouncilSessionORM:
         """Execute a bounded Persona Council keeping DB locks strictly short-lived."""
         effective_max_turns = max(2, min(max_turns, 8))
@@ -225,6 +236,30 @@ class PersonaCouncilService:
                 )
             else:
                 payload = fallback
+
+            assigned_role = seat_roles.get(role) if seat_roles else None
+            if assigned_role:
+                with self._session_factory() as session:
+                    profile = PersonaProfileRepository(session).get_by_role_id(assigned_role)
+                if profile is None:
+                    profile = get_persona_preset(assigned_role)
+                veto_reason = evaluate_role_veto(
+                    profile.role_id,
+                    profile.veto_rules,
+                    estimated_cost_micro_usd=estimated_cost_micro_usd,
+                    max_cost_micro_usd=max_cost_micro_usd,
+                    max_file_lines=max_file_lines,
+                    domain_import_violation=domain_import_violation,
+                    has_test_scenarios=has_test_scenarios,
+                )
+                if veto_reason is not None:
+                    payload = replace(
+                        payload,
+                        position=CouncilPosition.BLOCK,
+                        summary=f"[{profile.role_id} VETO] {veto_reason}",
+                    )
+                elif not payload.summary.startswith(f"[{profile.role_id}]"):
+                    payload = replace(payload, summary=f"[{profile.role_id}] {payload.summary}")
 
             turns.append(payload)
 
