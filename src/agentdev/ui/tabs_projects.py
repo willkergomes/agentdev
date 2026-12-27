@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.project_profiler import ProjectProfilerService
+from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import detect_project_venv_python
@@ -17,6 +18,13 @@ from agentdev.ui.loading import button_disabled, ui_loading_guard
 from agentdev.ui.pagination import paginate_sequence
 from agentdev.ui.queries import load_portfolio_snapshot
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
+
+_TIER_LABELS: dict[int, str] = {
+    0: "0 — Tier 0 (Deterministic)",
+    1: "1 — Tier 1 (Local LLM · $0)",
+    2: "2 — Tier 2 (Cloud Free/Budget)",
+    3: "3 — Tier 3 (Frontier · HITL)",
+}
 
 
 def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
@@ -43,7 +51,9 @@ def render_projects_tab(
         st.success(prof_fb)
 
     with factory() as session:
-        prof_slugs = [p.slug for p in load_portfolio_snapshot(session)]
+        portfolio = load_portfolio_snapshot(session)
+    prof_slugs = [p.slug for p in portfolio]
+    tier_by_slug = {p.slug: p.max_tier_allowed for p in portfolio}
 
     pc1, pc2, pc3, pc4 = st.columns([2, 1.5, 1.5, 1.5])
     sel_prof = pc1.selectbox(
@@ -86,6 +96,53 @@ def render_projects_tab(
                 f"Profiled {len(res_list)} project(s) · new links created: {total_links}"
             )
         st.rerun()
+
+    with st.container(border=True):
+        st.markdown("**Project Escalation Policy (`max_tier_allowed`)**")
+        t1, t2, t3 = st.columns([2, 2.5, 1.5])
+        sel_tier_slug = t1.selectbox(
+            "Project",
+            prof_slugs or ["(none)"],
+            key="tier_edit_slug",
+            format_func=lambda s: f"{s} (T{tier_by_slug[s]})" if s in tier_by_slug else s,
+            label_visibility="collapsed",
+        )
+        cur_tier = min(3, max(0, int(tier_by_slug.get(sel_tier_slug, 1))))
+        new_tier = int(
+            t2.selectbox(
+                "Max tier",
+                options=[0, 1, 2, 3],
+                index=cur_tier,
+                format_func=lambda v: _TIER_LABELS.get(int(v), str(v)),
+                key=f"tier_edit_val_{sel_tier_slug}",
+                label_visibility="collapsed",
+            )
+        )
+        if t3.button(
+            "Save Max Tier",
+            disabled=button_disabled(st, not prof_slugs),
+            use_container_width=True,
+            key="save_max_tier_btn",
+        ):
+            with ui_loading_guard(st, f"Updating max tier for '{sel_tier_slug}' to T{new_tier}..."):
+
+                def _update_tier() -> None:
+                    with factory() as session:
+                        ProjectRepository(session).update_max_tier(sel_tier_slug, new_tier)
+                        session.commit()
+
+                run_with_sqlite_retry(_update_tier)
+                st.session_state["profile_last_feedback"] = (
+                    f"Updated `{sel_tier_slug}` max_tier_allowed -> `T{new_tier}` "
+                    "(effective on next task)."
+                )
+            st.rerun()
+        if new_tier >= 2:
+            st.caption(
+                "Tier 2/3 requires `AGENTDEV_TIER2_*` / `AGENTDEV_TIER3_*` env vars and mandatory "
+                "`sanitize_for_cloud` redaction. Tier 3 still requires HITL approval when "
+                "`tier3_auto_budget_micro_usd == 0`."
+            )
 
     with st.expander("Register New Repository"), st.form("register_project_form"):
         slug = st.text_input("Slug")

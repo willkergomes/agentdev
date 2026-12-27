@@ -59,6 +59,18 @@ class ProjectRepository:
             stmt = stmt.where(ProjectORM.active.is_(True))
         return list(self._session.scalars(stmt).all())
 
+    def update_max_tier(self, slug: str, max_tier_allowed: int) -> ProjectORM | None:
+        """Update `max_tier_allowed` (0..3) for `slug`; return updated ORM or None if missing."""
+        tier = int(max_tier_allowed)
+        if not 0 <= tier <= 3:
+            raise ValueError("max_tier_allowed must be between 0 and 3.")
+        project = self.get_by_slug(slug)
+        if project is None:
+            return None
+        project.max_tier_allowed = tier
+        self._session.flush()
+        return project
+
     def deactivate(self, slug: str) -> bool:
         """Mark a project inactive; returns False if not found."""
         project = self.get_by_slug(slug)

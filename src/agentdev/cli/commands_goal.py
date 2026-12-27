@@ -88,6 +88,41 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     links_p.add_argument("--project", default=None, help="Filter by project slug.")
     _add_home(links_p)
 
+    tier_p = proj_sub.add_parser(
+        "set-tier",
+        help="Update max_tier_allowed (0-3) for a registered project.",
+    )
+    tier_p.add_argument("slug", help="Registered project slug.")
+    tier_p.add_argument("max_tier", type=int, choices=(0, 1, 2, 3), help="Allowed tier ceiling.")
+    _add_home(tier_p)
+
+
+def cmd_project_set_tier(args: argparse.Namespace) -> int:
+    """Update `max_tier_allowed` (0..3) for a registered project."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            updated = ProjectRepository(session).update_max_tier(args.slug, args.max_tier)
+            if updated is None:
+                print(f"Error: unknown project slug '{args.slug}'.")
+                return 1
+            session.commit()
+            print(
+                f"Updated project '{updated.slug}' max_tier_allowed -> "
+                f"T{updated.max_tier_allowed}"
+            )
+            return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+
 
 def cmd_project_add(args: argparse.Namespace) -> int:
     """Register a local repository and optionally run smart profiling + auto-linking."""

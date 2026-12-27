@@ -37,6 +37,7 @@ from .commands_goal import (
     cmd_project_add,
     cmd_project_list,
     cmd_project_profile,
+    cmd_project_set_tier,
     register_project_parser,
 )
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
@@ -374,6 +375,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_project_add(args)
         if args.project_command == "profile":
             return cmd_project_profile(args)
+        if args.project_command == "set-tier":
+            return cmd_project_set_tier(args)
         if args.project_command == "link":
             return cmd_project_link(args)
         if args.project_command == "links":

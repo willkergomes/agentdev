@@ -431,13 +431,14 @@ If `~/.agentdev/state.db` has not been initialized yet, the UI displays a warnin
 
 Three focused sub-tabs:
 - **`Live Queue & Subtasks`:** SQL-paginated queue across all tasks with **Project** & **State** filters and a collapsible **`Cancel a Goal`** control.
-- **`Registered Projects`:** Portfolio table (including `toolchain`, `tech_stack`, and `purpose`), **`Re-profile Selected` / `Re-profile All`** controls (with optional `Enrich with LLM` checkbox), and a collapsible **`Register New Repository`** form with `.venv` auto-detection and **`Auto-profile repo & detect links`** enabled by default.
+- **`Registered Projects`:** Portfolio table (including `toolchain`, `tech_stack`, and `purpose`), **`Re-profile Selected` / `Re-profile All`** controls (with optional `Enrich with LLM` checkbox), **`Project Escalation Policy (max_tier_allowed)`** (`0`–`3`, effective on the next task without restarting workers), and a collapsible **`Register New Repository`** form with `.venv` auto-detection and **`Auto-profile repo & detect links`** enabled by default.
   - Read-only Tier 0 profiling reads `pyproject.toml`, `requirements*.txt`, `package.json`, `pom.xml`/`build.gradle*`, `Dockerfile`, and `README.md` (zero worktrees created), enriches SVG tooltips on **Virtual Office (2D)** and **Dependency Graph**, and auto-creates bidirectional `project_links` (`depends_on`, `shares_spec`) safely.
   - CLI equivalents:
     ```powershell
     agentdev project add my-app --path D:\Projects\my-app --auto-profile
     agentdev project profile --all
     agentdev project profile my-app --with-llm --cloud
+    agentdev project set-tier my-app 2
     ```
 - **`Deliveries & PRs`:** Paginated `git_deliveries` table (`commits_count`, `pushed`, `status`, `pr_url`) with spinner & persistent feedback:
   - **`Reconcile Open PRs & Cleanup`:** Checks every `PR_OPEN` delivery on GitHub (`gh` CLI or `AGENTDEV_GITHUB_PAT`). When a PR is `MERGED` or `CLOSED`, removes the isolated worktree, deletes the local `agentdev/*` branch, and updates delivery/goal status (`MERGED_CLEANED` / `CLOSED_CLEANED`). Leaves `OPEN` and `UNKNOWN` deliveries untouched.

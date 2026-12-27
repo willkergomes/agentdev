@@ -133,6 +133,38 @@ def test_cli_project_add_list_and_errors(
     assert "lang=pt-BR" in list_out
     assert "max_tier=2" in list_out
 
+    assert main(["project", "set-tier", "demo", "3", "--home", str(home)]) == 0
+    assert "max_tier_allowed -> T3" in capsys.readouterr().out
+    assert main(["project", "set-tier", "missing", "1", "--home", str(home)]) == 1
+    assert "unknown project slug" in capsys.readouterr().out
+    uninit = tmp_path / "uninit-home"
+    assert main(["project", "set-tier", "demo", "1", "--home", str(uninit)]) == 1
+    assert "not initialized" in capsys.readouterr().out
+    assert main(["logs", "--list", "--home", str(uninit)]) == 0
+    assert "workers:" in capsys.readouterr().out.lower()
+    assert main(["logs", "--worker", "w1", "--home", str(uninit)]) == 0
+    assert "no log entries" in capsys.readouterr().out.lower()
+    assert main(["logs", "--task", "1", "--home", str(uninit)]) == 0
+    assert "no log entries" in capsys.readouterr().out.lower()
+    assert main(["goal", "list", "--home", str(uninit)]) == 0
+    assert "no goals" in capsys.readouterr().out.lower()
+
+    from agentdev.infrastructure.db import create_session_factory, init_database
+    from agentdev.infrastructure.db.repositories import ProjectRepository
+
+    engine = init_database(home / "state.db")
+    try:
+        with create_session_factory(engine)() as session:
+            repo = ProjectRepository(session)
+            assert repo.update_max_tier("demo", 0) is not None
+            assert repo.update_max_tier("missing", 1) is None
+            with pytest.raises(ValueError, match="between 0 and 3"):
+                repo.update_max_tier("demo", 4)
+            with pytest.raises(ValueError, match="between 0 and 3"):
+                repo.update_max_tier("demo", -1)
+    finally:
+        engine.dispose()
+
 
 def test_architecture_guardrail_module_line_limit() -> None:
     py_files = sorted(SRC_ROOT.rglob("*.py"))
