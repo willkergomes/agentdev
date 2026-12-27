@@ -485,10 +485,11 @@ Three sub-tabs:
 
 ### Workspace 5: `Ecosystem (Graph, Council & Flows)`
 
-Three focused sub-tabs (`auto_refresh=False`):
+Four focused sub-tabs (`auto_refresh=False`):
 - **`Dependency Graph`:** Pure SVG directed graph, **Add Project Link** form, and paginated links table with **Delete Link**.
 - **`Persona Council`:** Configure & run bounded cross-project debates (auto-discovers peers when consult list is empty) and inspect/apply paginated sessions (`PLANNED` or `READY` goals).
 - **`Flow Builder`:** Propose validated cross-project flow JSON (Tier 0 deterministic or LLM with secret-safe cloud sanitization & automatic `HITL_GATE`), preview, **Save Flow JSON** (e.g., `flows/evolve-agentkit.json`), or **Run Flow Now**.
+- **`Playbook Studio` (`v0.16.0`):** Launch bounded multi-role simulations strictly in `simulate` mode (instant Tier 0 or queued via `RUN_PLAYBOOK` IPC to the background worker), inspect paginated turns and captured test scenarios, compare any two runs side-by-side in the **A/B Model-Stack Benchmark Comparator** (exact integer `micro_usd` deltas), and materialize captured scenarios into `PLANNED` goals via explicit HITL confirmation.
 
 ---
 

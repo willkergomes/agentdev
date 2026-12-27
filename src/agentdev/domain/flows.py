@@ -69,6 +69,9 @@ class OfficeAgentAvatar:
     target_slug: str | None
     speech_bubble: str
     mood: str
+    role_badge: str = ""
+    cosmic_scale: str = ""
+    tooltip_detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,7 @@ class OfficeSnapshot:
     recent_messages: tuple[str, ...]
     blocked_total: int
     updated_at_label: str
+    playbook_status_banner: str = ""
 
 
 def validate_flow_definition(raw: Mapping[str, Any]) -> FlowDefinition:

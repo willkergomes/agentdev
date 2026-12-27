@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.15.0` (Council Persona Seats, deterministic veto matrix & Playbook Simulation Room complete)
+- **Version:** `0.16.0` (Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **Wave 16 (`agentdev v0.16.0`)** — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry.
+- **Next Milestone:** **Wave 17 (`agentdev v1.0.0`)** — Public Stability & Multi-Language Validation (`pipx`, OS schedulers, 2nd `ToolchainAdapter`).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -49,12 +49,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 14A (`v0.14.0`–`v0.16.0` Specs & Cold Study):** Archived design study in [`docs/vault/`](vault/README.md), added `ADR-011` and `ADR-012`, created executable specs [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md), [`015`](../specs/015-persona-council-seats-and-playbook-sim-spec.md), and [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md), and re-sequenced roadmap to `Wave 17 (v1.0.0)`.
 - [x] **Wave 14B (`v0.14.0`) — Worker Roles, `SKILL.md` Loader, Cosmic Naming & Per-Role LLM Ladders:** Pure `domain/cosmic_names.py` & `domain/personas.py`, Alembic `0006_personas_and_worker_roles`, `PersonaProfileRepository`/`Cache`, read-only `SkillLoader` (`project > global > builtin`, zero copying), `PersonaAdvisorService`, `SET_ROLE` IPC, `--role` cosmic auto-naming on `agentdev worker`, `agentdev persona` CLI, and `Logs & FinOps -> Team & Personas` UI tab. Spec: [`014`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
 - [x] **Wave 15 (`v0.15.0`) — Council Persona Seats & Autonomous Playbook Simulation Room:** Pure `domain/playbooks.py` (4 playbook + 3 squad presets, `evaluate_role_veto`), Alembic `0007_playbook_runs`, `PlaybookRepository`, backward-compatible `seat_roles` + veto matrix in `PersonaCouncilService`, `PlaybookRunner` (default `--mode simulate`, stop bounds, `.jsonl` logs, scenario export), and `agentdev playbook` CLI. Spec: [`015`](../specs/015-persona-council-seats-and-playbook-sim-spec.md).
-- [ ] **Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry:** Spec [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
+- [x] **Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry:** Cosmic role badges & Playbook status pill in pure-SVG `Virtual Office (2D)`, `RUN_PLAYBOOK` background IPC command, pure `ui/playbook_state.py` (SQL pagination, exact integer `micro_usd` A/B comparator, HITL materialize-to-`PLANNED`), and `Ecosystem -> Playbook Studio` UI tab. Spec: [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
 - [ ] **Wave 17 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 92 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 144 passed (`82.18%` coverage).
-- `python -m agentdev --version` — `agentdev 0.15.0`.
+- `mypy src` — passed (strict mode, 0 issues in 94 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 147 passed (`82.95%` coverage).
+- `python -m agentdev --version` — `agentdev 0.16.0`.

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
 from agentdev.application.delivery import DeliveryLifecycleService
+from agentdev.application.playbook_report import execute_playbook_control_command
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sqlite_retry
@@ -309,6 +310,14 @@ class WorkerDaemon:
                 self._apply_config_update(item.command_id)
             elif item.status == "APPLIED" and item.command == "SET_ROLE":
                 self._apply_role_update(item.command_id)
+            elif item.status == "APPLIED" and item.command == "RUN_PLAYBOOK":
+                pb_id = execute_playbook_control_command(
+                    self._session_factory,
+                    item.command_id,
+                    logs_dir=self._logs_dir,
+                    global_skills_dir=self._logs_dir.parent / "skills" if self._logs_dir else None,
+                )
+                self._log(f"Executed RUN_PLAYBOOK command #{item.command_id} -> run #{pb_id}")
 
         llm_healthy = self._llm.check_health()
 

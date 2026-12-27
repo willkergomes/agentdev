@@ -13,6 +13,7 @@ from agentdev.domain.flows import OfficeAgentAvatar, OfficeSnapshot, OfficeStati
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import ProjectORM, TaskORM, WorkerORM
 from agentdev.infrastructure.db.repositories_council import CouncilRepository
+from agentdev.ui.playbook_state import build_playbook_status_banner, resolve_cosmic_badge
 
 _ACTIVE_STATES = frozenset(
     {
@@ -104,6 +105,7 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
             mood = "paused" if w.status == "PAUSED" else "idle"
             bubble = "Paused" if w.status == "PAUSED" else "Coffee break"
 
+        badge, scale, _color = resolve_cosmic_badge(w.role_id)
         avatars.append(
             OfficeAgentAvatar(
                 agent_id=w.worker_id,
@@ -113,6 +115,9 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
                 target_slug=target_slug,
                 speech_bubble=bubble,
                 mood=mood,
+                role_badge=badge,
+                cosmic_scale=scale,
+                tooltip_detail=f"role={w.role_id or 'default'} | scale={scale}",
             )
         )
 
@@ -161,6 +166,7 @@ def build_office_snapshot(session: Session) -> OfficeSnapshot:
         recent_messages=tuple(recent_messages),
         blocked_total=blocked_total,
         updated_at_label=datetime.now().strftime("%H:%M:%S"),
+        playbook_status_banner=build_playbook_status_banner(session),
     )
 
 
@@ -187,6 +193,14 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
         '<text x="936" y="29" text-anchor="end" font-size="11" fill="#64748b">'
         "Hover any zone, desk, or avatar for full details</text>",
     ]
+    if snapshot.playbook_status_banner:
+        parts.append(
+            '<g class="tip"><title>Latest autonomous Playbook simulation status</title>'
+            '<rect x="608" y="8" width="150" height="24" rx="12" fill="#312e81" '
+            'stroke="#818cf8" stroke-width="1"/>'
+            '<text x="683" y="24" text-anchor="middle" font-size="9" fill="#e0e7ff">'
+            f"{esc(_short(snapshot.playbook_status_banner, 28))}</text></g>"
+        )
 
     zones = (
         (
@@ -346,10 +360,18 @@ def render_office_svg(snapshot: OfficeSnapshot) -> str:
         cx = base_x + (idx % 3) * 86
         cy = base_y + (idx // 3) * 56
         cls = ' class="pulse"' if av.mood == "alert" else ""
-        av_tip = f"{av.label} ({av.role}) | Zone: {av.zone} | {av.speech_bubble}"
+        detail_suffix = f" | {av.tooltip_detail}" if av.tooltip_detail else ""
+        av_tip = f"{av.label} ({av.role}) | Zone: {av.zone} | {av.speech_bubble}{detail_suffix}"
+        badge_txt = (
+            f'<text x="{cx}" y="{cy + 4}" text-anchor="middle" font-size="9" '
+            f'font-weight="700" fill="#0f172a">{esc(av.role_badge[:4])}</text>'
+            if av.role_badge
+            else ""
+        )
         parts.append(
             f'<g class="tip"><title>{esc(av_tip)}</title>'
             f'<circle cx="{cx}" cy="{cy}" r="18" fill="{color}"{cls}/>'
+            f"{badge_txt}"
             f'<text x="{cx}" y="{cy + 32}" text-anchor="middle" font-size="11">'
             f"{esc(_short(av.label, 14))}</text>"
             f'<text x="{cx}" y="{cy + 46}" text-anchor="middle" font-size="9" fill="#94a3b8">'

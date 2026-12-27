@@ -95,7 +95,7 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Backward-compatible `PersonaProfile` seats & deterministic veto matrix in `PersonaCouncilService`.
 - Alembic `0007_playbook_runs`, pure `domain/playbooks.py`, squad & playbook presets, checkpointed `PlaybookRunner` defaulting to `--mode simulate` with hard bounds (`goal_criterion`, `max_wall_minutes`, `max_rounds`, `max_cost_micro_usd`), `.jsonl` event logs, scenario capture, and `agentdev playbook ...` CLI.
 
-## Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry *(Specs Ready)*
+## Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry *(Completed)*
 - Spec: [`specs/016-playbook-studio-ui-and-ab-telemetry-spec.md`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
 - Cosmic avatars, role badges, and live playbook room status in pure-SVG `Virtual Office (2D)`.
 - `Playbook Studio` UI view with cast/squad picker, live simulation runner, captured test scenarios table, A/B model-stack benchmark comparator (`micro_usd`, latency, convergence), and HITL materialize-to-queue control.

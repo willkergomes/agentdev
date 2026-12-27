@@ -107,6 +107,16 @@ class ControlCommandService:
                 return "REJECTED", "Expected non-empty string role_id."
             return "APPLIED", f"Assigned role '{role_id.strip().lower()}'."
 
+        if cmd == "RUN_PLAYBOOK":
+            preset = payload.get("preset")
+            definition = payload.get("definition")
+            if not (
+                (isinstance(preset, str) and preset.strip())
+                or isinstance(definition, dict)
+            ):
+                return "REJECTED", "Expected non-empty 'preset' or 'definition' dict."
+            return "APPLIED", "Queued Playbook simulation command."
+
         if cmd == "APPROVE_TIER_ESCALATION":
             task_id = payload.get("task_id")
             target_tier = payload.get("target_tier")

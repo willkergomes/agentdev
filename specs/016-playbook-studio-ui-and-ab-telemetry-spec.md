@@ -1,6 +1,6 @@
 # Spec 016 — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry
 
-**Status:** Planned (`Wave 16`, target `v0.16.0`)
+**Status:** Implemented (`Wave 16`, `v0.16.0`)
 
 ## 1. Purpose & Design Invariants
 

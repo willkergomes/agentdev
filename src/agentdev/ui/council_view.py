@@ -24,6 +24,7 @@ from agentdev.ui.graph_state import (
     render_project_graph_svg,
 )
 from agentdev.ui.loading import button_disabled, ui_loading_guard
+from agentdev.ui.playbook_view import render_playbook_studio_tab
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
@@ -48,8 +49,8 @@ def render_graph_and_council_page(
         snapshot = build_project_graph_snapshot(session)
         slugs = [n.slug for n in snapshot.nodes]
 
-    tab_graph, tab_council, tab_flow = st.tabs(
-        ["Dependency Graph", "Persona Council", "Flow Builder"]
+    tab_graph, tab_council, tab_flow, tab_playbook = st.tabs(
+        ["Dependency Graph", "Persona Council", "Flow Builder", "Playbook Studio"]
     )
 
     with tab_graph:
@@ -336,3 +337,6 @@ def render_graph_and_council_page(
                     st.success(f"Flow #{run_obj.id} started -> status `{run_obj.status}`.")
         else:
             st.info("Register at least two projects to propose a cross-project flow.")
+
+    with tab_playbook:
+        render_playbook_studio_tab(st, factory, logs_dir, logs_dir.parent / "skills")
