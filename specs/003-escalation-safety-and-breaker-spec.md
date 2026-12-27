@@ -1,22 +1,21 @@
 # Spec 003 — `agentkit` Escalation Ladder, Cloud Safety Gate, AST Auto-Split & Smart Breaker
 
-**Status:** Implemented (`Wave 2B`, baseline `v0.2.0`)
+**Status:** Implemented (`Wave 2B`, baseline `v0.2.0`; de-vendored in `v0.12.0` over `agentkit>=0.5.0`)
 
 ## 1. `agentkit` Integration Boundary (`ADR-005`)
 
-- Reuse `agentkit v0.4.0+` subpackages `budget`, `safety`, and `structured` without duplicating quota, circuit-breaker, or PII/secret redaction logic.
-- **Public CI self-containment:** vendored into `src/agentdev/_vendor/agentkit/` via `agentkit`'s `tools/vendor.py` (with `VENDOR_MANIFEST.json` SHA-256 checksums), while allowing local editable installs (`pip install -e ..\agentkit`) until `wenna-agentkit` is published on PyPI.
-- Guardrail exemption note: vendored files under `src/agentdev/_vendor/` are excluded from the `<= 450` lines/module edit ceiling (they are external upstream code tracked by checksum).
+- Reuse `agentkit>=0.5.0` subpackages `budget` (`providers`, `retry`, `tiered`), `safety`, and `structured` directly without duplicating quota, circuit-breaker, `llama-server` transport, or PII/secret redaction logic.
+- **No vendoring (`v0.12.0+`):** `src/agentdev/_vendor/` has been completely removed. Local development uses editable install (`pip install -e ..\agentkit --no-deps`); public GitHub Actions CI installs `git+https://github.com/willkergomes/agentkit.git@v0.5.0` before `pip install -e ".[dev]"` until `agentkit` is published on PyPI.
 
 ## 2. Per-Tier `ModelGateway` (`src/agentdev/infrastructure/llm/gateway.py`)
 
-- Instantiate **one `BudgetRouter` per LLM tier** (`Tier 1`, `Tier 2`, `Tier 3`) sharing a single `SQLiteQuotaLedger` under `<AGENTDEV_HOME>/quota_ledger.db`.
+- Thin domain adapter delegating strict per-tier routing to `agentkit.budget.TieredBudgetRouter` + `TierLaneConfig` over a single shared `SQLiteQuotaLedger` under `<AGENTDEV_HOME>/quota_ledger.db`, with a `_CloudPromptSanitizer` hook wrapping `agentkit.safety.sanitize_for_cloud`.
 - **Critical invariant:** a transient infrastructure error in Tier 1 (`llama-server` timeout/connect/5xx) MUST NEVER jump silently into Tier 2/3 paid cloud profiles. Cross-tier escalation occurs only via `ReflectionPolicy` in `domain/escalation.py`.
-- Tier 1 `RouterConfig` sets `reservation_ttl_sec = 300.0` so reservations survive unattended `180s+` local calls.
+- Tier 1 `RouterConfig` sets `reservation_ttl_sec = 300.0` so reservations survive unattended `180s+` local calls (`120.0` for cloud tiers).
 
 ## 3. Cloud Safety Gate (`src/agentdev/infrastructure/llm/safety.py`)
 
-Every prompt leaving the local machine (Tier 2 or Tier 3) MUST pass through:
+Thin re-export facade over `agentkit.safety` (`CodeAndEnvRedactor`, `CloudSanitizationResult`, `build_code_input_guard`, `sanitize_for_cloud`). Every prompt leaving the local machine (Tier 2 or Tier 3) MUST pass through:
 1. **`CodeAndEnvRedactor`** (custom `TextRedactor` layered alongside `agentkit.safety.default_redactors()`):
    - Database DSNs with embedded credentials (`postgresql://user:pass@host`, `mysql://...`, `redis://...`)
    - AWS access keys (`AKIA[0-9A-Z]{16}`)

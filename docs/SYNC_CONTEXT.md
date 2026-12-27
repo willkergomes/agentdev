@@ -3,16 +3,16 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.11.0` (Increment 3 — FIM `/infill` & Live GPU/Slots Sidebar Telemetry complete)
+- **Version:** `0.12.0` (De-Vendoring & `agentkit v0.5.0` migration complete)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **`v1.0.0`** — Public packaging (`pipx`), `wenna-agentkit v0.5.0+` promotion, OS scheduler templates, and second `ToolchainAdapter`.
+- **Next Milestone:** **`agentkit v0.5.1`** (`HttpTransport` signature check + PEP 561 `py.typed`), then **`agentdev v1.0.0`** (PyPI/`pipx`, OS scheduler templates, second `ToolchainAdapter`).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
 - **`ADR-002`:** Process separation (`agentdev worker` <-> SQLite WAL via SQLAlchemy 2.0 + Alembic <-> `agentdev ui` Streamlit) and integer `micro_usd` cost accounting.
 - **`ADR-003`:** Centralized runtime state and `git worktree`s under `~/.agentdev/` (`AGENTDEV_HOME` override); never dirty registered repos.
 - **`ADR-004`:** Hybrid code editing (AST docstring injection / isolated new files / `SEARCH/REPLACE` without line numbers) and Smart Circuit Breaker (infrastructure vs. capability failure taxonomy).
-- **`ADR-005`:** `agentkit v0.4.0+` integration via local editable install in dev + selective vendoring for public CI until `wenna-agentkit` is published on PyPI; English open-source codebase/UI/docs with per-project prompt/output language configuration.
+- **`ADR-005`:** Direct `agentkit>=0.5.0` dependency (zero vendoring; editable in local dev, GitHub tag `v0.5.0` in CI until PyPI publication); English open-source codebase/UI/docs with per-project prompt/output language configuration.
 
 ## Wave Checklist
 - [x] **Wave 0 (`v0.0.1`):** Bootstrap, `.gitignore`, `pyproject.toml`, `AGENTS.md`, `.agents/`, `docs/` Hot/Warm/Cold, GitHub Actions CI, Clean Architecture skeleton, CLI skeleton (`init`/`status`/`--version`), guardrail unit tests.
@@ -38,11 +38,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Turbo `LlamaServerClient` (`v0.9.0`):** `cache_prompt: true` + `cached_input_tokens` telemetry, `response_format` (`json_schema`/`json_object`) with HTTP `400`/`422` fallback, `/props` + `/tokenize` real context-budget detection, `stop` sequences for docstrings, and `build_retry_llm_client` (`seed`/`temperature` escalation on retries).
 - [x] **Smart Child Tasks (`v0.10.0`):** Symbol-scoped `coverage-tests` (unique `test_auto_<stem>_<sym>.py`), oversized-scope splitting for `coverage-tests`/`bugfix`/`refactor`, `symbols:` scoping prefix, and `try_split_failed_task()` fallback before marking a multi-symbol `.py` task `FAILED`.
 - [x] **FIM `/infill` & Live GPU/Slots Telemetry (`v0.11.0`):** `LlamaServerClient.infill()` + optional `AGENTDEV_USE_FIM=1` mode for `docstrings` (transparent fallback to `chat()`), `get_live_telemetry()` (`/props` + `/slots`), pure `ui/telemetry.py`, and live **`Local LLM / GPU`** sidebar card.
-- [ ] **Wave 5 (`v1.0.0`):** Public packaging (`pipx`), `wenna-agentkit v0.5.0+`, OS scheduler templates, second `ToolchainAdapter`.
+- [x] **De-Vendoring & `agentkit v0.5.0` Migration (`v0.12.0`):** Removed `src/agentdev/_vendor/` (31 files, ~6K lines), pinned CI to `agentkit@v0.5.0`, reduced `llama_server.py`/`safety.py` to thin facades (with temporary `_HttpxTransportAdapter`), delegated `TieredModelGateway` to `TieredBudgetRouter`, and delegated `build_retry_llm_client` to `RetrySamplingPolicy` + `_SanitizedCloudClient.with_sampling()`.
+- [ ] **Wave 10 (`v1.0.0`):** Public packaging (`pipx`), remove temporary `agentkit v0.5.0` shims after `v0.5.1`, OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
-- `pip install -e ".[dev]" --no-deps` — `agentdev-0.5.0` (zero warnings).
+- `pip show agentkit` — `agentkit 0.5.0` (editable from `D:\Projects\api\agentkit`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 47 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 75 passed (`83.95%` coverage).
-- `python -m agentdev --version` — `agentdev 0.5.0`.
+- `mypy src` — passed (strict mode, 0 issues in 73 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 124 passed (`80.05%` coverage).
+- `python -m agentdev --version` — `agentdev 0.12.0`.

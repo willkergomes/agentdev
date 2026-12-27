@@ -52,19 +52,24 @@ Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_C
 - Global full-screen UI loading overlay & button lock (`ui/loading.py`, extracted `ui/tabs_projects.py`).
 - Parameterized worker console logging (`--console-log`, `--log-level {DEBUG,INFO,WARNING,ERROR}`).
 
-## Wave 6 (`v0.9.0`) — Turbo `LlamaServerClient` *(Increment 1)*
+## Wave 6 (`v0.9.0`) — Turbo `LlamaServerClient` *(Completed)*
 - `cache_prompt: true` + `timings.cache_n` persisted into `LlmCallORM.cached_input_tokens`.
 - Constrained decoding (`response_format: json_schema`) with automatic single fallback on HTTP `400`/`422`.
 - `/props` + `/tokenize` real context-budget detection (triggering AST split before context overflow).
 - `stop` sequences for docstrings and deterministic-to-exploratory `seed`/`temperature` retry escalation.
 
-## Wave 7 (`v0.10.0`) — Smart Child Tasks *(Increment 2)*
+## Wave 7 (`v0.10.0`) — Smart Child Tasks *(Completed)*
 - AST/symbol child task splitting for `coverage-tests`, `CAPACITY_REASONING` split-before-escalate/block in `bugfix`/`refactor`, and Map-Reduce `docs-draft`.
 
-## Wave 8 (`v0.11.0`) — FIM (`/infill`) & Live GPU Telemetry *(Increment 3)*
+## Wave 8 (`v0.11.0`) — FIM (`/infill`) & Live GPU Telemetry *(Completed)*
 - Optional Fill-In-the-Middle (`/infill`) mode for `docstrings` (compatible with `Qwen2.5-Coder`).
 - Live `llama-server` `/slots` GPU, KV cache, and tokens/s telemetry in the UI Sidebar & Virtual Office.
 
-## Wave 9 (`v1.0.0`) — Public Stability & Multi-Language Validation
-- PyPI / `pipx install agentdev` packaging, `wenna-agentkit v0.5.0+` promotion (reusable `LlamaServerClient` turbo primitives, retry sampling, token-budget guard, JSON schema fallback), Windows Task Scheduler & Linux `systemd` templates.
+## Wave 9 (`v0.12.0`) — De-Vendoring & `agentkit v0.5.0` Migration *(Completed)*
+- Removed `src/agentdev/_vendor/` completely (~6K lines deleted) and declared `"agentkit>=0.5.0"` in `pyproject.toml` (CI pinned to `git+https://github.com/willkergomes/agentkit.git@v0.5.0`).
+- Converted `llama_server.py` and `safety.py` into thin facades over `agentkit` (temporary `_HttpxTransportAdapter` until `agentkit v0.5.1`).
+- Refactored `TieredModelGateway` over `agentkit.budget.TieredBudgetRouter` and `build_retry_llm_client` over `RetrySamplingPolicy` (preserving `_SanitizedCloudClient.with_sampling()`).
+
+## Wave 10 (`v1.0.0`) — Public Stability & Multi-Language Validation
+- PyPI / `pipx install agentdev` packaging, remove temporary shims after `agentkit v0.5.1+` (`HttpTransport` signature check + PEP 561 `py.typed`), Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
