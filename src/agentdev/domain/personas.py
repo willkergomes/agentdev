@@ -218,6 +218,22 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         council_seat="MAINTAINER",
         veto_rules=("missing_test_evidence",),
     ),
+    "designer": PersonaProfile(
+        role_id="designer",
+        short_prefix="ux",
+        display_name="UI/UX Designer",
+        cosmic_scale=CosmicScale.STAR,
+        mission=(
+            "Audit live UI layouts, responsiveness, contrast, and brand/UX consistency "
+            "via Playwright captures and VLM visual inspection."
+        ),
+        allowed_actions=_READ_ONLY_ACTIONS,
+        allowed_task_types=("context", "ui-audit", "docs-draft"),
+        suggested_skills=("ui-visual-audit-playwright", "ux-acceptance"),
+        default_llm_chain=("local-vlm", "gemini-t2-flash"),
+        max_tier=2,
+        council_seat="PROPOSER",
+    ),
     "project_user_persona": PersonaProfile(
         role_id="project_user_persona",
         short_prefix="usr",

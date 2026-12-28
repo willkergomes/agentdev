@@ -45,6 +45,7 @@ def execute_coverage_tests(
     path_policy: ProtectedPathPolicy,
     sanitized_env: dict[str, str],
     allowed_symbols: frozenset[str] | None = None,
+    rules_context: str = "",
     max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
 ) -> tuple[bool, str, tuple[Path, ...], tuple[LlmInvocationResult, ...]]:
     """Discover uncovered functions via `pytest-cov` and generate verified unit tests."""
@@ -112,9 +113,14 @@ def execute_coverage_tests(
             "You are a QA engineer specializing in pytest. Return ONLY valid self-contained "
             "Python unit test code covering the uncovered functions listed."
         )
+        rules_block = (
+            f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
+            if rules_context.strip()
+            else ""
+        )
         user_prompt = (
             f"Target file ({target_rel}):\n```python\n{source_text}\n```\n\n"
-            f"Uncovered functions: {', '.join(uncovered)}"
+            f"Uncovered functions: {', '.join(uncovered)}{rules_block}"
         )
         llm_res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
         if not llm_res.ok:

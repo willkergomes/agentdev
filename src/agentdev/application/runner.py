@@ -27,6 +27,7 @@ from agentdev.infrastructure.git import (
 )
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
+from agentdev.infrastructure.project_rules import load_project_rules, resolve_branch_pattern
 from agentdev.infrastructure.toolchains import (
     ToolchainOutcome,
     ToolchainRegistry,
@@ -87,6 +88,7 @@ class SingleWorkerRunner:
         model_router: ModelRouter | None = None,
         max_batch_per_model: int = 10,
         starvation_minutes: int = 30,
+        role_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
@@ -101,6 +103,7 @@ class SingleWorkerRunner:
         self._model_router = model_router
         self._max_batch_per_model = max(1, max_batch_per_model)
         self._starvation_minutes = max(1, starvation_minutes)
+        self._role_id = role_id
 
     def _next_task(
         self,
@@ -116,12 +119,10 @@ class SingleWorkerRunner:
             else None
         ) or last_profile_id
         return select_next_ready_task_with_affinity(
-            session,
-            goal_id,
-            resident_profile_id=resident,
+            session, goal_id, resident_profile_id=resident,
             consecutive_same_profile=consecutive_same_profile,
-            max_batch=self._max_batch_per_model,
-            starvation_minutes=self._starvation_minutes,
+            max_batch=self._max_batch_per_model, starvation_minutes=self._starvation_minutes,
+            worker_role_id=self._role_id,
         )
 
     def _log_task(self, task_id: int, message: str, *, level: str = "INFO") -> None:
@@ -138,7 +139,11 @@ class SingleWorkerRunner:
             if proj is None:
                 raise ValueError(f"Project not found for goal {goal_id}: {goal.project_id}")
             proj_id, proj_slug = proj.id, proj.slug
-            branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
+            branch_pat = resolve_branch_pattern(Path(proj.local_path), proj.runtime_env_json)
+            branch = build_branch_name(
+                goal.branch_group_slug, goal_id=goal.id,
+                branch_pattern=branch_pat, task_type=goal.goal_type,
+            )
         wt_preview = (
             self._worktrees._worktrees_root
             / slugify_branch_segment(proj_slug)
@@ -265,10 +270,14 @@ class SingleWorkerRunner:
 
                 home_root = self._worktrees._worktrees_root.parent
                 ledger_path = home_root / "quota_ledger.db"
+                rules = load_project_rules(
+                    worktree, task_type=t_type, skill_id=task.skill_id or goal.skill_id,
+                    global_skills_dir=home_root / "skills",
+                )
                 for attempt_no in range(1, max_attempts + 1):
                     routed_client, routed_tier, warn_msg = resolve_attempt_llm_client(
                         self._model_router, session, task=task, goal=goal,
-                        project_max_tier=project.max_tier_allowed,
+                        project_max_tier=project.max_tier_allowed, worker_role_id=self._role_id,
                     )
                     if warn_msg:
                         self._log_task(task.id, warn_msg, level="WARNING")
@@ -284,6 +293,7 @@ class SingleWorkerRunner:
                         outcome, tier, strategy = _execute_task(
                             toolchain, worktree, task, active_llm,
                             dry_run=dry_run, retry_feedback=retry_feedback,
+                            rules_context=rules.combined_prompt_block,
                             runtime_env_json=project.runtime_env_json,
                             artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
                         )

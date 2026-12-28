@@ -31,19 +31,53 @@ def slugify_branch_segment(raw: str) -> str:
     return slug or "default"
 
 
+def _normalize_custom_branch(raw: str) -> str:
+    """Normalize slashes and double-hyphens cleanly for custom branch templates."""
+    text = raw.strip().replace("\\", "/")
+    text = re.sub(r"/{2,}", "/", text)
+    text = re.sub(r"-{2,}", "-", text)
+    text = re.sub(r"-*/-*", "/", text)
+    return text.strip("/-").lower()
+
+
 def build_branch_name(
     group_slug: str,
     *,
     date_utc: datetime | None = None,
     goal_id: int | None = None,
+    branch_pattern: str = "",
+    task_type: str = "",
+    scope: str = "",
 ) -> str:
     """Build a dedicated non-protected branch name isolated per goal when `goal_id` is given."""
     dt = date_utc or datetime.now(UTC)
     stamp = dt.astimezone(UTC).strftime("%Y-%m-%d")
     slug = slugify_branch_segment(group_slug)
-    if goal_id is not None:
-        return f"agentdev/{stamp}-g{goal_id}-{slug}"
-    return f"agentdev/{stamp}-{slug}"
+    default_branch = (
+        f"agentdev/{stamp}-g{goal_id}-{slug}"
+        if goal_id is not None
+        else f"agentdev/{stamp}-{slug}"
+    )
+    pattern = branch_pattern.strip()
+    if not pattern:
+        return default_branch
+    prefix = _TASK_TYPE_COMMIT_PREFIX.get(task_type.strip().lower(), "chore")
+    eff_scope = slugify_branch_segment(scope or group_slug)
+    goal_seg = f"g{goal_id}" if goal_id is not None else ""
+    try:
+        rendered = pattern.format(
+            prefix=prefix,
+            scope=eff_scope,
+            slug=slug,
+            date=stamp,
+            goal_id=goal_seg,
+        )
+    except (KeyError, ValueError, IndexError):
+        return default_branch
+    normalized = _normalize_custom_branch(rendered)
+    if not normalized or normalized in PROTECTED_BRANCHES:
+        return default_branch
+    return normalized
 
 
 def build_conventional_commit(task_type: str, scope: str, summary: str) -> str:

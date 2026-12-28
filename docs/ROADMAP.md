@@ -135,9 +135,10 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Atomic acquire/renew/release in `SingleWorkerRunner`, `DeliveryLifecycleService` `LOCKED_BY_WORKER` guard, scheduler skip for locked branches, dead-PID/expired-TTL stale reclaim, manual `force_release` (guarded against live local PIDs).
 - CLI (`agentdev pr locks`, `agentdev pr unlock`), UI (`Ops & Settings -> Workers` active locks table & manual unlock), and mandatory `.agents/prompts/wave-<NN>-<slug>.md` archiving rule (retroactively archiving Wave 21).
 
-## Wave 23 (`v0.23.0`) — Project Rules Injection, Persona `designer`, Role Routing & Branch Naming *(Planned)*
+## Wave 23 (`v0.23.0`) — Project Rules Injection, Persona `designer`, Role Routing & Branch Naming *(Completed)*
+- Spec: [`specs/023-project-rules-designer-and-role-routing-spec.md`](../specs/023-project-rules-designer-and-role-routing-spec.md).
 - Read-only `ProjectRulesLoader` injecting `AGENTS.md` + resolved `SKILL.md` directives into toolchain, planner, and `ui-audit` prompts.
-- New `designer` (`ui_ux_designer`) persona preset, `ProjectRuntimeEnv.test_cmd` & `branch_pattern` support (falling back to `agentdev/...` while blocking protected branches), and `CF_AI_GATEWAY_TOKEN` env sanitization.
+- New `designer` (`ui_ux_designer`) persona preset, `ProjectRuntimeEnv.branch_pattern` support (falling back to `agentdev/...` while blocking protected branches), and `CF_AI_GATEWAY_TOKEN` env sanitization.
 - Hybrid worker role routing (dedicated `--role X` filter or polymorphic `--role auto` adopting task role/skill/LLM chain).
 
 ## Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails *(Planned)*

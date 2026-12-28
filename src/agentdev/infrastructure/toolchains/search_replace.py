@@ -83,6 +83,7 @@ def execute_code_edit(
     python_executable: str,
     path_policy: ProtectedPathPolicy,
     sanitized_env: dict[str, str],
+    rules_context: str = "",
     dry_run: bool = False,
     run_pytest: bool = False,
     max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
@@ -112,8 +113,13 @@ def execute_code_edit(
         "this exact format (no prose, no line numbers):\n"
         "<<<< SEARCH\n<exact existing lines>\n====\n<replacement lines>\n>>>> REPLACE"
     )
+    rules_block = (
+        f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
+        if rules_context.strip()
+        else ""
+    )
     user_prompt = (
-        f"Instruction: {instruction.strip()}\n\n"
+        f"Instruction: {instruction.strip()}{rules_block}\n\n"
         f"File ({target_rel}):\n```python\n{original_text}\n```"
     )
     res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)

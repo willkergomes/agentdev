@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.22.0`)
+# agentdev User Guide (`v0.23.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -129,7 +129,7 @@ agentdev project list
 agentdev project profile --all
 agentdev project profile my-app --with-llm --cloud
 agentdev project set-tier my-app 2
-agentdev project set-env my-app --runner local --dev-cmd "python -m streamlit run app.py" --health-url http://127.0.0.1:8501 --routes /,/settings
+agentdev project set-env my-app --runner local --dev-cmd "python -m streamlit run app.py" --health-url http://127.0.0.1:8501 --routes /,/settings --branch-pattern "fix/{scope}-{goal_id}"
 agentdev project link agentdev depends_on agentkit
 agentdev project links
 ```
@@ -147,6 +147,7 @@ agentdev goal list --project my-app
 # Run once or start a background worker (auto-assigns cosmic ID when --worker-id is omitted)
 agentdev run-once --goal 1
 agentdev worker --role developer --parallel 1 --cooldown 20 --window 22-6 --console-log --log-level INFO
+agentdev worker --role designer --parallel 1 --hw-preset gpu-6gb  # Dedicated UI/UX visual audit worker (or omit --role / use --role auto for polymorphic routing)
 agentdev worker --runtime-mode managed --hw-preset gpu-6gb --max-batch 10 --starvation-min 30
 agentdev worker --unlock dev-europa --skip-task
 agentdev worker --stop dev-europa
@@ -240,7 +241,8 @@ flowchart LR
   - `cloudflare-free-cascade`: maximum free-tier resilience (`gemini-3.5-flash-lite` → `gemini-3.8-flash` vision → `groq` → `openrouter`) routed via Cloudflare AI Gateway when configured.
   - `cloudflare-unified-compat`: BYOK / Stored Keys stack using `base_url="cf-gateway://compat"` and `CF_AI_GATEWAY_TOKEN` only.
   - `local-vision-hybrid`: `local-llama` + `local-vlm` (`requires_vision=True`) in Tier 1 with `gemini-3.8-flash` vision fallback in Tier 2.
-- **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys.
+- **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys, and `CF_AI_GATEWAY_TOKEN` is stripped from subprocess toolchains alongside provider API keys.
+- **Project Rules & `SKILL.md` Injection (`v0.23.0`):** `ProjectRulesLoader` reads each target repository's `AGENTS.md` (`utf-8-sig`) and resolves matching `SKILL.md` packs (`project > global > builtin`) into toolchain, planner, and `ui-audit` VLM prompts, while `designer` (`ux-*`) handles `ui-audit`/`docs-draft`/`context` and `--branch-pattern` (or `Branch pattern:` in `AGENTS.md`) customizes non-protected goal branches.
 
 ### 4.1.1 Cloudflare AI Gateway (Optional, `v0.21.0`)
 

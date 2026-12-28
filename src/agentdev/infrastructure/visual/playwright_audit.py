@@ -187,7 +187,7 @@ class PlaywrightVisualAuditAdapter:
     def run_audit(
         self, worktree: Path, *, runtime_env: ProjectRuntimeEnv, artifacts_dir: Path,
         llm: Any, output_rel: str = "docs/audits/ui-audit.md", instruction: str = "",
-        dry_run: bool = False,
+        rules_context: str = "", dry_run: bool = False,
     ) -> ToolchainOutcome:
         """Run Playwright capture, Tier 0 fail-fast, VLM inspection, and write report."""
         try:
@@ -233,7 +233,14 @@ class PlaywrightVisualAuditAdapter:
 
             base_url, model, api_key, http_client, extra_headers = _resolve_llm_endpoint(llm)
             vp_desc = ", ".join(f"{c.route}@{c.viewport[0]}x{c.viewport[1]}" for c in captures)
-            user_prompt = f"Audit screenshots for {target_url} ({vp_desc}).\n{instruction}".strip()
+            rules_block = (
+                f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
+                if rules_context.strip()
+                else ""
+            )
+            user_prompt = (
+                f"Audit screenshots for {target_url} ({vp_desc}).\n{instruction}{rules_block}"
+            ).strip()
             vision_kwargs: dict[str, Any] = {}
             if extra_headers:
                 vision_kwargs["extra_headers"] = extra_headers

@@ -42,6 +42,7 @@ _SENSITIVE_ENV_KEYS = frozenset(
         "GITHUB_TOKEN",
         "GROQ_API_KEY",
         "OPENROUTER_API_KEY",
+        "CF_AI_GATEWAY_TOKEN",
     }
 )
 
@@ -281,6 +282,7 @@ class PythonToolchainAdapter:
         llm: LlamaServerClient,
         *,
         instruction: str = "",
+        rules_context: str = "",
         dry_run: bool = False,
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
     ) -> ToolchainOutcome:
@@ -313,8 +315,13 @@ class PythonToolchainAdapter:
             "You are a technical documentation engineer. Respond only in Markdown, based strictly "
             "on the provided source file. Never output local absolute paths (e.g., C:\\ or D:\\)."
         )
+        rules_block = (
+            f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
+            if rules_context.strip()
+            else ""
+        )
         user_prompt = (
-            f"Instruction: {eff_instruction}\n\n"
+            f"Instruction: {eff_instruction}{rules_block}\n\n"
             f"Source ({source_rel}):\n```\n{source_text}\n```"
         )
         res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
@@ -358,6 +365,7 @@ class PythonToolchainAdapter:
         llm: LlamaServerClient,
         *,
         allowed_symbols: frozenset[str] | None = None,
+        rules_context: str = "",
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
     ) -> ToolchainOutcome:
         """Discover uncovered functions via `pytest-cov` and generate verified unit tests."""
@@ -369,6 +377,7 @@ class PythonToolchainAdapter:
             path_policy=self._policy,
             sanitized_env=_sanitized_env(worktree),
             allowed_symbols=allowed_symbols,
+            rules_context=rules_context,
             max_tokens=max_tokens,
         )
         return ToolchainOutcome(ok=ok, detail=detail, changed_paths=changed, llm_results=llm_res)
@@ -380,6 +389,7 @@ class PythonToolchainAdapter:
         instruction: str,
         llm: LlamaServerClient,
         *,
+        rules_context: str = "",
         dry_run: bool = False,
         run_pytest: bool = False,
         max_tokens: int = DEFAULT_UNATTENDED_MAX_TOKENS,
@@ -395,6 +405,7 @@ class PythonToolchainAdapter:
             python_executable=self._python,
             path_policy=self._policy,
             sanitized_env=_sanitized_env(worktree),
+            rules_context=rules_context,
             dry_run=dry_run,
             run_pytest=run_pytest,
             max_tokens=max_tokens,

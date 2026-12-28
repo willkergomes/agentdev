@@ -21,6 +21,7 @@ def execute_task(
     *,
     dry_run: bool,
     retry_feedback: str = "",
+    rules_context: str = "",
     runtime_env_json: str = "{}",
     artifacts_dir: Path | None = None,
     visual_audit: VisualAuditPort | None = None,
@@ -39,6 +40,7 @@ def execute_task(
                 test_cmd=env.test_cmd,
                 audit_routes=env.audit_routes,
                 viewports=env.viewports,
+                branch_pattern=env.branch_pattern,
             )
         output_rel = (
             task.target_symbol
@@ -56,6 +58,7 @@ def execute_task(
                 llm=llm,
                 output_rel=output_rel,
                 instruction=retry_feedback.strip(),
+                rules_context=rules_context,
                 dry_run=dry_run,
             ),
         )
@@ -101,7 +104,13 @@ def execute_task(
             else None
         )
         return (
-            tc.run_coverage_tests(worktree, task.target_path, llm, allowed_symbols=allowed),
+            tc.run_coverage_tests(
+                worktree,
+                task.target_path,
+                llm,
+                allowed_symbols=allowed,
+                rules_context=rules_context,
+            ),
             max(1, tier),
             "isolated_test_file",
         )
@@ -114,6 +123,7 @@ def execute_task(
                 output_rel,
                 llm,
                 instruction=retry_feedback.strip(),
+                rules_context=rules_context,
                 dry_run=dry_run,
             ),
             max(1, tier),
@@ -128,7 +138,14 @@ def execute_task(
         )
         instr = f"{base_instr}{retry_feedback}" if retry_feedback else base_instr
         return (
-            tc.run_code_edit(worktree, task.target_path, instr, llm, dry_run=dry_run),
+            tc.run_code_edit(
+                worktree,
+                task.target_path,
+                instr,
+                llm,
+                rules_context=rules_context,
+                dry_run=dry_run,
+            ),
             max(1, tier),
             "search_replace",
         )

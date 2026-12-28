@@ -147,6 +147,7 @@ class QueuePlannerService:
         *,
         scope: str = "src",
         objective: str = "",
+        rules_context: str = "",
         cloud_sanitize: bool = False,
         max_proposals: int = 15,
     ) -> list[ProposedTask]:
@@ -154,10 +155,11 @@ class QueuePlannerService:
         root = repo_root.resolve()
         repo_map = build_python_repo_map(root, scope=scope)[:10_000]
         obj_text = objective.strip() or "Improve test coverage, docstrings, and code quality."
+        rules_block = f"\n\n{rules_context.strip()}" if rules_context.strip() else ""
         prompt_body = (
             f"Objective: {obj_text}\n\n"
             f"Scope: {scope}\n"
-            f"Max tasks: {max_proposals}\n\n"
+            f"Max tasks: {max_proposals}{rules_block}\n\n"
             f"Repository AST Map:\n{repo_map}\n\n"
             "Return ONLY a JSON object matching:\n"
             '{"tasks": [{"task_type": "context|lint-fix|docstrings|coverage-tests|docs-draft|'

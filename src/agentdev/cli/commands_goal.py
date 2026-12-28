@@ -7,11 +7,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
 
-from agentdev.application import (
-    ProjectProfilerService,
-    expand_target_paths,
-    import_json_queue,
-)
+from agentdev.application import ProjectProfilerService, expand_target_paths, import_json_queue
 from agentdev.domain.models import TaskState
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
@@ -27,12 +23,7 @@ from agentdev.infrastructure.toolchains import detect_project_venv_python
 
 
 def _add_home(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--home",
-        type=Path,
-        default=None,
-        help="Override AGENTDEV_HOME directory (default: ~/.agentdev).",
-    )
+    parser.add_argument("--home", type=Path, default=None, help="Override AGENTDEV_HOME dir.")
 
 
 def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -49,9 +40,7 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     add_p.add_argument("--lang", default="en", help="Prompt/output language (default: en).")
     add_p.add_argument("--max-tier", type=int, default=1, choices=(0, 1, 2, 3))
     add_p.add_argument(
-        "--auto-profile",
-        action="store_true",
-        help="Run read-only Tier 0 profiling and bidirectional auto-linking on registration.",
+        "--auto-profile", action="store_true", help="Run Tier 0 profiling and auto-linking."
     )
     add_p.add_argument("--with-llm", action="store_true", help="Enrich profile with LLM.")
     add_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
@@ -62,10 +51,7 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     list_p = proj_sub.add_parser("list", help="List registered repositories.")
     _add_home(list_p)
 
-    prof_p = proj_sub.add_parser(
-        "profile",
-        help="Profile repository stack/purpose and auto-detect cross-project links.",
-    )
+    prof_p = proj_sub.add_parser("profile", help="Profile repo stack and cross-project links.")
     prof_p.add_argument("slug", nargs="?", default=None, help="Project slug to profile.")
     prof_p.add_argument("--all", action="store_true", dest="profile_all", help="Profile all repos.")
     prof_p.add_argument("--with-llm", action="store_true", help="Enrich profile with LLM.")
@@ -89,10 +75,7 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     links_p.add_argument("--project", default=None, help="Filter by project slug.")
     _add_home(links_p)
 
-    tier_p = proj_sub.add_parser(
-        "set-tier",
-        help="Update max_tier_allowed (0-3) for a registered project.",
-    )
+    tier_p = proj_sub.add_parser("set-tier", help="Update max_tier_allowed (0-3) for a project.")
     tier_p.add_argument("slug", help="Registered project slug.")
     tier_p.add_argument("max_tier", type=int, choices=(0, 1, 2, 3), help="Allowed tier ceiling.")
     _add_home(tier_p)
@@ -105,6 +88,9 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     env_p.add_argument("--health-url", default=None)
     env_p.add_argument("--test-cmd", default=None)
     env_p.add_argument("--routes", default=None, help="Comma-separated UI audit routes.")
+    env_p.add_argument(
+        "--branch-pattern", default=None, help="Branch pattern e.g. fix/{scope}-{goal_id}."
+    )
     _add_home(env_p)
 
 
@@ -157,14 +143,18 @@ def cmd_project_set_env(args: argparse.Namespace) -> int:
                 else cur.audit_routes
             )
             d_img = args.docker_image if args.docker_image is not None else cur.docker_image
+            b_pat = (
+                args.branch_pattern.strip()
+                if args.branch_pattern is not None
+                else cur.branch_pattern
+            )
             env = ProjectRuntimeEnv(
                 command_runner=args.runner if args.runner is not None else cur.command_runner,
                 docker_image=d_img,
                 dev_server_cmd=args.dev_cmd if args.dev_cmd is not None else cur.dev_server_cmd,
                 health_url=args.health_url if args.health_url is not None else cur.health_url,
                 test_cmd=args.test_cmd if args.test_cmd is not None else cur.test_cmd,
-                audit_routes=routes,
-                viewports=cur.viewports,
+                audit_routes=routes, viewports=cur.viewports, branch_pattern=b_pat,
             )
             repo.update_runtime_env(args.slug, env)
             session.commit()

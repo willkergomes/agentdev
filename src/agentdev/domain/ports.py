@@ -112,6 +112,7 @@ class VisualAuditPort(Protocol):
         llm: Any,
         output_rel: str = "docs/audits/ui-audit.md",
         instruction: str = "",
+        rules_context: str = "",
         dry_run: bool = False,
     ) -> Any:
         """Capture UI viewports, run deterministic & VLM checks, and write report."""

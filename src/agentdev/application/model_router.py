@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from agentdev.domain.llm_stacks import LlmProfileSpec
 from agentdev.domain.locks import is_lease_expired
 from agentdev.domain.models import TaskState, TierLevel
+from agentdev.domain.personas import get_persona_preset, resolve_effective_llm_chain
 from agentdev.domain.ports import LocalModelRuntimePort
 from agentdev.domain.runtime import (
     DEFAULT_MAX_BATCH_PER_MODEL,
@@ -21,11 +22,12 @@ from agentdev.domain.runtime import (
     RuntimeState,
 )
 from agentdev.domain.scheduling import AffinityCandidate, order_by_model_affinity
-from agentdev.infrastructure.db.models import BranchLockORM, GoalORM, TaskORM
+from agentdev.infrastructure.db.models import BranchLockORM, GoalORM, ProjectORM, TaskORM
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
 from agentdev.infrastructure.git import build_branch_name
 from agentdev.infrastructure.llm.llama_server import LlamaServerClient
 from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
+from agentdev.infrastructure.project_rules import resolve_branch_pattern
 
 from .worker_recovery import is_local_pid_alive
 
@@ -59,6 +61,20 @@ def _active_locked_branches(session: Session, now: datetime) -> set[tuple[int, s
     return locked
 
 
+def _is_task_eligible_for_role(task: TaskORM, worker_role_id: str | None) -> bool:
+    """Return True if `worker_role_id` is polymorphic (`None`/`auto`) or matches `task`."""
+    role_key = (worker_role_id or "").strip().lower()
+    if not role_key or role_key == "auto":
+        return True
+    if task.role_id:
+        return task.role_id.strip().lower() == role_key
+    try:
+        preset = get_persona_preset(role_key)
+    except ValueError:
+        return False
+    return task.task_type.strip().lower() in preset.allowed_task_types
+
+
 def select_ready_goal_ids_with_affinity(
     session: Session,
     *,
@@ -68,6 +84,7 @@ def select_ready_goal_ids_with_affinity(
     max_batch: int = DEFAULT_MAX_BATCH_PER_MODEL,
     starvation_minutes: int = DEFAULT_STARVATION_MINUTES,
     now: datetime | None = None,
+    worker_role_id: str | None = None,
 ) -> list[int]:
     """Select up to `parallel_slots` distinct-project goals ordered by model affinity."""
     current_time = now or datetime.now(UTC)
@@ -80,17 +97,32 @@ def select_ready_goal_ids_with_affinity(
     goals = list(session.scalars(stmt).all())
     candidates: list[AffinityCandidate] = []
     for goal in goals:
-        branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
+        branch_pat = ""
+        if any(pid == goal.project_id for pid, _ in locked_branches):
+            proj = session.get(ProjectORM, goal.project_id)
+            if proj is not None:
+                branch_pat = resolve_branch_pattern(Path(proj.local_path), proj.runtime_env_json)
+        branch = build_branch_name(
+            goal.branch_group_slug,
+            goal_id=goal.id,
+            branch_pattern=branch_pat,
+            task_type=goal.goal_type,
+        )
         if (goal.project_id, branch) in locked_branches:
             continue
-        ready_task = session.scalar(
-            select(TaskORM)
-            .where(
-                TaskORM.goal_id == goal.id,
-                TaskORM.state == TaskState.READY.value,
-            )
-            .order_by(TaskORM.priority.asc(), TaskORM.id.asc())
-            .limit(1)
+        ready_tasks = list(
+            session.scalars(
+                select(TaskORM)
+                .where(
+                    TaskORM.goal_id == goal.id,
+                    TaskORM.state == TaskState.READY.value,
+                )
+                .order_by(TaskORM.priority.asc(), TaskORM.id.asc())
+            ).all()
+        )
+        ready_task = next(
+            (t for t in ready_tasks if _is_task_eligible_for_role(t, worker_role_id)),
+            None,
         )
         if ready_task is None:
             continue
@@ -138,15 +170,18 @@ def select_next_ready_task_with_affinity(
     max_batch: int = DEFAULT_MAX_BATCH_PER_MODEL,
     starvation_minutes: int = DEFAULT_STARVATION_MINUTES,
     now: datetime | None = None,
+    worker_role_id: str | None = None,
 ) -> TaskORM | None:
     """Select the next `READY` task for `goal_id` using model-affinity batching."""
-    ready_tasks = list(
-        session.scalars(
+    ready_tasks = [
+        t
+        for t in session.scalars(
             select(TaskORM)
             .where(TaskORM.goal_id == goal_id, TaskORM.state == TaskState.READY.value)
             .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
         ).all()
-    )
+        if _is_task_eligible_for_role(t, worker_role_id)
+    ]
     if not ready_tasks:
         return None
     goal = session.get(GoalORM, goal_id)
@@ -184,14 +219,33 @@ def resolve_task_profile(
     session: Session,
     task: TaskORM,
     goal: GoalORM,
+    *,
+    worker_role_id: str | None = None,
+    project_max_tier: int = 3,
 ) -> LlmProfileSpec | None:
-    """Look up `task.affinity_profile_id or goal.affinity_profile_id` in cached profiles."""
+    """Resolve explicit affinity profile or role/skill LLM chain fallback."""
+    profiles = LlmProfileCache.get_profiles(session)
+    enabled_by_id = {p.profile_id.strip().lower(): p for p in profiles if p.enabled}
     profile_id = (task.affinity_profile_id or goal.affinity_profile_id or "").strip()
-    if not profile_id:
+    if profile_id:
+        return enabled_by_id.get(profile_id.lower())
+    role_raw = task.role_id or goal.role_id or (
+        None if (worker_role_id or "").strip().lower() in ("", "auto") else worker_role_id
+    )
+    eff_role = (role_raw or "").strip().lower()
+    if not eff_role:
         return None
-    for spec in LlmProfileCache.get_profiles(session):
-        if spec.profile_id == profile_id and spec.enabled:
-            return spec
+    try:
+        persona = get_persona_preset(eff_role)
+    except ValueError:
+        return None
+    chain = resolve_effective_llm_chain(
+        project_max_tier, persona, available_profiles=profiles
+    )
+    for ref in chain:
+        matched = enabled_by_id.get(ref.strip().lower())
+        if matched is not None:
+            return matched
     return None
 
 
@@ -202,12 +256,19 @@ def resolve_attempt_llm_client(
     task: TaskORM,
     goal: GoalORM,
     project_max_tier: int,
+    worker_role_id: str | None = None,
 ) -> tuple[LlamaServerClient | None, int | None, str | None]:
     """Acquire a routed LLM client for a non-Tier0 task when a profile resolves."""
     t_type = task.task_type.strip().lower()
     if model_router is None or t_type in ("lint-fix", "context"):
         return None, None, None
-    profile = resolve_task_profile(session, task, goal)
+    profile = resolve_task_profile(
+        session,
+        task,
+        goal,
+        worker_role_id=worker_role_id,
+        project_max_tier=project_max_tier,
+    )
     if profile is None:
         return None, None, None
     requires_vision = profile.requires_vision or (t_type == "ui-audit")

@@ -176,13 +176,9 @@ class WorkerDaemon:
         if isinstance(raw_cd, (int, float)) and raw_cd >= 0:
             new_cooldown = float(raw_cd)
         self._config = replace(
-            self._config,
-            parallel_slots=new_parallel,
-            cooldown_seconds=new_cooldown,
+            self._config, parallel_slots=new_parallel, cooldown_seconds=new_cooldown,
         )
-        self._log(
-            f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
-        )
+        self._log(f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}")
 
     def _apply_role_update(self, command_id: int) -> None:
         payload = self._load_cmd_payload(command_id)
@@ -253,11 +249,10 @@ class WorkerDaemon:
         resident = self._runtime.current_profile_id() if self._runtime is not None else None
         with self._session_factory() as session:
             return select_ready_goal_ids_with_affinity(
-                session,
-                parallel_slots=self._config.parallel_slots,
-                resident_profile_id=resident,
-                max_batch=self._config.max_batch_per_model,
+                session, parallel_slots=self._config.parallel_slots,
+                resident_profile_id=resident, max_batch=self._config.max_batch_per_model,
                 starvation_minutes=self._config.starvation_minutes,
+                worker_role_id=self._config.role_id,
             )
 
     def _run_one_goal(self, goal_id: int, *, dry_run: bool) -> None:
@@ -288,6 +283,7 @@ class WorkerDaemon:
             model_router=model_router,
             max_batch_per_model=self._config.max_batch_per_model,
             starvation_minutes=self._config.starvation_minutes,
+            role_id=self._config.role_id,
         )
         summary = runner.run_goal(goal_id, dry_run=dry_run)
         self._log(
