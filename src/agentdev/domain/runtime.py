@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
-from dataclasses import dataclass
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -50,6 +51,7 @@ class HardwarePreset:
     kv_cache_type: str
     gpu_layers: int
     recommended_max_ctx: int
+    default_device: str = ""
 
 
 BUILTIN_HARDWARE_PRESETS: dict[str, HardwarePreset] = {
@@ -136,21 +138,19 @@ class LocalRuntimeSpec:
     flash_attn: bool = True
     parallel_slots: int | None = None
     extra_args: tuple[str, ...] = ()
+    device: str = ""
+    hf_repo: str = ""
+    alias: str = ""
+    temperature: float | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    min_p: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize into a JSON-compatible dictionary."""
-        return {
-            "binary_path": self.binary_path,
-            "model_path": self.model_path,
-            "mmproj_path": self.mmproj_path,
-            "draft_model_path": self.draft_model_path,
-            "gpu_layers": self.gpu_layers,
-            "kv_cache_type_k": self.kv_cache_type_k,
-            "kv_cache_type_v": self.kv_cache_type_v,
-            "flash_attn": self.flash_attn,
-            "parallel_slots": self.parallel_slots,
-            "extra_args": list(self.extra_args),
-        }
+        data = asdict(self)
+        data["extra_args"] = list(self.extra_args)
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any] | None) -> LocalRuntimeSpec | None:
@@ -163,20 +163,56 @@ class LocalRuntimeSpec:
             if isinstance(raw_extra, (list, tuple))
             else ()
         )
-        raw_ngl = data.get("gpu_layers")
-        raw_par = data.get("parallel_slots")
+        def _opt_int(key: str) -> int | None:
+            val = data.get(key)
+            return int(val) if val is not None else None
+
+        def _opt_float(key: str) -> float | None:
+            val = data.get(key)
+            return float(val) if val is not None else None
+
         return cls(
             binary_path=str(data.get("binary_path", "") or ""),
             model_path=str(data.get("model_path", "") or ""),
             mmproj_path=str(data.get("mmproj_path", "") or ""),
             draft_model_path=str(data.get("draft_model_path", "") or ""),
-            gpu_layers=int(raw_ngl) if raw_ngl is not None else None,
+            gpu_layers=_opt_int("gpu_layers"),
             kv_cache_type_k=str(data.get("kv_cache_type_k", "") or ""),
             kv_cache_type_v=str(data.get("kv_cache_type_v", "") or ""),
             flash_attn=bool(data.get("flash_attn", True)),
-            parallel_slots=int(raw_par) if raw_par is not None else None,
+            parallel_slots=_opt_int("parallel_slots"),
             extra_args=extra_args,
+            device=str(data.get("device", "") or ""),
+            hf_repo=str(data.get("hf_repo", "") or ""),
+            alias=str(data.get("alias", "") or ""),
+            temperature=_opt_float("temperature"),
+            top_p=_opt_float("top_p"),
+            top_k=_opt_int("top_k"),
+            min_p=_opt_float("min_p"),
         )
+
+
+@dataclass(frozen=True)
+class DetectedGpuDevice:
+    """GPU device entry parsed from `llama-server --list-devices` or `nvidia-smi`."""
+
+    device_id: str
+    name: str
+    total_vram_mb: int
+    free_vram_mb: int = 0
+    backend: str = ""
+
+
+@dataclass(frozen=True)
+class HardwareProbeRecommendation:
+    """Recommended hardware preset and device derived from probed host devices."""
+
+    preset_id: str
+    recommended_device: str
+    total_vram_mb: int
+    usable_vram_mb: int
+    source: str
+    devices: tuple[DetectedGpuDevice, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,6 +228,73 @@ class ResolvedRuntimeSettings:
     max_batch_per_model: int
     starvation_minutes: int
     llama_cache_dir: str = ""
+    llama_device: str = ""
+
+
+_LLAMA_DEVICE_RE = re.compile(
+    r"^\s*([A-Za-z]+\d+)\s*:\s*(.+?)\s*\((\d+)\s*Mi?B(?:\s*,\s*(\d+)\s*Mi?B\s*free)?\)",
+    re.IGNORECASE,
+)
+
+
+_VRAM_PRESET_TIERS: tuple[tuple[int, str], ...] = (
+    (2_048, "cpu-only"),
+    (7_000, "gpu-6gb"),
+    (10_000, "gpu-8gb"),
+    (16_000, "gpu-12gb"),
+    (32_000, "gpu-24gb"),
+)
+
+
+def parse_llama_list_devices(output: str) -> list[DetectedGpuDevice]:
+    """Parse `llama-server --list-devices` stdout into structured GPU entries."""
+    devices: list[DetectedGpuDevice] = []
+    for line in (output or "").splitlines():
+        match = _LLAMA_DEVICE_RE.match(line)
+        if not match:
+            continue
+        dev_id, name, total_str, free_str = match.groups()
+        devices.append(
+            DetectedGpuDevice(
+                device_id=dev_id,
+                name=name.strip(),
+                total_vram_mb=int(total_str),
+                free_vram_mb=int(free_str) if free_str is not None else 0,
+                backend=re.sub(r"\d+$", "", dev_id),
+            )
+        )
+    return devices
+
+
+def recommend_hardware_from_devices(
+    devices: Sequence[DetectedGpuDevice],
+    *,
+    source: str = "llama-server",
+) -> HardwareProbeRecommendation:
+    """Select the strongest GPU device and map its VRAM to a built-in hardware preset."""
+    if not devices:
+        cpu = get_hardware_preset("cpu-only")
+        return HardwareProbeRecommendation("cpu-only", "", 0, cpu.usable_vram_mb, source, ())
+    best = max(devices, key=lambda d: (d.total_vram_mb, d.free_vram_mb))
+    total = best.total_vram_mb
+    preset_id = next(
+        (pid for limit, pid in _VRAM_PRESET_TIERS if total < limit),
+        "workstation-48gb",
+    )
+    preset = get_hardware_preset(preset_id)
+    usable = (
+        preset.usable_vram_mb
+        if (preset_id == "cpu-only" or best.free_vram_mb <= 0)
+        else best.free_vram_mb
+    )
+    return HardwareProbeRecommendation(
+        preset_id=preset_id,
+        recommended_device="" if preset_id == "cpu-only" else best.device_id,
+        total_vram_mb=total,
+        usable_vram_mb=usable,
+        source=source,
+        devices=tuple(devices),
+    )
 
 
 def list_hardware_preset_ids() -> tuple[str, ...]:
@@ -254,6 +357,7 @@ def resolve_runtime_settings(
     max_batch: int | None = None,
     starvation_min: int | None = None,
     llama_cache: str | None = None,
+    llama_device: str | None = None,
     env: Mapping[str, str] | None = None,
 ) -> ResolvedRuntimeSettings:
     """Resolve runtime settings using strict `CLI > ENV > Hardware Preset` precedence."""
@@ -279,6 +383,9 @@ def resolve_runtime_settings(
     resolved_bin = _pick_str(llama_bin, env_map, "AGENTDEV_LLAMA_BIN", DEFAULT_LLAMA_BIN)
     fallback_cache = _pick_str(None, env_map, "LLAMA_CACHE", "")
     resolved_cache = _pick_str(llama_cache, env_map, "AGENTDEV_LLAMA_CACHE", fallback_cache)
+    resolved_device = _pick_str(
+        llama_device, env_map, "AGENTDEV_LLAMA_DEVICE", preset.default_device
+    )
     resolved_batch = _pick_int(
         max_batch, env_map, "AGENTDEV_MAX_BATCH_PER_MODEL", DEFAULT_MAX_BATCH_PER_MODEL
     )
@@ -304,4 +411,5 @@ def resolve_runtime_settings(
         max_batch_per_model=resolved_batch,
         starvation_minutes=resolved_starve,
         llama_cache_dir=resolved_cache,
+        llama_device=resolved_device,
     )

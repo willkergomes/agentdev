@@ -244,6 +244,32 @@ BUILTIN_LLM_PRESETS: dict[str, tuple[LlmProfileSpec, ...]] = {
         replace(_GEMINI_T2_FLASH, priority=10, requires_vision=True),
         _GEMINI_T3_PRO,
     ),
+    "local-qwen35-4b": (
+        LlmProfileSpec(
+            profile_id="local-qwen35-4b",
+            tier=TierLevel.LOCAL,
+            provider="llama_server",
+            model="qwen3.5-4b",
+            base_url="http://127.0.0.1:8080/v1",
+            context_window=16_384,
+            priority=10,
+            vram_estimate_mb=4_200,
+            local_runtime=LocalRuntimeSpec(
+                hf_repo="unsloth/Qwen3.5-4B-GGUF:UD-Q4_K_XL",
+                alias="qwen3.5-4b",
+                kv_cache_type_k="q8_0",
+                kv_cache_type_v="q8_0",
+                flash_attn=True,
+                temperature=0.6,
+                top_p=0.95,
+                top_k=20,
+                min_p=0.0,
+            ),
+        ),
+        _GEMINI_T2_LITE,
+        _GEMINI_T2_FLASH,
+        _GEMINI_T3_PRO,
+    ),
 }
 
 

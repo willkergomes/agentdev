@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.26.0` (`PR Review Council`, Unified Chat, Idempotent PR Comments & `ui-to-pr` Pipeline)
+- **Version:** `0.26.1` (`llama-server` Device/HF/Alias/Sampling Flags, Strict Flag Omission & Hardware Probe)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -68,11 +68,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails:** Pure `domain/factory_guardrails.py` (`99%` cov), `TaskState.WAITING_DEPS`, `"arch-plan"` on `architect`, Alembic `0011_task_dag_and_guardrails` (`depends_on_json`, `handoff_payload_json`, `review_cycle`, `max_review_cycles`), `application/task_dag.py` (`promote_ready_dependent_tasks`, `spawn_visual_defect_handoffs` with fingerprint dedup/cap, `spawn_arch_plan_dev_tasks`, `evaluate_post_exec_guardrails`, `run_post_task_handoffs`), `application/architect_planner.py`, and `task_dispatch.py`/`runner.py` integration. Spec: [`024`](../specs/024-task-dag-arch-plan-and-guardrails-spec.md).
 - [x] **Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit:** `GitWorktreeAdapter.check_branch_sync()` clean-tree & remote-divergence guard, `application/qa_verifier.py` (`execute_qa_verify`), `execute_pr_diff_audit()` in `architect_planner.py`, `spawn_qa_failure_loopback()` + post-QA `pr-diff-audit`/`designer` re-audit handoffs (`is_reaudit=True`, `auto_split=False`) in `task_dag.py`, `task_dispatch.py`/`runner.py` integration, and Windows `taskkill /T /F` teardown in `playwright_audit.py`. Spec: [`025`](../specs/025-qa-verify-and-post-fix-reaudit-spec.md).
 - [x] **Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments:** Pure `domain/factory_pipeline.py` (`evaluate_pr_review_verdict`, `ui-to-pr` / `code-to-pr` presets), `"pr-council"` on `cto`/`ceo`, idempotent `GhCliPullRequestAdapter.post_pr_comment()` (`gh` + REST `POST`/`PATCH` with HTML marker), `PrReviewCouncilService` (`council_messages` + `APPROVED_READY_FOR_MERGE` / `CHANGES_REQUESTED` + bounded loopback) & `enqueue_factory_pipeline()`, `task_dispatch`/`runner` wiring, `agentdev pr review/pipeline` CLI, and `Deliberate -> Sessions` trigger card. Spec: [`026`](../specs/026-pr-review-council-and-factory-pipeline-spec.md).
+- [x] **Wave 26.1 (`v0.26.1`) — `llama-server` Device/HF/Alias/Sampling Flags, Strict Flag Omission & Hardware Probe:** Extended `HardwarePreset`/`LocalRuntimeSpec`/`ResolvedRuntimeSettings` (`--llama-device` > `AGENTDEV_LLAMA_DEVICE`), pure `parse_llama_list_devices()` & `recommend_hardware_from_devices()`, extracted `hardware_probe.py` (`probe_host_hardware()` + `build_llama_server_args()` with strict empty-param omission, re-exported in `runtime_manager.py`), added `"local-qwen35-4b"` preset, CLI `agentdev llm probe` & `--llama-device` on `worker`/`llm runtime`, and UI Device/HF Repo/Alias form fields + `Detect Host Hardware` button.
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 114 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 202 passed in `41.21s` (`85.54%` coverage).
-- `python -m agentdev --version` — `agentdev 0.24.0`.
+- `mypy src` — passed (strict mode, 0 issues in 118 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 218 passed in `44.62s` (`85.88%` coverage).
+- `python -m agentdev --version` — `agentdev 0.26.1`.

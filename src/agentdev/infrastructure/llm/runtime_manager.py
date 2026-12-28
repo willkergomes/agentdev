@@ -11,17 +11,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 
 from agentdev.domain.llm_stacks import LlmProfileSpec
 from agentdev.domain.runtime import (
-    DEFAULT_LLAMA_BIN,
-    HardwarePreset,
     ResolvedRuntimeSettings,
     RuntimeMode,
     RuntimeState,
+)
+from agentdev.infrastructure.llm.hardware_probe import (
+    _base_server_root,
+    build_llama_server_args,
 )
 
 _OOM_MARKERS = (
@@ -45,58 +46,14 @@ class RuntimeTransitionResult:
     error: str | None = None
 
 
-def _base_server_root(base_url: str) -> str:
-    clean = (base_url or "http://127.0.0.1:8080/v1").rstrip("/")
-    return clean[:-3] if clean.endswith("/v1") else clean
-
-
-def _resolve_cache_path(path_str: str, cache_dir: str) -> str:
-    if path_str and cache_dir and not Path(path_str).is_absolute():
-        return str(Path(cache_dir) / path_str)
-    return path_str
-
-
-def build_llama_server_args(
-    profile: LlmProfileSpec,
-    preset: HardwarePreset,
-    *,
-    llama_bin: str = DEFAULT_LLAMA_BIN,
-    llama_cache_dir: str = "",
-) -> list[str]:
-    """Build deterministic `llama-server` CLI args from `profile` and `preset`."""
-    rt = profile.local_runtime
-    binary = (rt.binary_path if rt and rt.binary_path else llama_bin) or DEFAULT_LLAMA_BIN
-    parsed = urlparse(_base_server_root(profile.base_url))
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or 8080
-
-    cache_dir = llama_cache_dir.strip()
-    args: list[str] = [binary, "--host", host, "--port", str(port)]
-    if rt and rt.model_path:
-        args.extend(["-m", _resolve_cache_path(rt.model_path, cache_dir)])
-    if rt and rt.mmproj_path:
-        args.extend(["--mmproj", _resolve_cache_path(rt.mmproj_path, cache_dir)])
-    if rt and rt.draft_model_path:
-        args.extend(["-md", _resolve_cache_path(rt.draft_model_path, cache_dir)])
-
-    ngl = rt.gpu_layers if (rt and rt.gpu_layers is not None) else preset.gpu_layers
-    parallel = (
-        rt.parallel_slots
-        if (rt and rt.parallel_slots is not None)
-        else preset.parallel_slots
-    )
-    ctk = (rt.kv_cache_type_k if rt and rt.kv_cache_type_k else preset.kv_cache_type)
-    ctv = (rt.kv_cache_type_v if rt and rt.kv_cache_type_v else preset.kv_cache_type)
-
-    args.extend(["-c", str(profile.context_window)])
-    args.extend(["-ngl", str(ngl)])
-    args.extend(["--parallel", str(parallel)])
-    args.extend(["-ctk", ctk, "-ctv", ctv])
-    if rt and rt.flash_attn:
-        args.extend(["-fa", "on"])
-    if rt and rt.extra_args:
-        args.extend(rt.extra_args)
-    return args
+__all__ = [
+    "ExternalLlamaAdapter",
+    "LlamaRouterAdapter",
+    "RuntimeTransitionResult",
+    "SubprocessLlamaLifecycleManager",
+    "build_llama_server_args",
+    "build_local_runtime_manager",
+]
 
 
 def _default_health_check(base_url: str, timeout_sec: float = 2.0) -> int:
@@ -273,6 +230,7 @@ class SubprocessLlamaLifecycleManager:
             self._settings.preset,
             llama_bin=self._settings.llama_bin,
             llama_cache_dir=self._settings.llama_cache_dir,
+            llama_device=self._settings.llama_device,
         )
         stderr_file = self._stderr_path.open("w", encoding="utf-8")
         popen_kw: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": stderr_file}

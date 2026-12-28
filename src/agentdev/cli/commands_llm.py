@@ -14,6 +14,7 @@ from agentdev.domain.llm_stacks import (
 from agentdev.domain.models import TierLevel
 from agentdev.domain.runtime import (
     DEFAULT_HARDWARE_PRESET,
+    DEFAULT_LLAMA_BIN,
     get_hardware_preset,
     list_hardware_preset_ids,
     resolve_runtime_settings,
@@ -25,6 +26,7 @@ from agentdev.infrastructure.llm.cloudflare_gateway import (
     CloudflareGatewayConfig,
     resolve_cloudflare_gateway_config,
 )
+from agentdev.infrastructure.llm.hardware_probe import probe_host_hardware
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
 from agentdev.infrastructure.llm.runtime_manager import build_local_runtime_manager
 
@@ -88,12 +90,27 @@ def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
 
     llm_sub.add_parser("hw-presets", help="List built-in local GPU/CPU hardware presets.")
 
+    p_probe = llm_sub.add_parser(
+        "probe",
+        help="Detect host GPU/CPU hardware and recommend preset/device.",
+    )
+    p_probe.add_argument(
+        "--llama-bin",
+        default=DEFAULT_LLAMA_BIN,
+        help="Path to llama-server binary (default: llama-server).",
+    )
+
     p_rt = llm_sub.add_parser("runtime", help="Inspect or control local llama-server runtime.")
     p_rt.add_argument("runtime_action", choices=("status", "load", "unload"))
     p_rt.add_argument("profile_id", nargs="?", default=None, help="Profile ID for `load`.")
     p_rt.add_argument("--runtime-mode", default=None)
     p_rt.add_argument("--hw-preset", default=None)
     p_rt.add_argument("--llama-cache", default=None)
+    p_rt.add_argument(
+        "--llama-device",
+        default=None,
+        help="Device ID passed to llama-server --device (e.g., Vulkan0, CUDA0).",
+    )
     _add_home_arg(p_rt)
 
 
@@ -283,12 +300,28 @@ def _cmd_hw_presets() -> int:
     return 0
 
 
+def _cmd_probe(args: argparse.Namespace) -> int:
+    rec = probe_host_hardware(llama_bin=args.llama_bin)
+    print(
+        f"preset={rec.preset_id} | device={rec.recommended_device or '-'} | "
+        f"total_vram={rec.total_vram_mb}MB | usable_vram={rec.usable_vram_mb}MB | "
+        f"source={rec.source}"
+    )
+    for dev in rec.devices:
+        print(
+            f"  {dev.device_id} | {dev.name} | total={dev.total_vram_mb}MB | "
+            f"free={dev.free_vram_mb}MB | backend={dev.backend or '-'}"
+        )
+    return 0
+
+
 def _cmd_runtime(args: argparse.Namespace) -> int:
     try:
         settings = resolve_runtime_settings(
             runtime_mode=args.runtime_mode,
             hw_preset=args.hw_preset,
             llama_cache=args.llama_cache,
+            llama_device=args.llama_device,
         )
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -301,6 +334,7 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
             f"mode={settings.runtime_mode.value} | preset={settings.hw_preset_id} | "
             f"vram={settings.usable_vram_mb}MB | settle={settings.vram_settle_seconds}s | "
             f"cache={settings.llama_cache_dir or '-'} | "
+            f"device={settings.llama_device or '-'} | "
             f"state={mgr.state().value} | resident={mgr.current_profile_id() or '-'}"
         )
         return 0
@@ -351,6 +385,8 @@ def cmd_llm(args: argparse.Namespace) -> int:
         return _cmd_check(args)
     if args.llm_command == "hw-presets":
         return _cmd_hw_presets()
+    if args.llm_command == "probe":
+        return _cmd_probe(args)
     if args.llm_command == "runtime":
         return _cmd_runtime(args)
     return 1

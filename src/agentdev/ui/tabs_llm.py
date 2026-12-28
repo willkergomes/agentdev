@@ -26,6 +26,7 @@ from agentdev.infrastructure.llm.cloudflare_gateway import (
     resolve_cloudflare_gateway_config,
     resolve_effective_base_url,
 )
+from agentdev.infrastructure.llm.hardware_probe import probe_host_hardware
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
 from agentdev.ui.loading import button_disabled, ui_loading_guard
 
@@ -206,6 +207,19 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             for p in (get_hardware_preset(pid) for pid in list_hardware_preset_ids())
         ]
         st.dataframe(hw_rows, use_container_width=True, hide_index=True)
+        if st.button(
+            "Detect Host Hardware",
+            disabled=button_disabled(st),
+            key="llm_probe_hw_btn",
+        ):
+            st.session_state["llm_hw_probe_result"] = probe_host_hardware()
+        if probe_rec := st.session_state.get("llm_hw_probe_result"):
+            st.info(
+                f"Detected: preset `{probe_rec.preset_id}` · "
+                f"device `{probe_rec.recommended_device or 'CPU'}` · "
+                f"VRAM `{probe_rec.total_vram_mb} MB` (`{probe_rec.usable_vram_mb} MB` usable) · "
+                f"source `{probe_rec.source}`"
+            )
 
     with st.expander("Add or Update LLM Profile"), st.form("llm_profile_form"):
         c1, c2, c3 = st.columns(3)
@@ -248,17 +262,30 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
         draft_model_path = g3.text_input(
             "Draft Model Path (optional)", placeholder="models/draft.gguf"
         )
+        h1, h2, h3 = st.columns(3)
+        device = h1.text_input("Device (`--device`, optional)", placeholder="Vulkan0 or CUDA0")
+        hf_repo = h2.text_input(
+            "HF Repo (`-hf`, optional)", placeholder="unsloth/Qwen3.5-4B-GGUF:UD-Q4_K_XL"
+        )
+        alias = h3.text_input("Alias (`--alias`, optional)", placeholder="qwen3.5-4b")
         enabled = st.checkbox("Enabled", value=True)
 
         if st.form_submit_button("Save Profile", type="primary", disabled=button_disabled(st)):
             try:
+                has_rt = any(
+                    val.strip()
+                    for val in (model_path, mmproj_path, draft_model_path, device, hf_repo, alias)
+                )
                 rt_spec = (
                     LocalRuntimeSpec(
                         model_path=model_path.strip(),
                         mmproj_path=mmproj_path.strip(),
                         draft_model_path=draft_model_path.strip(),
+                        device=device.strip(),
+                        hf_repo=hf_repo.strip(),
+                        alias=alias.strip(),
                     )
-                    if (model_path.strip() or mmproj_path.strip() or draft_model_path.strip())
+                    if has_rt
                     else None
                 )
                 spec = LlmProfileSpec(

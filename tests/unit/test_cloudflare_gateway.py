@@ -243,9 +243,10 @@ def test_all_six_builtin_presets_and_cli_ui_observability(
         "cloudflare-free-cascade",
         "cloudflare-unified-compat",
         "local-vision-hybrid",
+        "local-qwen35-4b",
     }
     assert set(list_llm_preset_names()) == expected
-    assert len(BUILTIN_LLM_PRESETS) == 6
+    assert len(BUILTIN_LLM_PRESETS) == 7
 
     compat = get_llm_preset("cloudflare-unified-compat")
     assert [p.profile_id for p in compat] == [

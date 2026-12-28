@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.26.0`)
+# agentdev User Guide (`v0.26.1`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -193,10 +193,11 @@ agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --
 agentdev llm check       # prints NO_KEY_NEEDED / SET / MISSING_KEY (never raw secrets)
 agentdev llm remove custom-t2
 
-# Hardware presets & local runtime control (v0.18.0)
+# Hardware presets & local runtime control (v0.18.0–v0.26.1)
 agentdev llm hw-presets
-agentdev llm runtime status --hw-preset gpu-6gb
-agentdev llm runtime load local-llama --runtime-mode managed --hw-preset gpu-6gb
+agentdev llm probe
+agentdev llm runtime status --hw-preset gpu-6gb --llama-device Vulkan0
+agentdev llm runtime load local-qwen35-4b --runtime-mode managed --hw-preset gpu-6gb --llama-device Vulkan0
 agentdev llm runtime unload --runtime-mode managed
 ```
 
@@ -257,6 +258,7 @@ flowchart LR
   - `cloudflare-free-cascade`: maximum free-tier resilience (`gemini-3.5-flash-lite` → `gemini-3.8-flash` vision → `groq` → `openrouter`) routed via Cloudflare AI Gateway when configured.
   - `cloudflare-unified-compat`: BYOK / Stored Keys stack using `base_url="cf-gateway://compat"` and `CF_AI_GATEWAY_TOKEN` only.
   - `local-vision-hybrid`: `local-llama` + `local-vlm` (`requires_vision=True`) in Tier 1 with `gemini-3.8-flash` vision fallback in Tier 2.
+  - `local-qwen35-4b`: `local-qwen35-4b` (`unsloth/Qwen3.5-4B-GGUF:UD-Q4_K_XL`, `16384` ctx, `q8_0` KV cache, sampling defaults) in Tier 1 with Gemini T2/T3 fallback; inherits `--llama-device` / `AGENTDEV_LLAMA_DEVICE`.
 - **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys, and `CF_AI_GATEWAY_TOKEN` is stripped from subprocess toolchains alongside provider API keys.
 - **Project Rules & `SKILL.md` Injection (`v0.23.0`):** `ProjectRulesLoader` reads each target repository's `AGENTS.md` (`utf-8-sig`) and resolves matching `SKILL.md` packs (`project > global > builtin`) into toolchain, planner, and `ui-audit` VLM prompts, while `designer` (`ux-*`) handles `ui-audit`/`docs-draft`/`context` and `--branch-pattern` (or `Branch pattern:` in `AGENTS.md`) customizes non-protected goal branches.
 
@@ -371,6 +373,7 @@ sequenceDiagram
 | `AGENTDEV_VRAM_SETTLE_SECONDS` | *(preset)* | Delay after stopping a local subprocess before spawning the next model. |
 | `AGENTDEV_LLAMA_BIN` | `llama-server` | Path to the `llama-server` executable when `--runtime-mode managed`. |
 | `AGENTDEV_LLAMA_CACHE` | `""` (or `LLAMA_CACHE`) | Base directory for relative GGUF/`mmproj`/draft paths (`--llama-cache` > `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE`). |
+| `AGENTDEV_LLAMA_DEVICE` | `""` | Device ID passed to `llama-server --device` (e.g., `Vulkan0`, `CUDA0`; `--llama-device` > `AGENTDEV_LLAMA_DEVICE`). |
 | `LLAMA_CACHE` | *(unset)* | Standard `llama.cpp` cache directory fallback; also exported to `managed` `llama-server` subprocesses when configured. |
 | `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` | Maximum consecutive same-profile tasks before rotating to waiting models. |
 | `AGENTDEV_STARVATION_MINUTES` | `30` | Age threshold (minutes) giving queued tasks an anti-starvation priority boost. |

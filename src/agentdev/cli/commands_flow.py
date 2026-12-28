@@ -233,6 +233,11 @@ def register_worker_parser(sub: argparse._SubParsersAction[argparse.ArgumentPars
         default=None,
         help="GGUF cache directory (CLI > AGENTDEV_LLAMA_CACHE > LLAMA_CACHE).",
     )
+    worker_p.add_argument(
+        "--llama-device",
+        default=None,
+        help="Device ID passed to llama-server --device (CLI > AGENTDEV_LLAMA_DEVICE).",
+    )
     worker_p.add_argument("--max-batch", type=int, default=None, help="Max batch per model.")
     worker_p.add_argument(
         "--starvation-min",
@@ -336,6 +341,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 vram_settle_sec=args.vram_settle_sec,
                 llama_bin=args.llama_bin,
                 llama_cache=args.llama_cache,
+                llama_device=args.llama_device,
                 max_batch=args.max_batch,
                 starvation_min=args.starvation_min,
             )
