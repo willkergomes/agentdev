@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from agentdev.application.worker_recovery import is_local_pid_alive
 from agentdev.domain.llm_stacks import (
     VALID_LLM_PROVIDERS,
     LlmProfileSpec,
@@ -25,6 +26,12 @@ from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProf
 from agentdev.infrastructure.llm.cloudflare_gateway import (
     CloudflareGatewayConfig,
     resolve_cloudflare_gateway_config,
+)
+from agentdev.infrastructure.llm.doctor import (
+    build_doctor_report,
+    format_llama_health_line,
+    inspect_llama_runtime_files,
+    probe_llama_health,
 )
 from agentdev.infrastructure.llm.hardware_probe import probe_host_hardware
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
@@ -112,6 +119,13 @@ def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Device ID passed to llama-server --device (e.g., Vulkan0, CUDA0).",
     )
     _add_home_arg(p_rt)
+
+    p_doc = llm_sub.add_parser(
+        "doctor",
+        help="Diagnose .env files, llama-server health, AI Gateway, keys, and ui-audit.",
+    )
+    p_doc.add_argument("--project", default=None, help="Optional registered project slug.")
+    _add_home_arg(p_doc)
 
 
 def _key_status_label(spec: LlmProfileSpec) -> str:
@@ -327,7 +341,8 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
         print(f"Error: {exc}")
         return 1
     paths = resolve_agentdev_home(home_override=args.home)
-    mgr = build_local_runtime_manager(paths.home_dir / "runtime", settings)
+    runtime_dir = paths.home_dir / "runtime"
+    mgr = build_local_runtime_manager(runtime_dir, settings)
     action = args.runtime_action
     if action == "status":
         print(
@@ -337,6 +352,11 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
             f"device={settings.llama_device or '-'} | "
             f"state={mgr.state().value} | resident={mgr.current_profile_id() or '-'}"
         )
+        probe = probe_llama_health(timeout_seconds=1.0)
+        files = inspect_llama_runtime_files(runtime_dir, pid_alive_fn=is_local_pid_alive)
+        print(format_llama_health_line(probe, files))
+        if files.stderr_last_line:
+            print(f"stderr_last={files.stderr_last_line}")
         return 0
     if action == "unload":
         res = mgr.unload()
@@ -369,6 +389,13 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    rc, lines = build_doctor_report(home_override=args.home, project_slug=args.project)
+    for line in lines:
+        print(line)
+    return rc
+
+
 def cmd_llm(args: argparse.Namespace) -> int:
     """Dispatch `agentdev llm` subcommands."""
     if args.llm_command == "presets":
@@ -389,4 +416,6 @@ def cmd_llm(args: argparse.Namespace) -> int:
         return _cmd_probe(args)
     if args.llm_command == "runtime":
         return _cmd_runtime(args)
+    if args.llm_command == "doctor":
+        return _cmd_doctor(args)
     return 1

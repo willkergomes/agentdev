@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -10,7 +11,19 @@ from sqlalchemy.orm import Session
 
 from agentdev.domain.runtime import DEFAULT_HARDWARE_PRESET, resolve_runtime_settings
 from agentdev.infrastructure.db.models import LlmCallORM, LlmProfileORM, WorkerORM
-from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
+from agentdev.infrastructure.llm import (
+    DEFAULT_LLAMA_BASE_URL,
+    LlamaServerClient,
+    ServerLiveTelemetry,
+)
+
+DEFAULT_TELEMETRY_CACHE_TTL_SECONDS = 10.0
+_LIVE_TELEMETRY_CACHE: dict[str, tuple[float, ServerLiveTelemetry]] = {}
+
+
+def clear_telemetry_cache() -> None:
+    """Clear the module-level TTL cache for live `llama-server` telemetry."""
+    _LIVE_TELEMETRY_CACHE.clear()
 
 
 @dataclass(frozen=True)
@@ -54,6 +67,8 @@ def load_sidebar_llm_telemetry(
     base_url: str = DEFAULT_LLAMA_BASE_URL,
     llm_client: LlamaServerClient | None = None,
     env: Mapping[str, str] | None = None,
+    cache_ttl_seconds: float = DEFAULT_TELEMETRY_CACHE_TTL_SECONDS,
+    bypass_cache: bool = False,
 ) -> SidebarLlmTelemetry:
     """Aggregate DB KV-cache/runtime stats and query live `/props` + `/slots` safely."""
     total_cached = int(session.scalar(select(func.sum(LlmCallORM.cached_input_tokens))) or 0)
@@ -84,8 +99,19 @@ def load_sidebar_llm_telemetry(
     rt_settings = resolve_runtime_settings(env=env)
     swaps_avoided = _count_swaps_avoided(session)
 
-    client = llm_client or LlamaServerClient(base_url=base_url)
-    live = client.get_live_telemetry(timeout_seconds=1.5)
+    if llm_client is not None:
+        client = llm_client
+        live = client.get_live_telemetry(timeout_seconds=0.35)
+    else:
+        client = LlamaServerClient(base_url=base_url)
+        now = time.monotonic()
+        cached = None if bypass_cache else _LIVE_TELEMETRY_CACHE.get(base_url)
+        if cached is not None and cache_ttl_seconds > 0 and (now - cached[0]) < cache_ttl_seconds:
+            live = cached[1]
+        else:
+            live = client.get_live_telemetry(timeout_seconds=0.35)
+            if cache_ttl_seconds > 0:
+                _LIVE_TELEMETRY_CACHE[base_url] = (now, live)
     return SidebarLlmTelemetry(
         online=live.online,
         base_url=base_url,

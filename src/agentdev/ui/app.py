@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from agentdev.application.control import ControlCommandService
 from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
-from agentdev.infrastructure.config import resolve_agentdev_home
+from agentdev.infrastructure.config import load_dotenv_if_present, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.ui.council_view import render_graph_and_council_page
 from agentdev.ui.loading import (
@@ -55,13 +55,16 @@ _BUILTIN_REPLACED = frozenset(
 )
 
 
-def _cached_session_factory(st: Any, db_path_str: str) -> sessionmaker[Session]:
-    def _build(path_key: str) -> sessionmaker[Session]:
-        engine = init_database(Path(path_key))
-        return create_session_factory(engine)
+_SESSION_FACTORY_CACHE: dict[str, sessionmaker[Session]] = {}
 
-    cached_build = st.cache_resource(show_spinner=False)(_build)
-    factory: sessionmaker[Session] = cached_build(db_path_str)
+
+def _cached_session_factory(st: Any, db_path_str: str) -> sessionmaker[Session]:
+    del st
+    factory = _SESSION_FACTORY_CACHE.get(db_path_str)
+    if factory is None:
+        engine = init_database(Path(db_path_str))
+        factory = create_session_factory(engine)
+        _SESSION_FACTORY_CACHE[db_path_str] = factory
     return factory
 
 
@@ -228,6 +231,7 @@ def _render_finops_and_hitl_live(
 
 def render_app() -> None:
     """Render the 4-workspace Streamlit Control Plane with active-page auto-refresh."""
+    load_dotenv_if_present()
     import streamlit as st
 
     st.set_page_config(page_title="agentdev Control Plane", layout="wide")

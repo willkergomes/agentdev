@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.26.1`)
+# agentdev User Guide (`v0.26.2`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -193,10 +193,11 @@ agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --
 agentdev llm check       # prints NO_KEY_NEEDED / SET / MISSING_KEY (never raw secrets)
 agentdev llm remove custom-t2
 
-# Hardware presets & local runtime control (v0.18.0–v0.26.1)
+# Hardware presets & local runtime control (v0.18.0–v0.26.2)
 agentdev llm hw-presets
 agentdev llm probe
 agentdev llm runtime status --hw-preset gpu-6gb --llama-device Vulkan0
+agentdev llm doctor --project my-app   # verifies .env, llama-server /health, CF Gateway, keys & ui-audit
 agentdev llm runtime load local-qwen35-4b --runtime-mode managed --hw-preset gpu-6gb --llama-device Vulkan0
 agentdev llm runtime unload --runtime-mode managed
 ```
@@ -360,6 +361,8 @@ sequenceDiagram
 ```
 
 ### Environment Variables
+
+`agentdev` CLI and `agentdev ui` automatically load `.env` from the current working directory and `$AGENTDEV_HOME/.env` (`utf-8-sig`, without overwriting already-exported shell variables or logging values). Set `AGENTDEV_NO_DOTENV=1` to disable auto-loading. Run `agentdev llm doctor` to verify `.env` discovery, live `llama-server` health, Cloudflare AI Gateway routing, key availability, and `ui-audit` readiness.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

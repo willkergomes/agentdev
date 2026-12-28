@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
-from .playwright_audit import PlaywrightVisualAuditAdapter, default_playwright_capture
+from .playwright_audit import (
+    PlaywrightVisualAuditAdapter,
+    VisualAuditReadiness,
+    check_visual_audit_readiness,
+    default_playwright_capture,
+)
 
-__all__ = ["PlaywrightVisualAuditAdapter", "default_playwright_capture"]
+__all__ = [
+    "PlaywrightVisualAuditAdapter",
+    "VisualAuditReadiness",
+    "check_visual_audit_readiness",
+    "default_playwright_capture",
+]

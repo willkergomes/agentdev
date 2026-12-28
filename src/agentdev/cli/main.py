@@ -14,7 +14,11 @@ from sqlalchemy import text
 
 from agentdev import __version__
 from agentdev.application import SingleWorkerRunner
-from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
+from agentdev.infrastructure.config import (
+    ensure_runtime_dirs,
+    load_dotenv_if_present,
+    resolve_agentdev_home,
+)
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GoalORM
 from agentdev.infrastructure.db.repositories import ProjectRepository, TaskRepository
@@ -348,6 +352,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the agentdev CLI."""
+    load_dotenv_if_present()
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return _cmd_init(args.home)

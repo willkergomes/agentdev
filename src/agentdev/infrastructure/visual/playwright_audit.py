@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shlex
 import subprocess
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
@@ -28,7 +30,7 @@ from agentdev.infrastructure.llm import (
     VisionInvocationResult,
     invoke_vision_chat,
 )
-from agentdev.infrastructure.toolchains import ToolchainOutcome
+from agentdev.infrastructure.toolchains import ToolchainOutcome, detect_project_venv_python
 
 CaptureFn = Callable[
     [str, tuple[str, ...], tuple[tuple[int, int], ...], Path],
@@ -45,6 +47,53 @@ _SYSTEM_VISION_PROMPT = (
     '"title": "...", "detail": "...", "route": "/", "viewport": "1280x720", '
     '"selector": ""}], "verified_ok": ["..."]}.'
 )
+
+
+@dataclass(frozen=True)
+class VisualAuditReadiness:
+    """Preflight readiness summary for running `ui-audit`."""
+
+    ready: bool
+    checks: tuple[tuple[str, bool, str], ...]
+    summary: str
+
+
+def check_visual_audit_readiness(
+    runtime_env: ProjectRuntimeEnv,
+    *,
+    has_vision_profile: bool = True,
+) -> VisualAuditReadiness:
+    """Check Playwright package, target `health_url`, dev command, and vision profile."""
+    pw_ok = importlib.util.find_spec("playwright") is not None
+    health_url = runtime_env.health_url.strip()
+    health_ok = bool(health_url)
+    dev_cmd = runtime_env.dev_server_cmd.strip()
+    checks: tuple[tuple[str, bool, str], ...] = (
+        (
+            "playwright",
+            pw_ok,
+            "installed" if pw_ok else 'missing (pip install -e ".[visual]")',
+        ),
+        (
+            "health_url",
+            health_ok,
+            health_url if health_ok else "missing (`agentdev project set-env --health-url ...`)",
+        ),
+        (
+            "dev_server_cmd",
+            True,
+            dev_cmd if dev_cmd else "unset (assumes external running server)",
+        ),
+        (
+            "vision_profile",
+            has_vision_profile,
+            "configured" if has_vision_profile else "no enabled vision-capable LLM profile",
+        ),
+    )
+    ready = pw_ok and health_ok and has_vision_profile
+    failing = [name for name, ok, _ in checks if not ok]
+    summary = "all required checks passed" if ready else f"missing: {', '.join(failing)}"
+    return VisualAuditReadiness(ready=ready, checks=checks, summary=summary)
 
 
 def default_playwright_capture(
@@ -207,6 +256,10 @@ class PlaywrightVisualAuditAdapter:
         cmd_parts = shlex.split(runtime_env.dev_server_cmd.strip())
         if not cmd_parts:
             return None, None
+        if cmd_parts[0].lower() in ("python", "python.exe"):
+            venv_py = detect_project_venv_python(worktree)
+            if venv_py:
+                cmd_parts[0] = venv_py
         proc = self._popen_fn(
             cmd_parts, cwd=str(worktree), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
