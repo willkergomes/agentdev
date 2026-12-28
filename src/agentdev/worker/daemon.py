@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
 from agentdev.application.delivery import DeliveryLifecycleService
+from agentdev.application.env_lifecycle import EnvLifecycleService
 from agentdev.application.model_router import ModelRouter, select_ready_goal_ids_with_affinity
 from agentdev.application.playbook_report import execute_playbook_control_command
 from agentdev.application.runner import SingleWorkerRunner
@@ -337,16 +338,20 @@ class WorkerDaemon:
             self._last_pr_check_mono = now_mono
             try:
                 pr_svc = DeliveryLifecycleService(
-                    self._session_factory,
-                    worktrees_root=self._worktrees_root,
-                    pr_adapter=self._pr_adapter,
-                    logs_dir=self._logs_dir,
+                    self._session_factory, worktrees_root=self._worktrees_root,
+                    pr_adapter=self._pr_adapter, logs_dir=self._logs_dir,
                 )
                 for res in pr_svc.reconcile_open_prs(auto_cleanup=True):
                     if res.cleaned or res.status in ("MERGED", "CLOSED"):
                         self._log(f"PR reconcile #{res.delivery_id}: {res.detail}")
             except Exception as exc:
                 self._log(f"PR reconciliation skipped: {exc}", level="WARNING")
+            try:
+                env_svc = EnvLifecycleService(self._session_factory, runtime_root=self._worktrees_root.parent)  # noqa: E501
+                for er in env_svc.cleanup_orphaned_envs():
+                    self._log(f"Env GC #{er.env_id}: {er.detail}")
+            except Exception as exc:
+                self._log(f"Env GC skipped: {exc}", level="WARNING")
 
         if self._paused:
             self._upsert_heartbeat("PAUSED", llm_healthy=llm_healthy)

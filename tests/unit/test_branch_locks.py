@@ -444,6 +444,9 @@ def test_cli_pr_locks_and_unlock_and_ui_locks_panel(
             def form_submit_button(self, *a: object, **kw: object) -> bool:
                 return False
 
+            def button(self, *a: object, **kw: object) -> bool:
+                return False
+
             def rerun(self) -> None:
                 return None
 

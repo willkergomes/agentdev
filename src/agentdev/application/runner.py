@@ -58,7 +58,7 @@ from .task_dag import (
 )
 from .task_dispatch import execute_task as _execute_task
 
-_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify", "pr-council", "env-discover")
+_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify", "pr-council", "env-discover", "env-up", "env-down")  # noqa: E501
 
 
 @dataclass(frozen=True)

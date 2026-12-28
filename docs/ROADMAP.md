@@ -164,7 +164,8 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Fail-closed `ui-audit`: removes hardcoded `127.0.0.1:8501` fallback and enforces `expected_fingerprint` server-identity verification before screenshot capture.
 - Pure `domain/runtime_env.py` + Tier 0 `application/env_discovery.py` discovering framework, entrypoint, migrations, seeds, routes, `.env.example` keys, playbooks, and optional `.agents/audit_manifest.json` (never reads `.env`).
 
-## Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`) *(Planned)*
+## Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`) *(Completed)*
+- Spec: [`specs/028-ephemeral-runtime-environments-spec.md`](../specs/028-ephemeral-runtime-environments-spec.md).
 - Alembic `0012_runtime_environments` tracking active ephemeral app instances, ref-counts, PIDs, ports (`18000-18999`), and isolated temp DBs.
 - `env-up` (dynamic free port, ephemeral SQLite + `alembic upgrade head` + seed, health/fingerprint check) and `env-down` (ref-count guard, Windows process-tree kill, temp cleanup) + `WorkerDaemon` orphan GC, `agentdev env` CLI, and UI panel.
 

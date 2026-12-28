@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.27.0` (Wave 27: Persona `devops`, Fail-Closed `ui-audit` Fingerprint Guard & Tier 0 `env-discover`)
+- **Version:** `0.28.0` (Wave 28: Ephemeral Runtime Environment Lifecycle `env-up` / `env-down`, Orphan GC, CLI & UI)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -26,6 +26,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - **`ADR-016`:** Pluggable `ToolchainRegistry`, `ProjectRuntimeEnv` (`0009_project_runtime_env`), and optional `[visual]` Playwright + OpenAI-compat multimodal Vision gate (`ui-audit` with Tier 0 fail-fast and mandatory non-local `sanitize_for_cloud()`).
 - **`ADR-017`:** Hybrid branch/worktree lease locks (`0010_branch_locks` SQLite WAL authoritative + best-effort `.locks/<slug>.lock.json` sidecar, finite TTL + dead-PID reclaim, live-PID manual unlock guard) and mandatory `.agents/prompts/wave-<NN>-<slug>.md` prompt archiving.
 - **`ADR-018`:** Fail-closed `ui-audit` (no `127.0.0.1:8501` fallback, mandatory `expected_fingerprint` server-identity verification before capture), `devops` (`ops-*`) Least-Privilege persona (`manage_runtime_env`), and Tier 0 read-only `env-discover` (never reading `.env`).
+- **`ADR-019`:** Ephemeral runtime environments (`0012_runtime_environments`) with dynamic loopback port allocation (`18000-18999`), isolated temp SQLite DBs, secret-stripped subprocess env + ephemeral in-memory `SEED_OPERATOR_PASSWORD`, ref-count teardown guard (`IN_USE`), periodic `WorkerDaemon` orphan GC, `agentdev env` CLI, and UI controls.
 
 ## Wave Checklist
 - [x] **Wave 0 (`v0.0.1`):** Bootstrap, `.gitignore`, `pyproject.toml`, `AGENTS.md`, `.agents/`, `docs/` Hot/Warm/Cold, GitHub Actions CI, Clean Architecture skeleton, CLI skeleton (`init`/`status`/`--version`), guardrail unit tests. Spec: [`000`](../specs/000-architecture-and-governance.md).
@@ -74,11 +75,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 26.3 (`v0.26.3`) — `ModelRouter` Capability Fallback, Explicit LLM Route/Rejection Logging & Vision Error Context:** Added capability-based enabled profile fallback in `resolve_task_profile()` (`requires_vision` priority for `ui-audit`, bounded by `min(project_max_tier, persona.max_tier)`), explicit route/fallback/rejection messages in `resolve_attempt_llm_client()`, `INFO`/`WARNING` route logging + non-Tier0 `LLM target` logging in `SingleWorkerRunner`, `model`/`url` error context in `invoke_vision_chat()`, and `runtime_mode`/`hw_preset` startup logging in `WorkerDaemon`.
 - [x] **Wave 26.4 (`v0.26.4`) — Live `ui-to-pr` E2E Fixes (`ui-audit` Discovery Handoff, Output Path Bug, `preferred_profile_id` Routing & Vision Flag):** Fixed `execute_task()` `ui-audit` output path to only treat `target_symbol` ending in `.md` as `output_rel` (defaulting to `docs/audits/ui-audit.md` and forwarding non-`.md` `target_symbol` + `retry_feedback` into `instruction`), converted discovery `ui-audit` `CRITICAL DEFECTS` (with `defects.json` and `not is_reaudit`) to `ok=True` so `runner.py` commits the audit report and spawns `arch-plan` -> `developer` handoffs without wasted retries, added `preferred_profile_id` sorting in `build_gateway_for_tier()` + `ModelRouter.acquire_client()` forwarding, and marked `_GEMINI_T2_FLASH` as `requires_vision=True`.
 - [x] **Wave 27 (`v0.27.0`) — Persona `devops`, Fail-Closed `ui-audit` & Operational Discovery (`env-discover`):** Added pure `domain/runtime_env.py` (`AuthStepSpec`, `AuditScenarioSpec`, `AuditManifest`, `RuntimeEnvPlan`, `extract_fastapi_routes_from_source`, `verify_server_fingerprint`, `detect_env_example_keys`), `"manage_runtime_env"` action + `"devops"` (`ops-*`) persona preset, `ProjectRuntimeEnv` `expected_fingerprint`/`audit_manifest_path`, Tier 0 `application/env_discovery.py` (`discover_project_runtime_env`, never reading `.env`), fail-closed `PlaywrightVisualAuditAdapter` (no `127.0.0.1:8501` fallback + `fingerprint_fn` pre-capture verification), and `"env-discover"` Tier 0 dispatch in `task_dispatch.py`/`runner.py`. Spec: [`027`](../specs/027-devops-persona-and-env-discovery-spec.md).
+- [x] **Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`):** Added `RuntimeEnvironmentORM` + Alembic `0012_runtime_environments`, `application/env_lifecycle.py` (`allocate_free_port`, `EnvActionResult`, `EnvLifecycleService` with reuse, isolated SQLite, migration/seed secret-stripping & ephemeral password, fingerprint check, `IN_USE` ref-count guard, Windows process-tree kill, and `cleanup_orphaned_envs()`), Tier 0 `env-up`/`env-down` dispatch + `ui-audit` auto-URL resolution, `runner.py`/`model_router.py`/`worker/daemon.py` wiring, `cli/commands_env.py` (`agentdev env list/up/down/cleanup`), and `ui/tabs_workers.py` Active Ephemeral Environments controls. Spec: [`028`](../specs/028-ephemeral-runtime-environments-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 119 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 229 passed in `43.42s` (`86.30%` coverage).
-- `python -m agentdev --version` — `agentdev 0.26.4`.
+- `mypy src` — passed (strict mode, 0 issues in 123 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 240 passed in `41.01s` (`86.43%` coverage).
+- `python -m agentdev --version` — `agentdev 0.28.0`.

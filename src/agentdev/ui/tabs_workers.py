@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.branch_locks import BranchLockService
+from agentdev.application.env_lifecycle import EnvLifecycleService
 from agentdev.application.worker_lifecycle import (
     delete_worker_record,
     request_stop_worker,
@@ -87,6 +88,68 @@ def _render_branch_locks_section(
                     st.error(rel.detail)
 
 
+def _render_runtime_envs_section(
+    st: Any,
+    factory: sessionmaker[Session],
+    home_dir: Path,
+) -> None:
+    """Render Active Ephemeral Environments table with stop and orphan-GC controls."""
+    st.divider()
+    st.markdown("**Active Ephemeral Environments**")
+    env_svc = EnvLifecycleService(factory, runtime_root=home_dir)
+    envs = env_svc.list_environments(active_only=True)
+    if st.button("Cleanup Orphans", key="env_gc_orphans", disabled=button_disabled(st)):
+        with ui_loading_guard(st, "Cleaning orphaned environments..."):
+            cleaned = env_svc.cleanup_orphaned_envs()
+        st.session_state["workers_mgr_feedback"] = f"Cleaned {len(cleaned)} orphaned env(s)."
+        st.rerun()
+    if not envs:
+        st.info("No active ephemeral environments.")
+        return
+    with factory() as session:
+        slug_map = {p.id: p.slug for p in session.scalars(select(ProjectORM)).all()}
+    env_rows = []
+    for env_row in envs:
+        alive = is_local_pid_alive(env_row.hostname, env_row.pid)
+        pid_state = "REMOTE" if alive is None else ("ALIVE" if alive else "DEAD")
+        env_rows.append(
+            {
+                "env_id": env_row.id,
+                "project": slug_map.get(env_row.project_id, str(env_row.project_id)),
+                "goal_id": env_row.goal_id if env_row.goal_id is not None else "-",
+                "status": env_row.status,
+                "port": env_row.port,
+                "base_url": env_row.base_url,
+                "pid_state": f"{pid_state} ({env_row.pid})",
+                "expires_at": (
+                    env_row.expires_at.strftime("%Y-%m-%d %H:%M:%S")
+                    if env_row.expires_at is not None
+                    else "-"
+                ),
+            }
+        )
+    st.dataframe(env_rows, width="stretch", hide_index=True)
+    for env_row in envs:
+        slug = slug_map.get(env_row.project_id, str(env_row.project_id))
+        with st.container(border=True):
+            c_info, c_chk, c_btn = st.columns([3, 1, 1])
+            c_info.markdown(
+                f"**Env #{env_row.id}** · `{slug}` · `{env_row.status}` · "
+                f"`{env_row.base_url}` · pid `{env_row.pid}`"
+            )
+            force_stop = bool(c_chk.checkbox("Force stop", key=f"env_force_{env_row.id}"))
+            if c_btn.button(
+                "Stop & Clean Env", key=f"env_stop_{env_row.id}", disabled=button_disabled(st)
+            ):
+                with ui_loading_guard(st, f"Stopping env #{env_row.id}..."):
+                    res = env_svc.env_down(env_row.id, force=force_stop)
+                if res.stopped:
+                    st.session_state["workers_mgr_feedback"] = res.detail
+                    st.rerun()
+                else:
+                    st.error(res.detail)
+
+
 def render_workers_manager_tab(
     st: Any,
     factory: sessionmaker[Session],
@@ -143,6 +206,7 @@ def render_workers_manager_tab(
     if not workers:
         st.info("No workers registered yet. Spawn a local worker above.")
         _render_branch_locks_section(st, factory, home_dir)
+        _render_runtime_envs_section(st, factory, home_dir)
         return
 
     rows = [
@@ -220,3 +284,4 @@ def render_workers_manager_tab(
                 st.rerun()
 
     _render_branch_locks_section(st, factory, home_dir)
+    _render_runtime_envs_section(st, factory, home_dir)

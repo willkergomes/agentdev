@@ -19,6 +19,7 @@ from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
 from .architect_planner import execute_arch_plan, execute_pr_diff_audit
 from .env_discovery import discover_project_runtime_env
+from .env_lifecycle import EnvLifecycleService
 from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
 
@@ -53,10 +54,16 @@ def execute_task(
     python_executable: str | None = None,
     session_factory: sessionmaker[Session] | None = None,
     pr_adapter: GhCliPullRequestAdapter | None = None,
+    env_service: EnvLifecycleService | None = None,
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
     tier = max(0, int(task.current_tier or 0))
+    runtime_root = (
+        artifacts_dir.parent.parent
+        if artifacts_dir is not None and artifacts_dir.parent.name == "artifacts"
+        else worktree.parent
+    )
     if t_type == "ui-audit":
         env = ProjectRuntimeEnv.from_json(runtime_env_json)
         if task.target_path.strip().startswith(("http://", "https://")) and not env.health_url:
@@ -72,6 +79,30 @@ def execute_task(
                 expected_fingerprint=env.expected_fingerprint,
                 audit_manifest_path=env.audit_manifest_path,
             )
+        if not env.health_url and (env_service is not None or session_factory is not None):
+            active_svc = env_service or (
+                EnvLifecycleService(session_factory, runtime_root=runtime_root)
+                if session_factory is not None
+                else None
+            )
+            active_env = (
+                active_svc.get_active_env_for_goal(task.goal_id)
+                if active_svc is not None and task.goal_id
+                else None
+            )
+            if active_env is not None:
+                env = ProjectRuntimeEnv(
+                    command_runner=env.command_runner,
+                    docker_image=env.docker_image,
+                    dev_server_cmd=env.dev_server_cmd,
+                    health_url=active_env.health_url,
+                    test_cmd=env.test_cmd,
+                    audit_routes=env.audit_routes,
+                    viewports=env.viewports,
+                    branch_pattern=env.branch_pattern,
+                    expected_fingerprint=env.expected_fingerprint or active_env.expected_fingerprint,  # noqa: E501
+                    audit_manifest_path=env.audit_manifest_path,
+                )
         sym = (task.target_symbol or "").strip()
         sym_is_md = sym.lower().endswith(".md")
         target_p = (task.target_path or "").strip()
@@ -132,6 +163,62 @@ def execute_task(
         )
         task.handoff_payload_json = json.dumps({**payload, **plan_dict})
         return outcome, 0, "env_discover"
+
+    if t_type == "env-up":
+        if env_service is None and session_factory is None:
+            return (
+                ToolchainOutcome(ok=False, detail="env-up requires session_factory."),
+                0,
+                "env_up",
+            )
+        env_svc_up = env_service or EnvLifecycleService(
+            cast(sessionmaker[Session], session_factory), runtime_root=runtime_root
+        )
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        start_cmd = str(payload.get("start_command") or "").strip()
+        if not start_cmd:
+            _, plan = discover_project_runtime_env(worktree, runtime_env_json=runtime_env_json)
+            payload = {**plan, **payload}
+            start_cmd = str(payload.get("start_command") or "").strip()
+        eff_py = python_executable or getattr(toolchain, "_python", None)
+        res_up = env_svc_up.env_up(
+            project_id=task.project_id, goal_id=task.goal_id, worktree=worktree,
+            branch_name=branch.strip() or _current_branch(worktree), start_command=start_cmd,
+            health_path=str(payload.get("health_path") or "/"),
+            migration_command=str(payload.get("migration_command") or ""),
+            seed_command=str(payload.get("seed_command") or ""),
+            expected_fingerprint=str(payload.get("expected_fingerprint") or ""),
+            python_executable=eff_py,
+        )
+        payload.update({
+            "env_id": res_up.env_id, "base_url": res_up.base_url, "health_url": res_up.health_url,
+            "port": res_up.port, "env_status": res_up.status,
+        })
+        task.handoff_payload_json = json.dumps(payload)
+        return ToolchainOutcome(ok=res_up.ok, detail=res_up.detail), 0, "env_up"
+
+    if t_type == "env-down":
+        if env_service is None and session_factory is None:
+            return (
+                ToolchainOutcome(ok=False, detail="env-down requires session_factory."),
+                0,
+                "env_down",
+            )
+        env_svc_dn = env_service or EnvLifecycleService(
+            cast(sessionmaker[Session], session_factory), runtime_root=runtime_root
+        )
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        raw_eid = payload.get("env_id")
+        eid = raw_eid if type(raw_eid) is int else None
+        res_dn = env_svc_dn.env_down(
+            env_id=eid, goal_id=task.goal_id, force=bool(payload.get("force")),
+            exclude_task_id=task.id,
+        )
+        payload.update({
+            "env_id": res_dn.env_id, "env_status": res_dn.status, "stopped": res_dn.stopped,
+        })
+        task.handoff_payload_json = json.dumps(payload)
+        return ToolchainOutcome(ok=res_dn.ok, detail=res_dn.detail), 0, "env_down"
 
     if t_type == "arch-plan":
         payload = parse_handoff_payload(task.handoff_payload_json)

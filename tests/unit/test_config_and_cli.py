@@ -236,6 +236,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/025-qa-verify-and-post-fix-reaudit-spec.md",
         "specs/026-pr-review-council-and-factory-pipeline-spec.md",
         "specs/027-devops-persona-and-env-discovery-spec.md",
+        "specs/028-ephemeral-runtime-environments-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path

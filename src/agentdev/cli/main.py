@@ -32,6 +32,7 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
+from .commands_env import cmd_env, register_env_parser
 from .commands_flow import (
     cmd_flow_list,
     cmd_flow_plan,
@@ -245,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_home_arg(ui_p)
 
+    register_env_parser(sub)
     register_pr_parser(sub)
     register_llm_parser(sub)
     register_persona_parser(sub)
@@ -413,6 +415,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_persona(args)
     if args.command == "playbook":
         return cmd_playbook(args)
+    if args.command == "env":
+        return cmd_env(args)
     if args.command == "pr":
         return cmd_pr(args)
     return 1

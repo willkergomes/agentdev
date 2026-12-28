@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.27.0`)
+# agentdev User Guide (`v0.28.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic 0001-0011)")]
+        DB[("state.db (SQLite WAL + Alembic 0001-0012)")]
         LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
         WTS["worktrees/ (isolated per goal_id)"]
         GSK["skills/ (global read-only SKILL.md)"]
@@ -117,6 +117,8 @@ Pure-domain guardrails (`domain/factory_guardrails.py`) enforce `max_review_cycl
 | `refactor` | Tier 1/2 | No | Bounded `SEARCH/REPLACE` refactors with split-before-fail fallback. |
 | `ui-audit` | Tier 1/2 (Vision) | No | Playwright viewport capture + Tier 0 `pageerror`/`5xx` fail-fast + VLM inspection (`docs/audits/ui-audit.md`). |
 | `qa-verify` | Tier 0 (0 tokens) | No | Verifies clean-tree & remote sync on the exact PR branch, runs `ruff` + `pytest` (or `ProjectRuntimeEnv.test_cmd`), loops back to `developer` on failure, and spawns post-QA reviews. |
+| `env-up` | Tier 0 (0 tokens) | No | Allocates free port `18000-18999`, creates isolated ephemeral SQLite DB, runs optional migrations/seed (with stripped secrets & in-memory seed password), polls health/fingerprint, and marks `READY`. |
+| `env-down` | Tier 0 (0 tokens) | No | Ref-count guarded teardown killing the local process tree and cleaning `temp_dir` once no dependent tasks remain (or with `force=True`). |
 | `pr-diff-audit` | Tier 1/2 (Advisory) | No | Audits `git diff <base_branch>...HEAD` for module line limits (`<= 450`), pure `domain/` imports, and optional architectural LLM review. |
 
 ---
@@ -174,6 +176,12 @@ agentdev pr reconcile
 agentdev pr cleanup 7
 agentdev pr locks --project my-app
 agentdev pr unlock 3 --force-live   # breaks lock even if local PID is alive
+
+# Ephemeral runtime environments (v0.28.0)
+agentdev env list --active
+agentdev env up my-app --goal 12 --start-cmd "python -m uvicorn app:app --host {host} --port {port}"
+agentdev env down 3 --force
+agentdev env cleanup
 
 # Software Factory pipelines & PR Review Council (v0.26.0)
 agentdev pr pipeline my-app --preset ui-to-pr --target http://127.0.0.1:8501 --push-and-pr --max-cycles 2
@@ -483,7 +491,7 @@ agentdev ui --port 8501 --refresh 10
    - **`Dependency Graph`:** Interactive SVG project link graph and link editor.
    - **`Flows`:** Cross-project declarative JSON flow builder, exporter, and runner.
 4. **`Ops & Settings`**:
-   - **`Workers`:** Spawn detached local workers (`role`, optional cosmic/custom ID, `parallel`, `cooldown`, `runtime_mode`, `hw_preset` -> writes `logs/spawn-*.log`), inspect live workers table (`status`, `role`, `runtime_state`, `active_model`, `pid_state`, `heartbeat`), send graceful **`Stop (graceful)`** (`STOP` IPC), **`Unlock`** stuck tasks, or **`Delete record`** (guarded against deleting alive local PIDs unless `Force kill if alive` is checked). Also shows **Active Branch & Worktree Locks** (`lock_id`, `project`, `branch`, `worker_id`, `pid_state`, `goal_id`, `expires_at`, `reason`) with guarded manual **`Release Lock`** (`Force break live PID` checkbox).
+   - **`Workers`:** Spawn detached local workers (`role`, optional cosmic/custom ID, `parallel`, `cooldown`, `runtime_mode`, `hw_preset` -> writes `logs/spawn-*.log`), inspect live workers table (`status`, `role`, `runtime_state`, `active_model`, `pid_state`, `heartbeat`), send graceful **`Stop (graceful)`** (`STOP` IPC), **`Unlock`** stuck tasks, or **`Delete record`** (guarded against deleting alive local PIDs unless `Force kill if alive` is checked). Also shows **Active Branch & Worktree Locks** (`lock_id`, `project`, `branch`, `worker_id`, `pid_state`, `goal_id`, `expires_at`, `reason`) with guarded manual **`Release Lock`** (`Force break live PID` checkbox), and **Active Ephemeral Environments** (`env_id`, `project`, `goal_id`, `status`, `port`, `base_url`, `pid_state`, `expires_at`) with **`Stop & Clean Env`** (`Force stop` checkbox) and **`Cleanup Orphans`**.
    - **`Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
    - **`FinOps & HITL`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
    - **`LLM Tiers & Hardware`:** Apply presets, manage `llm_profiles` (including `vram_mb`, `vision`, `default_temperature`, and optional `LocalRuntimeSpec` GGUF/`mmproj`/draft paths), inspect the **Hardware Presets (`gpu-6gb` default)** table, toggle enabled, and view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).

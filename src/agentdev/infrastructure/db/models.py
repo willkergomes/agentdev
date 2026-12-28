@@ -287,6 +287,37 @@ class BranchLockORM(Base):
     lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class RuntimeEnvironmentORM(Base):
+    """Tracked ephemeral local runtime environment for isolated app verification."""
+
+    __tablename__ = "runtime_environments"
+    __table_args__ = (Index("ix_runtime_envs_status_goal", "status", "goal_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    goal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="SET NULL"), nullable=True
+    )
+    branch_name: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    worktree_path: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    host: Mapped[str] = mapped_column(String(64), nullable=False, default="127.0.0.1")
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    health_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    expected_fingerprint: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    pid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hostname: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    temp_dir: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    owner_worker_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="STARTING")
+    seed_context_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # Re-export council ORM models so Base.metadata and Alembic discover them automatically.
 from .models_council import (  # noqa: E402
     CouncilMessageORM,
@@ -320,6 +351,7 @@ __all__ = [
     "PlaybookScenarioORM",
     "ProjectLinkORM",
     "ProjectORM",
+    "RuntimeEnvironmentORM",
     "TaskORM",
     "WorkerORM",
 ]
