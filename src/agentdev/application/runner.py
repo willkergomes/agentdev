@@ -52,10 +52,13 @@ from .reflection_runner import (
 )
 from .task_dag import (
     apply_goal_budget_guard,
+    apply_qa_failure_loopback,
     evaluate_post_exec_guardrails,
     run_post_task_handoffs,
 )
 from .task_dispatch import execute_task as _execute_task
+
+_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify")
 
 
 @dataclass(frozen=True)
@@ -154,9 +157,7 @@ class SingleWorkerRunner:
         if not acq.acquired:
             who = f"{acq.holder.worker_id} (pid={acq.holder.pid})" if acq.holder else acq.detail
             self._log_task(0, f"Goal #{goal_id} skipped: branch locked by {who}", level="WARNING")
-            return GoalRunSummary(
-                goal_id, branch, wt_preview, 0, 0, 0, False, None, None, f"Branch locked by {who}"
-            )
+            return GoalRunSummary(goal_id, branch, wt_preview, 0, 0, 0, False, None, None, f"Branch locked by {who}")  # noqa: E501
         try:
             return self._execute_goal_locked(goal_id, branch, token, dry_run=dry_run)
         finally:
@@ -222,7 +223,9 @@ class SingleWorkerRunner:
                     stop_reason = f"Reached max_wall_minutes limit ({max_minutes}m)."
                     break
                 b_err = apply_goal_budget_guard(
-                    session, goal=goal, task=task,
+                    session,
+                    goal=goal,
+                    task=task,
                     runner_cap_micro_usd=self._limits.max_cost_micro_usd,
                 )
                 if b_err:
@@ -247,11 +250,10 @@ class SingleWorkerRunner:
                     continue
 
                 executed_count += 1
-                task.state = TaskState.CLAIMED.value
                 task.started_at = datetime.now(UTC)
                 task.state = (
                     TaskState.TIER0_DETERMINISTIC.value
-                    if t_type in ("lint-fix", "context")
+                    if t_type in _TIER0_TASK_TYPES
                     else TaskState.EXECUTING_LLM.value
                 )
                 self._log_task(task.id, f"Starting {t_type} on {task.target_path}")
@@ -259,13 +261,11 @@ class SingleWorkerRunner:
                 session.commit()
 
                 max_attempts = (
-                    1 if t_type in ("lint-fix", "context") else self._limits.max_retries_per_tier
+                    1 if t_type in _TIER0_TASK_TYPES else self._limits.max_retries_per_tier
                 )
-                retry_feedback = ""
+                retry_feedback, final_tier, diff_lines = "", 0, 0
                 final_outcome = ToolchainOutcome(ok=False, detail="No attempt executed.")
-                final_tier = 0
                 diff_unified: str | None = None
-                diff_lines = 0
 
                 home_root = self._worktrees._worktrees_root.parent
                 ledger_path = home_root / "quota_ledger.db"
@@ -295,6 +295,7 @@ class SingleWorkerRunner:
                             rules_context=rules.combined_prompt_block,
                             runtime_env_json=project.runtime_env_json,
                             artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
+                            branch=branch, base_branch=goal.base_branch, python_executable=py_exe,
                         )
                         if routed_tier is not None:
                             tier = routed_tier
@@ -335,18 +336,13 @@ class SingleWorkerRunner:
                     )
                     if guard_v is not None:
                         is_blk = guard_v.action == "BLOCK_HUMAN"
-                        task.state = (
-                            TaskState.BLOCKED_HUMAN.value if is_blk else TaskState.FAILED.value
-                        )
+                        task.state = TaskState.BLOCKED_HUMAN.value if is_blk else TaskState.FAILED.value  # noqa: E501
                         task.current_tier, task.blocked_reason = final_tier, guard_v.detail[:2000]
                         task.finished_at, detail = datetime.now(UTC), guard_v.detail
                         status_label = "BLOCKED_HUMAN" if is_blk else "FAILED"
                         tasks_failed += 1
-                        if not is_blk:
-                            consecutive_failures += 1
-                        self._log_task(
-                            task.id, f"{guard_v.code}: {guard_v.detail}", level="WARNING"
-                        )
+                        consecutive_failures += 0 if is_blk else 1
+                        self._log_task(task.id, f"{guard_v.code}: {guard_v.detail}", level="WARNING")  # noqa: E501
                     else:
                         if not dry_run and final_outcome.changed_paths:
                             msg = build_conventional_commit(
@@ -367,19 +363,29 @@ class SingleWorkerRunner:
                         if spawned:
                             self._log_task(task.id, f"DAG handoff/promoted: {spawned}")
                 else:
-                    split_ok, split_msg = try_split_failed_task(
-                        session, task=task, worktree=worktree,
-                        max_subtask_depth=self._limits.max_subtask_depth,
-                    )
-                    if split_ok:
-                        self._log_task(task.id, split_msg)
-                        update_worker_heartbeat(session, self._worker_id, active_task_id=None)
-                        session.commit()
-                        continue
-                    task.state, task.current_tier = TaskState.FAILED.value, final_tier
-                    task.blocked_reason = final_outcome.detail[:2000]
-                    task.finished_at = datetime.now(UTC)
-                    tasks_failed, consecutive_failures = tasks_failed + 1, consecutive_failures + 1
+                    if t_type == "qa-verify":
+                        halted, qa_msg = apply_qa_failure_loopback(
+                            session, task=task, goal=goal,
+                            failure_detail=final_outcome.detail, tier=final_tier,
+                        )
+                        status_label = "BLOCKED_HUMAN" if halted else "FAILED"
+                        tasks_failed += 1
+                        consecutive_failures = (consecutive_failures + 1) if halted else 0
+                        self._log_task(task.id, qa_msg, level="WARNING" if halted else "INFO")
+                    else:
+                        split_ok, split_msg = try_split_failed_task(
+                            session, task=task, worktree=worktree,
+                            max_subtask_depth=self._limits.max_subtask_depth,
+                        )
+                        if split_ok:
+                            self._log_task(task.id, split_msg)
+                            update_worker_heartbeat(session, self._worker_id, active_task_id=None)
+                            session.commit()
+                            continue
+                        task.state, task.current_tier = TaskState.FAILED.value, final_tier
+                        task.blocked_reason = final_outcome.detail[:2000]
+                        task.finished_at = datetime.now(UTC)
+                        tasks_failed, consecutive_failures = tasks_failed + 1, consecutive_failures + 1  # noqa: E501
 
                 rollup_parent_subtasks(session, task.parent_task_id)
                 update_worker_heartbeat(session, self._worker_id, active_task_id=None)
@@ -390,17 +396,13 @@ class SingleWorkerRunner:
                 session.commit()
 
                 used_profile = task.affinity_profile_id or goal.affinity_profile_id
-                if used_profile and t_type not in ("lint-fix", "context"):
-                    if used_profile == last_profile_id:
-                        consecutive_same_profile += 1
-                    else:
-                        last_profile_id = used_profile
-                        consecutive_same_profile = 1
-
-                if consecutive_failures >= self._limits.max_consecutive_failures:
-                    stop_reason = (
-                        f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."
+                if used_profile and t_type not in _TIER0_TASK_TYPES:
+                    consecutive_same_profile = (
+                        consecutive_same_profile + 1 if used_profile == last_profile_id else 1
                     )
+                    last_profile_id = used_profile
+                if consecutive_failures >= self._limits.max_consecutive_failures:
+                    stop_reason = f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."  # noqa: E501
                     break
 
             pushed = False
@@ -439,7 +441,4 @@ class SingleWorkerRunner:
             goal.finished_at = datetime.now(UTC)
             session.commit()
 
-            return GoalRunSummary(
-                goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count,
-                pushed, pr_url, pr_mode, stop_reason,
-            )
+            return GoalRunSummary(goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count, pushed, pr_url, pr_mode, stop_reason)  # noqa: E501

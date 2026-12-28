@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,18 @@ _TASK_TYPE_COMMIT_PREFIX: dict[str, str] = {
 
 class GitError(RuntimeError):
     """Raised when a git command fails or violates branch safety invariants."""
+
+
+@dataclass(frozen=True)
+class BranchSyncStatus:
+    """Clean-tree and remote divergence status for an isolated PR branch worktree."""
+
+    branch: str
+    clean: bool
+    ahead: int
+    behind: int
+    diverged: bool
+    detail: str
 
 
 def slugify_branch_segment(raw: str) -> str:
@@ -293,3 +306,63 @@ class GitWorktreeAdapter:
             force=force,
         )
         return wt_removed, branch_deleted
+
+    def check_branch_sync(
+        self,
+        worktree: Path,
+        branch: str,
+        *,
+        remote: str = "origin",
+        fetch: bool = False,
+    ) -> BranchSyncStatus:
+        """Inspect clean working tree and remote tracking divergence for `branch`."""
+        wt_resolved = worktree.resolve()
+        clean_branch = branch.strip()
+        if fetch:
+            _run_git(["fetch", remote, clean_branch], cwd=wt_resolved)
+
+        status_res = _run_git(["status", "--porcelain"], cwd=wt_resolved)
+        is_clean = status_res.returncode == 0 and not (status_res.stdout or "").strip()
+
+        ahead = 0
+        behind = 0
+        rev_res = _run_git(
+            ["rev-list", "--left-right", "--count", f"{remote}/{clean_branch}...HEAD"],
+            cwd=wt_resolved,
+        )
+        if rev_res.returncode == 0:
+            parts = (rev_res.stdout or "").strip().split()
+            if len(parts) == 2:
+                try:
+                    behind = max(0, int(parts[0]))
+                    ahead = max(0, int(parts[1]))
+                except ValueError:
+                    behind, ahead = 0, 0
+
+        diverged = behind > 0
+        if not is_clean and diverged:
+            detail = (
+                f"Worktree for '{clean_branch}' has uncommitted changes and is behind "
+                f"{remote}/{clean_branch} by {behind} commit(s)."
+            )
+        elif not is_clean:
+            detail = f"Worktree for '{clean_branch}' has uncommitted changes."
+        elif diverged:
+            detail = (
+                f"Branch '{clean_branch}' diverged: behind {remote}/{clean_branch} "
+                f"by {behind} commit(s)."
+            )
+        else:
+            detail = (
+                f"Branch '{clean_branch}' is clean and in sync "
+                f"(ahead={ahead}, behind={behind})."
+            )
+
+        return BranchSyncStatus(
+            branch=clean_branch,
+            clean=is_clean,
+            ahead=ahead,
+            behind=behind,
+            diverged=diverged,
+            detail=detail,
+        )

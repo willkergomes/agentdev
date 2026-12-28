@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.24.0`)
+# agentdev User Guide (`v0.25.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -116,6 +116,8 @@ Pure-domain guardrails (`domain/factory_guardrails.py`) enforce `max_review_cycl
 | `bugfix` | Tier 1/2 | No | Unique `SEARCH/REPLACE` patches (no fragile line numbers) verified by tests and lint. |
 | `refactor` | Tier 1/2 | No | Bounded `SEARCH/REPLACE` refactors with split-before-fail fallback. |
 | `ui-audit` | Tier 1/2 (Vision) | No | Playwright viewport capture + Tier 0 `pageerror`/`5xx` fail-fast + VLM inspection (`docs/audits/ui-audit.md`). |
+| `qa-verify` | Tier 0 (0 tokens) | No | Verifies clean-tree & remote sync on the exact PR branch, runs `ruff` + `pytest` (or `ProjectRuntimeEnv.test_cmd`), loops back to `developer` on failure, and spawns post-QA reviews. |
+| `pr-diff-audit` | Tier 1/2 (Advisory) | No | Audits `git diff <base_branch>...HEAD` for module line limits (`<= 450`), pure `domain/` imports, and optional architectural LLM review. |
 
 ---
 

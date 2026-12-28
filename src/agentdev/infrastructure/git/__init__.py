@@ -11,6 +11,7 @@ from .pull_request import (
     resolve_github_compare_url,
 )
 from .worktree import (
+    BranchSyncStatus,
     GitError,
     GitWorktreeAdapter,
     build_branch_name,
@@ -19,6 +20,7 @@ from .worktree import (
 )
 
 __all__ = [
+    "BranchSyncStatus",
     "GhCliPullRequestAdapter",
     "GitError",
     "GitHubIssue",

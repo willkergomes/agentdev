@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -13,8 +14,22 @@ from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
 from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
-from .architect_planner import execute_arch_plan
+from .architect_planner import execute_arch_plan, execute_pr_diff_audit
+from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
+
+
+def _current_branch(worktree: Path) -> str:
+    res = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=str(worktree),
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="ignore",
+        check=False,
+    )
+    return (res.stdout or "").strip() if res.returncode == 0 else "HEAD"
 
 
 def execute_task(
@@ -29,6 +44,9 @@ def execute_task(
     runtime_env_json: str = "{}",
     artifacts_dir: Path | None = None,
     visual_audit: VisualAuditPort | None = None,
+    branch: str = "",
+    base_branch: str = "main",
+    python_executable: str | None = None,
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
@@ -93,6 +111,32 @@ def execute_task(
         merged = {**payload, **plan}
         task.handoff_payload_json = json.dumps(merged)
         return outcome, max(1, tier), "arch_plan"
+
+    if t_type == "qa-verify":
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        eff_branch = branch.strip() or _current_branch(worktree)
+        eff_py = python_executable or getattr(toolchain, "_python", None)
+        outcome, qa_payload = execute_qa_verify(
+            worktree,
+            branch=eff_branch,
+            runtime_env_json=runtime_env_json,
+            python_executable=eff_py,
+            dry_run=dry_run,
+        )
+        task.handoff_payload_json = json.dumps({**payload, **qa_payload})
+        return outcome, 0, "qa_verify"
+
+    if t_type == "pr-diff-audit":
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        outcome, audit_payload = execute_pr_diff_audit(
+            worktree,
+            base_branch=base_branch,
+            llm=llm,
+            rules_context=rules_context,
+            dry_run=dry_run,
+        )
+        task.handoff_payload_json = json.dumps({**payload, **audit_payload})
+        return outcome, max(1, tier), "pr_diff_audit"
 
     if not isinstance(toolchain, PythonToolchainAdapter) and not hasattr(toolchain, "run_context"):
         return (

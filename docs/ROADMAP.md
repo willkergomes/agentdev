@@ -147,9 +147,10 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Post-`ui-audit` defect auto-split creating `arch-plan` subtasks for `architect`, which emits bounded `bugfix`/`refactor`/`coverage-tests` tasks for `developer`.
 - Hard pure-domain factory guardrails (`domain/factory_guardrails.py`: `max_review_cycles=2`, defect fingerprint dedup/cap, blast radius, no-op code task, persona write guard, per-goal budget guard).
 
-## Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit *(Planned)*
-- New `qa-verify` executor syncing/checking out the exact PR branch with clean-tree & divergence guards, running project gates (`ruff`, `pytest`, `ProjectRuntimeEnv.test_cmd`), and writing `GateRunORM` + handoff payload.
-- Controlled loopback to `developer` on failure (within `max_review_cycles`); on pass, releases `designer` visual re-audit and `architect` diff/invariant review tasks.
+## Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit *(Completed)*
+- Spec: [`specs/025-qa-verify-and-post-fix-reaudit-spec.md`](../specs/025-qa-verify-and-post-fix-reaudit-spec.md).
+- `GitWorktreeAdapter.check_branch_sync()` clean-tree & remote-divergence guard, Windows process-tree teardown in `_stop_process()`, and `application/qa_verifier.py` running project gates (`ruff`, `pytest`, `ProjectRuntimeEnv.test_cmd`) on the exact PR branch.
+- Controlled loopback to `developer` on failure (within `max_review_cycles`), plus post-QA `architect` (`pr-diff-audit`) and `designer` visual re-audit (`is_reaudit=True`, `auto_split=False`) handoffs.
 
 ## Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments *(Planned)*
 - `PR Review Council` mode (`designer`, `architect`, `qa`, `cto`/`arbiter`) persisted to `council_messages` linked to `delivery_id` for review in `Deliberate -> Sessions` and `Virtual Office (2D/3D)`.

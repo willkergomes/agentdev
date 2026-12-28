@@ -109,13 +109,19 @@ def _goal_fingerprints(session: Session, goal_id: int) -> set[str]:
 def _add_child(
     session: Session, parent: TaskORM, goal: GoalORM, task_type: str, target_path: str,
     symbol: str, priority: int, role_id: str, handoff: Mapping[str, Any],
+    *,
+    state: str = TaskState.READY.value,
+    depends_on: Sequence[int] | None = None,
+    review_cycle: int | None = None,
 ) -> int:
+    deps = list(depends_on) if depends_on is not None else [parent.id]
+    cycle = parent.review_cycle if review_cycle is None else review_cycle
     child = TaskORM(
         goal_id=goal.id, project_id=parent.project_id, parent_task_id=parent.id,
         depth=parent.depth + 1, task_type=task_type, target_path=target_path,
-        target_symbol=symbol, state=TaskState.READY.value, priority=priority, role_id=role_id,
-        depends_on_json=json.dumps([parent.id]), handoff_payload_json=json.dumps(dict(handoff)),
-        review_cycle=parent.review_cycle,
+        target_symbol=symbol, state=state, priority=priority, role_id=role_id,
+        depends_on_json=json.dumps(deps), handoff_payload_json=json.dumps(dict(handoff)),
+        review_cycle=cycle,
     )
     session.add(child)
     session.flush()
@@ -213,15 +219,102 @@ def evaluate_post_exec_guardrails(
     )
 
 
+def spawn_qa_failure_loopback(
+    session: Session,
+    *,
+    task: TaskORM,
+    goal: GoalORM,
+    config: fg.FactoryGuardrailConfig | None = None,
+) -> tuple[bool, str, list[int]]:
+    """On failed `qa-verify`, block human on divergence/dirty/cycle limit or spawn fix+reverify."""
+    _ = config
+    payload = parse_handoff_payload(task.handoff_payload_json)
+    if payload.get("block_human") or payload.get("diverged"):
+        reason = _clean(
+            payload.get("summary") or task.blocked_reason or "PR branch dirty or diverged.",
+            500,
+        )
+        return True, reason, []
+    violation = fg.check_review_cycle_limit(task.review_cycle, goal.max_review_cycles)
+    if violation is not None:
+        return True, violation.detail, []
+
+    next_cycle = int(task.review_cycle) + 1
+    fix_target = _clean(payload.get("failure_target_path") or task.target_path or ".", 256)
+    fail_summary = _clean(payload.get("summary") or task.blocked_reason or "QA gates failed.", 400)
+    fix_id = _add_child(
+        session,
+        task,
+        goal,
+        "bugfix",
+        fix_target,
+        f"Fix QA failure: {fail_summary}"[:250],
+        10,
+        "developer",
+        {
+            "source_task_id": task.id,
+            "source_type": "qa-verify",
+            "summary": fail_summary,
+            "gates": payload.get("gates", []),
+        },
+        state=TaskState.READY.value,
+        depends_on=[task.id],
+        review_cycle=next_cycle,
+    )
+    next_qa_id = _add_child(
+        session,
+        task,
+        goal,
+        "qa-verify",
+        task.target_path or ".",
+        task.target_symbol or "Re-verify PR branch after fix",
+        15,
+        "qa",
+        {"source_task_id": fix_id, "source_type": "bugfix"},
+        state=TaskState.WAITING_DEPS.value,
+        depends_on=[fix_id],
+        review_cycle=next_cycle,
+    )
+    return (
+        False,
+        f"Spawned developer bugfix #{fix_id} + qa-verify #{next_qa_id} (cycle {next_cycle}).",
+        [fix_id, next_qa_id],
+    )
+
+
+def apply_qa_failure_loopback(
+    session: Session,
+    *,
+    task: TaskORM,
+    goal: GoalORM,
+    failure_detail: str,
+    tier: int,
+    config: fg.FactoryGuardrailConfig | None = None,
+) -> tuple[bool, str]:
+    """Run `spawn_qa_failure_loopback` and update `task` state/timestamps in place."""
+    halted, msg, _ = spawn_qa_failure_loopback(session, task=task, goal=goal, config=config)
+    task.state = TaskState.BLOCKED_HUMAN.value if halted else TaskState.FAILED.value
+    task.current_tier = tier
+    task.blocked_reason = (msg if halted else failure_detail)[:2000]
+    task.finished_at = datetime.now(UTC)
+    return halted, msg
+
+
 def run_post_task_handoffs(
     session: Session, *, task: TaskORM, goal: GoalORM,
     config: fg.FactoryGuardrailConfig | None = None,
 ) -> list[int]:
-    """Promote ready DAG dependents and spawn follow-up tasks for `ui-audit`/`arch-plan`."""
+    """Promote ready DAG dependents and spawn follow-up tasks for UI/arch/QA handoffs."""
     affected = list(promote_ready_dependent_tasks(session, goal.id))
     payload = parse_handoff_payload(task.handoff_payload_json)
     t_type = task.task_type.strip().lower()
-    if t_type == "ui-audit" and isinstance(payload.get("defects"), list) and payload["defects"]:
+    if (
+        t_type == "ui-audit"
+        and not payload.get("is_reaudit")
+        and payload.get("auto_split") is not False
+        and isinstance(payload.get("defects"), list)
+        and payload["defects"]
+    ):
         affected.extend(spawn_visual_defect_handoffs(
             session, task=task, goal=goal, defects=payload["defects"], config=config
         ))
@@ -229,4 +322,50 @@ def run_post_task_handoffs(
         affected.extend(spawn_arch_plan_dev_tasks(
             session, task=task, goal=goal, plan_payload=payload
         ))
+    elif t_type == "qa-verify" and payload.get("qa_passed"):
+        goal_tasks = list(session.scalars(select(TaskORM).where(TaskORM.goal_id == goal.id)).all())
+        has_diff_audit = any(
+            r.task_type.strip().lower() == "pr-diff-audit"
+            and task.id in parse_depends_on(r.depends_on_json)
+            for r in goal_tasks
+        )
+        if not has_diff_audit:
+            affected.append(_add_child(
+                session,
+                task,
+                goal,
+                "pr-diff-audit",
+                task.target_path or ".",
+                "Audit PR diff against base branch",
+                20,
+                "architect",
+                {"source_task_id": task.id, "source_type": "qa-verify"},
+            ))
+        has_prior_ui_audit = any(
+            r.task_type.strip().lower() == "ui-audit"
+            and not parse_handoff_payload(r.handoff_payload_json).get("is_reaudit")
+            for r in goal_tasks
+        )
+        has_reaudit_child = any(
+            r.task_type.strip().lower() == "ui-audit"
+            and task.id in parse_depends_on(r.depends_on_json)
+            for r in goal_tasks
+        )
+        if has_prior_ui_audit and not has_reaudit_child:
+            affected.append(_add_child(
+                session,
+                task,
+                goal,
+                "ui-audit",
+                "/",
+                "Post-fix UI visual re-audit",
+                25,
+                "designer",
+                {
+                    "is_reaudit": True,
+                    "auto_split": False,
+                    "source_task_id": task.id,
+                    "source_type": "qa-verify",
+                },
+            ))
     return affected

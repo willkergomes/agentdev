@@ -233,6 +233,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/022-branch-worktree-locks-spec.md",
         "specs/023-project-rules-designer-and-role-routing-spec.md",
         "specs/024-task-dag-arch-plan-and-guardrails-spec.md",
+        "specs/025-qa-verify-and-post-fix-reaudit-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path
