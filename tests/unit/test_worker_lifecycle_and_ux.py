@@ -365,6 +365,9 @@ class _FakeSt:
     def rerun(self) -> None:
         return None
 
+    def iframe(self, src: str, **kwargs: object) -> None:
+        return None
+
 
 def test_4_workspace_ux_and_workers_manager_tab_smoke(
     tmp_path: Path,
@@ -426,9 +429,6 @@ def test_4_workspace_ux_and_workers_manager_tab_smoke(
             assert session.get(WorkerORM, "dev-titan") is None
 
         # 4. Deliberate workspace consolidates into Sessions, Dependency Graph, Flows
-        import streamlit.components.v1 as components
-
-        monkeypatch.setattr(components, "html", lambda *a, **kw: None)
         st_delib = _FakeSt(radios={"Session Template": "Team Playbook & Free-Chat Demo"})
         render_graph_and_council_page(st_delib, factory, logs_dir)
         assert st_delib.tabs_created == [["Sessions", "Dependency Graph", "Flows"]]

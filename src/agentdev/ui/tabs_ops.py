@@ -226,7 +226,7 @@ def render_planner_tab(
                 default_page_size=25,
             )
             page_rows, meta = paginate_sequence(proposals, page=p_page, page_size=p_size)
-            st.dataframe([asdict(p) for p in page_rows], use_container_width=True, hide_index=True)
+            st.dataframe([asdict(p) for p in page_rows], width="stretch", hide_index=True)
             render_table_pagination(
                 st,
                 key_prefix="planner_proposals",
@@ -344,7 +344,7 @@ def render_deliveries_tab(
     with factory() as session:
         del_rows, del_meta = load_deliveries_page(session, page=d_page, page_size=d_size)
     if del_rows:
-        st.dataframe([asdict(r) for r in del_rows], use_container_width=True, hide_index=True)
+        st.dataframe([asdict(r) for r in del_rows], width="stretch", hide_index=True)
         render_table_pagination(
             st, key_prefix="deliveries_list", meta=del_meta, default_page_size=20
         )

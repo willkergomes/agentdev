@@ -110,7 +110,7 @@ def render_playbook_studio_tab(
             "Run Quick Simulation (Tier 0 · simulate)",
             type="primary",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="pb_run_quick_btn",
         ):
             with ui_loading_guard(st, f"Running simulation '{preset_name}'..."):
@@ -134,7 +134,7 @@ def render_playbook_studio_tab(
         if btn2.button(
             "Queue on Worker (IPC · simulate)",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="pb_queue_ipc_btn",
         ):
             with ui_loading_guard(st, f"Queueing '{preset_name}' on worker daemon..."):
@@ -163,7 +163,7 @@ def render_playbook_studio_tab(
         return
 
     st.markdown("**Playbook Runs**")
-    st.dataframe([asdict(r) for r in runs], use_container_width=True, hide_index=True)
+    st.dataframe([asdict(r) for r in runs], width="stretch", hide_index=True)
     render_table_pagination(st, key_prefix="pb_runs", meta=runs_meta, default_page_size=15)
 
     run_ids = [r.run_id for r in runs]
@@ -197,14 +197,14 @@ def render_playbook_studio_tab(
                         f"T{ev.turn_no}"
                     )
                     st.caption(ev.summary)
-        st.dataframe([asdict(e) for e in events], use_container_width=True, hide_index=True)
+        st.dataframe([asdict(e) for e in events], width="stretch", hide_index=True)
         render_table_pagination(st, key_prefix="pb_events", meta=ev_meta, default_page_size=25)
     else:
         st.caption("No events recorded for this run.")
 
     st.markdown("**Captured Test Scenarios & HITL Materialization**")
     if scenarios:
-        st.dataframe([asdict(s) for s in scenarios], use_container_width=True, hide_index=True)
+        st.dataframe([asdict(s) for s in scenarios], width="stretch", hide_index=True)
         render_table_pagination(st, key_prefix="pb_scenarios", meta=sc_meta, default_page_size=25)
     else:
         st.caption("No test scenarios captured for this run.")
@@ -218,7 +218,7 @@ def render_playbook_studio_tab(
     if m2.button(
         "Materialize as PLANNED Goal",
         disabled=button_disabled(st, not proj_slugs),
-        use_container_width=True,
+        width="stretch",
         key="pb_materialize_btn",
     ):
         with ui_loading_guard(st, f"Materializing run #{sel_run_id} as PLANNED goal..."):

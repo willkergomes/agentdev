@@ -94,7 +94,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             "Apply Preset",
             type="primary",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="llm_apply_preset_btn",
         ):
             with ui_loading_guard(st, f"Applying LLM preset '{sel_preset}'..."):
@@ -136,7 +136,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             }
             for s in profiles
         ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        st.dataframe(rows, width="stretch", hide_index=True)
 
         profile_ids = [s.profile_id for s in profiles]
         by_id = {s.profile_id: s for s in profiles}
@@ -150,7 +150,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
         if a2.button(
             "Toggle Enabled",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="llm_toggle_btn",
         ):
             target = by_id[sel_id]
@@ -171,7 +171,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
         if a3.button(
             "Delete Profile",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="llm_delete_btn",
         ):
             with ui_loading_guard(st, f"Deleting '{sel_id}'..."):
@@ -206,7 +206,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             }
             for p in (get_hardware_preset(pid) for pid in list_hardware_preset_ids())
         ]
-        st.dataframe(hw_rows, use_container_width=True, hide_index=True)
+        st.dataframe(hw_rows, width="stretch", hide_index=True)
         if st.button(
             "Detect Host Hardware",
             disabled=button_disabled(st),

@@ -63,7 +63,7 @@ def _render_branch_locks_section(
                 "reason": lk.reason,
             }
         )
-    st.dataframe(lock_rows, use_container_width=True, hide_index=True)
+    st.dataframe(lock_rows, width="stretch", hide_index=True)
     for lk in locks:
         if lk.lock_id is None:
             continue
@@ -159,7 +159,7 @@ def render_workers_manager_tab(
         }
         for w in workers
     ]
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    st.dataframe(rows, width="stretch", hide_index=True)
 
     for w in workers:
         pid_badge = _pid_state_label(w)

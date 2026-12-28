@@ -37,8 +37,6 @@ def render_virtual_office_page(
     logs_dir: Path,
 ) -> None:
     """Render the live SVG 2D Virtual Office plus recent council cards and flow runs."""
-    import streamlit.components.v1 as components
-
     f_page, f_size = get_pagination_state(st, key_prefix="office_flows", default_page_size=10)
     with factory() as session:
         snapshot = build_office_snapshot(session)
@@ -57,7 +55,7 @@ def render_virtual_office_page(
         if t_mid.button(
             "⛶ Fullscreen",
             key="office_btn_fs",
-            use_container_width=True,
+            width="stretch",
             disabled=button_disabled(st),
         ):
             st.session_state["office_view_mode"] = "fullscreen"
@@ -65,19 +63,19 @@ def render_virtual_office_page(
         if t_right.button(
             "— Minimize",
             key="office_btn_min",
-            use_container_width=True,
+            width="stretch",
             disabled=button_disabled(st),
         ):
             st.session_state["office_view_mode"] = "minimized"
             st.rerun()
         svg = render_office_svg(snapshot)
-        components.html(wrap_office_svg_html(svg), height=560, scrolling=False)
+        st.iframe(wrap_office_svg_html(svg), height=560)
     elif mode == "fullscreen":
         t_left.caption("Fullscreen focus mode — click Exit or use ⛶ inside the floorplan.")
         if t_mid.button(
             "↙ Exit",
             key="office_btn_norm",
-            use_container_width=True,
+            width="stretch",
             disabled=button_disabled(st),
         ):
             st.session_state["office_view_mode"] = "normal"
@@ -85,13 +83,13 @@ def render_virtual_office_page(
         if t_right.button(
             "— Minimize",
             key="office_btn_min_fs",
-            use_container_width=True,
+            width="stretch",
             disabled=button_disabled(st),
         ):
             st.session_state["office_view_mode"] = "minimized"
             st.rerun()
         svg = render_office_svg(snapshot)
-        components.html(wrap_office_svg_html(svg), height=800, scrolling=False)
+        st.iframe(wrap_office_svg_html(svg), height=800)
         return
     else:
         with st.container(border=True):
@@ -103,7 +101,7 @@ def render_virtual_office_page(
             if m2.button(
                 "＋ Expand",
                 key="office_btn_exp",
-                use_container_width=True,
+                width="stretch",
                 disabled=button_disabled(st),
             ):
                 st.session_state["office_view_mode"] = "normal"
@@ -111,7 +109,7 @@ def render_virtual_office_page(
             if m3.button(
                 "⛶ Fullscreen",
                 key="office_btn_fs_min",
-                use_container_width=True,
+                width="stretch",
                 disabled=button_disabled(st),
             ):
                 st.session_state["office_view_mode"] = "fullscreen"
@@ -145,7 +143,7 @@ def render_virtual_office_page(
                 )
                 for r in flow_runs
             ]
-            st.dataframe(rows, use_container_width=True, hide_index=True)
+            st.dataframe(rows, width="stretch", hide_index=True)
             render_table_pagination(
                 st, key_prefix="office_flows", meta=flow_meta, default_page_size=10
             )

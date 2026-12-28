@@ -46,7 +46,7 @@ def render_personas_tab(
             "Seed Role Presets",
             type="primary",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="persona_seed_btn",
         ):
             with ui_loading_guard(st, "Seeding built-in role presets..."):
@@ -82,7 +82,7 @@ def render_personas_tab(
             }
             for p in profiles
         ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        st.dataframe(rows, width="stretch", hide_index=True)
 
         role_ids = [p.role_id for p in profiles]
         d1, d2 = st.columns([3, 1.5])
@@ -95,7 +95,7 @@ def render_personas_tab(
         if d2.button(
             "Delete Role",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="persona_delete_btn",
         ):
             with ui_loading_guard(st, f"Deleting role '{sel_del}'..."):
@@ -122,7 +122,7 @@ def render_personas_tab(
         if a3.button(
             "Recommend",
             disabled=button_disabled(st),
-            use_container_width=True,
+            width="stretch",
             key="persona_adv_btn",
         ):
             with ui_loading_guard(st, f"Analyzing role '{adv_role}'..."):
@@ -157,7 +157,7 @@ def render_personas_tab(
             }
             for s in skills
         ]
-        st.dataframe(skill_rows, use_container_width=True, hide_index=True)
+        st.dataframe(skill_rows, width="stretch", hide_index=True)
 
     with st.expander("Add or Update Role / Persona"), st.form("persona_profile_form"):
         c1, c2, c3, c4 = st.columns(4)

@@ -174,7 +174,7 @@ def _render_queue_live(
             session, page=page, page_size=page_size, project_slug=project_slug, state=state
         )
     if queue:
-        st.dataframe([asdict(t) for t in queue], use_container_width=True, hide_index=True)
+        st.dataframe([asdict(t) for t in queue], width="stretch", hide_index=True)
         render_table_pagination(st, key_prefix="queue_list", meta=meta, default_page_size=25)
     else:
         st.info("No tasks match the current filter.")
@@ -271,7 +271,7 @@ def render_app() -> None:
             )
             if st.button(
                 "Refresh Now",
-                use_container_width=True,
+                width="stretch",
                 disabled=button_disabled(st),
             ):
                 with ui_loading_guard(st, "Refreshing control plane..."):
@@ -280,11 +280,11 @@ def render_app() -> None:
 
         st.markdown("**Worker Controls**")
         wc1, wc2 = st.columns(2)
-        if wc1.button("Pause All", use_container_width=True, disabled=button_disabled(st)):
+        if wc1.button("Pause All", width="stretch", disabled=button_disabled(st)):
             with ui_loading_guard(st, "Queueing PAUSE command..."):
                 commands.enqueue("PAUSE")
             st.success("Queued PAUSE.")
-        if wc2.button("Resume All", use_container_width=True, disabled=button_disabled(st)):
+        if wc2.button("Resume All", width="stretch", disabled=button_disabled(st)):
             with ui_loading_guard(st, "Queueing RESUME command..."):
                 commands.enqueue("RESUME")
             st.success("Queued RESUME.")
@@ -294,7 +294,7 @@ def render_app() -> None:
             if st.button(
                 "Apply Config",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 disabled=button_disabled(st),
             ):
                 with ui_loading_guard(st, "Applying worker configuration..."):

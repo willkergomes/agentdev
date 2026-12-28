@@ -234,16 +234,8 @@ def test_office_3d_payload_html_escape_and_plugin(tmp_path: Path) -> None:
 
 def test_render_virtual_office_3d_page_smoke(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import sys
-    import types
-
     captured_html: list[str] = []
-
-    fake_components = types.ModuleType("streamlit.components.v1")
-    fake_components.html = lambda body, height=0, scrolling=False: captured_html.append(body)  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "streamlit.components.v1", fake_components)
 
     class _Ctx:
         def __enter__(self) -> _Ctx:
@@ -282,6 +274,9 @@ def test_render_virtual_office_3d_page_smoke(
 
         def rerun(self) -> None:
             return None
+
+        def iframe(self, src: str, **kwargs: object) -> None:
+            captured_html.append(src)
 
     engine = init_database(tmp_path / "ui3d.db")
     try:

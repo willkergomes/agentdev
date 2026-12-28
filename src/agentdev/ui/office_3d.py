@@ -163,8 +163,6 @@ def render_virtual_office_3d_page(
     logs_dir: Path,
 ) -> None:
     """Render the interactive game-grade `Virtual Office 3D (Demo)` stage inside Streamlit."""
-    import streamlit.components.v1 as components
-
     if fb := st.session_state.pop("office3d_feedback", None):
         st.success(fb)
 
@@ -176,7 +174,7 @@ def render_virtual_office_3d_page(
     if c2.button(
         "Run Live Free-Chat Demo",
         type="primary",
-        use_container_width=True,
+        width="stretch",
         key="o3d_run_demo_btn",
         disabled=button_disabled(st),
     ):
@@ -205,7 +203,7 @@ def render_virtual_office_3d_page(
 
     if c3.button(
         "Sync Live State",
-        use_container_width=True,
+        width="stretch",
         key="o3d_sync_btn",
         disabled=button_disabled(st),
     ):
@@ -224,4 +222,4 @@ def render_virtual_office_3d_page(
 
     with factory() as session:
         payload = build_office_3d_payload(session)
-    components.html(render_office_3d_html(payload), height=height, scrolling=False)
+    st.iframe(render_office_3d_html(payload), height=height)

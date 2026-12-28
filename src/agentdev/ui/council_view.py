@@ -199,8 +199,6 @@ def render_graph_and_council_page(
     logs_dir: Path,
 ) -> None:
     """Render Deliberate workspace (`Sessions`, `Dependency Graph`, and `Flows`)."""
-    import streamlit.components.v1 as components
-
     top_c1, top_c2 = st.columns([4, 1])
     top_c1.caption(
         "Run structured Persona Councils or Team Playbooks, manage cross-project "
@@ -229,7 +227,7 @@ def render_graph_and_council_page(
             render_playbook_studio_tab(st, factory, logs_dir, logs_dir.parent / "skills")
 
     with tab_graph:
-        components.html(render_project_graph_svg(snapshot), height=415, scrolling=False)
+        st.iframe(render_project_graph_svg(snapshot), height=415)
         left, right = st.columns([1, 1.4])
         with left:
             if len(slugs) >= 2:
@@ -283,7 +281,7 @@ def render_graph_and_council_page(
                 )
             if link_rows:
                 st.dataframe(
-                    [asdict(r) for r in link_rows], use_container_width=True, hide_index=True
+                    [asdict(r) for r in link_rows], width="stretch", hide_index=True
                 )
                 render_table_pagination(
                     st, key_prefix="gc_links", meta=link_meta, default_page_size=10

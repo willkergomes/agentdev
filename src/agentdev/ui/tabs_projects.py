@@ -33,7 +33,7 @@ def _render_portfolio_live(st: Any, factory: sessionmaker[Session]) -> None:
         portfolio = load_portfolio_snapshot(session)
     if portfolio:
         page_rows, meta = paginate_sequence(portfolio, page=page, page_size=page_size)
-        st.dataframe([asdict(p) for p in page_rows], use_container_width=True, hide_index=True)
+        st.dataframe([asdict(p) for p in page_rows], width="stretch", hide_index=True)
         render_table_pagination(st, key_prefix="portfolio_list", meta=meta, default_page_size=25)
     else:
         st.info("No projects registered yet.")
@@ -66,7 +66,7 @@ def render_projects_tab(
     if pc3.button(
         "Re-profile Selected",
         disabled=button_disabled(st, not prof_slugs),
-        use_container_width=True,
+        width="stretch",
     ):
         with ui_loading_guard(st, f"Profiling '{sel_prof}' & detecting links..."):
             llm_c = LlamaServerClient() if prof_llm else None
@@ -86,7 +86,7 @@ def render_projects_tab(
     if pc4.button(
         "Re-profile All",
         disabled=button_disabled(st, not prof_slugs),
-        use_container_width=True,
+        width="stretch",
     ):
         with ui_loading_guard(st, "Profiling all projects & detecting links..."):
             llm_c = LlamaServerClient() if prof_llm else None
@@ -121,7 +121,7 @@ def render_projects_tab(
         if t3.button(
             "Save Max Tier",
             disabled=button_disabled(st, not prof_slugs),
-            use_container_width=True,
+            width="stretch",
             key="save_max_tier_btn",
         ):
             with ui_loading_guard(st, f"Updating max tier for '{sel_tier_slug}' to T{new_tier}..."):
