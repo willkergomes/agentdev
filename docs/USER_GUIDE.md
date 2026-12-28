@@ -1,6 +1,6 @@
-# agentdev User Guide (`v0.18.0`)
+# agentdev User Guide (`v0.19.0`)
 
-Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the 6-workspace Streamlit Control Plane (including the Hybrid 3D Demo Virtual Office), and overnight troubleshooting.
+Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
 ---
 
@@ -11,7 +11,7 @@ Complete operational reference for running `agentdev` as an autonomous, multi-pr
 ```mermaid
 flowchart TB
     subgraph Control["Control Plane (Optional)"]
-        UI["agentdev ui (Streamlit · 6 workspaces)"]
+        UI["agentdev ui (Streamlit · 4 workspaces)"]
         CLI["agentdev CLI (init, project, goal, llm, persona, council, flow, playbook, pr, logs)"]
     end
 
@@ -146,6 +146,8 @@ agentdev run-once --goal 1
 agentdev worker --role developer --parallel 1 --cooldown 20 --window 22-6 --console-log --log-level INFO
 agentdev worker --runtime-mode managed --hw-preset gpu-6gb --max-batch 10 --starvation-min 30
 agentdev worker --unlock dev-europa --skip-task
+agentdev worker --stop dev-europa
+agentdev worker --delete dev-europa --force-kill
 
 # Redacted live logs
 agentdev logs --list
@@ -401,7 +403,7 @@ flowchart TB
 
 ---
 
-## 7. Streamlit Control Plane (`agentdev ui`) — 6-Workspace Guide
+## 7. Streamlit Control Plane (`agentdev ui`) — 4-Workspace Guide
 
 Install the optional UI extra and launch:
 
@@ -411,26 +413,31 @@ agentdev ui --port 8501 --refresh 10
 ```
 
 ### Sidebar & Global Controls
-- **Live Auto-Refresh:** Toggles active-page `@st.fragment` refresh (`5s`–`60s`) for read views; forms and the 3D Demo tab are deliberately isolated from auto-refresh so edits and camera state never reset.
+- **Live Auto-Refresh:** Toggles active-page `@st.fragment` refresh (`5s`–`60s`) for read views; forms and the `3D (Demo)` mode are deliberately isolated from auto-refresh so edits and camera state never reset.
 - **Worker Controls:** `Pause All`, `Resume All`, and `Worker Settings` (`parallel_slots`, `cooldown_seconds`, `Apply Config`).
-- **Local LLM / GPU (`v0.11.0`–`v0.18.0`):** Live `/props` + `/slots` telemetry (`ONLINE`/`OFFLINE`, model, `n_ctx`, active slots, live/avg `tk/s`, KV-cache tokens) plus embedded runtime state (`Runtime`, `Preset`, `VRAM: used/budget MB`, and `Swaps avoided`).
+- **Local LLM / GPU (`v0.11.0`–`v0.19.0`):** Live `/props` + `/slots` telemetry (`ONLINE`/`OFFLINE`, model, `n_ctx`, active slots, live/avg `tk/s`, KV-cache tokens) plus embedded runtime state (`Runtime`, `Preset`, `VRAM: used/budget MB`, and `Swaps avoided`).
 - **Workers:** Live heartbeats with role badge, PID state (`ALIVE`/`DEAD PID`/`REMOTE`), active task summary, `STALE?` alert, and 2-level **`Manage / Unlock`** (re-queue / skip / confirmed force-kill).
 - **Global Loading Overlay:** Every mutation button locks under a full-screen translucent overlay until completion.
 
 ### Workspaces
-1. **`Overview & Office`** *(auto-refreshed 2D SVG)*: Clip-free 2D Virtual Office floorplan with **cosmic role badges** (`ARCH`, `DEV`, `QA`, etc.), hover tooltips, latest Playbook status pill, **`Fullscreen` / `Minimize`**, **Latest Council Speech Log**, and paginated **Recent Declarative Flow Runs** with `Resume Selected Flow`.
-2. **`Projects & Queue`**:
-   - **`Live Queue & Subtasks`:** SQL-paginated tasks with Project/State filters and `Cancel Goal`.
+1. **`Office`** — Mode switcher between **`2D (SVG)`** and **`3D (Demo)`**:
+   - **`2D (SVG)`** *(auto-refreshed)*: Clip-free 2D Virtual Office floorplan with **cosmic role badges** (`ARCH`, `DEV`, `QA`, etc.), hover tooltips, latest Playbook status pill, **`Fullscreen` / `Minimize`**, **Latest Council Speech Log**, and paginated **Recent Declarative Flow Runs** with `Resume Selected Flow`.
+   - **`3D (Demo)`** *(outside auto-refresh — camera never resets)*: Game-grade **Hybrid 3D Orbital Studio** — Three.js WebGL when online with automatic **100% offline 3D-projected Isometric HTML5 Canvas fallback**. Includes camera presets (`Iso`, `Arena`, `Orbit`, `Top`), **`Reset`** (and double-click reset), strict above-floor camera clamping, `sessionStorage` camera/replay persistence, volumetric speaker spotlight, cosmic ringed avatars, floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, and 1-click **`Run Live Free-Chat Demo`**.
+2. **`Work`**:
+   - **`Live Queue & Subtasks`** *(auto-refreshed)*: SQL-paginated tasks with Project/State filters and `Cancel Goal`.
+   - **`Plan & Queue`:** `Manual Goal` (single file or directory expansion) and `AI Queue Planner` (deterministic or LLM-assisted).
    - **`Registered Projects`:** Portfolio table, **`Re-profile Selected` / `Re-profile All`**, **`Project Escalation Policy (max_tier_allowed)`** card, and **`Register New Repository`** form.
    - **`Deliveries & PRs`:** Paginated `git_deliveries` table with **`Reconcile Open PRs & Cleanup`**, **`Push & Open PR`**, and **`Clean Worktree & Branch`**.
-3. **`Plan & Build`**: `Manual Goal` (single file or directory expansion) and `AI Queue Planner` (deterministic or LLM-assisted).
-4. **`Logs & FinOps`**:
-   - **`Live Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
-   - **`FinOps & HITL Approvals`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
-   - **`LLM Tiers & Providers`**: Apply presets, manage `llm_profiles` (including `vram_mb`, `vision`, `default_temperature`, and optional `LocalRuntimeSpec` GGUF/`mmproj`/draft paths), inspect the **Hardware Presets (`gpu-6gb` default)** table, toggle enabled, and view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).
-   - **`Team & Personas`**: Seed built-in role presets, edit custom roles/Least-Privilege actions, inspect read-only `SKILL.md` origin badges, and run the **Advisor**.
-5. **`Ecosystem (Graph, Council & Flows)`**: `Dependency Graph`, `Persona Council`, `Flow Builder`, and **`Playbook Studio`** (`structured` / `free_chat` selector, Live Dialogue Feed, instant Tier 0 or `RUN_PLAYBOOK` IPC launcher, captured scenarios, HITL **`Materialize as PLANNED Goal`**, and exact integer `micro_usd` **A/B Model-Stack Benchmark Comparator**).
-6. **`Virtual Office 3D (Demo)`** *(dedicated tab, no auto-refresh resets)*: Game-grade **Hybrid 3D Orbital Studio** — Three.js WebGL when online with automatic **100% offline 3D-projected Isometric HTML5 Canvas fallback**. Includes camera presets (`Iso`, `Arena`, `Orbit`, `Top`), **`Reset`** (and double-click reset), strict above-floor camera clamping, `sessionStorage` camera/replay persistence, volumetric speaker spotlight, cosmic ringed avatars, floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, `Fullscreen`, and 1-click **`Run Live Free-Chat Demo`**.
+3. **`Deliberate`**:
+   - **`Sessions`:** Unified deliberation hub with a template switcher between **`Cross-Project Review (Council)`** (bounded JSON council turns + HITL Apply) and **`Team Playbook & Free-Chat Demo`** (`structured` / `free_chat` selector, Live Dialogue Feed, instant Tier 0 or `RUN_PLAYBOOK` IPC launcher, captured scenarios, HITL **`Materialize as PLANNED Goal`**, and exact integer `micro_usd` **A/B Model-Stack Benchmark Comparator**).
+   - **`Dependency Graph`:** Interactive SVG project link graph and link editor.
+   - **`Flows`:** Cross-project declarative JSON flow builder, exporter, and runner.
+4. **`Ops & Settings`**:
+   - **`Workers`:** Spawn detached local workers (`role`, optional cosmic/custom ID, `parallel`, `cooldown`, `runtime_mode`, `hw_preset` -> writes `logs/spawn-*.log`), inspect live workers table (`status`, `role`, `runtime_state`, `active_model`, `pid_state`, `heartbeat`), send graceful **`Stop (graceful)`** (`STOP` IPC), **`Unlock`** stuck tasks, or **`Delete record`** (guarded against deleting alive local PIDs unless `Force kill if alive` is checked).
+   - **`Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
+   - **`FinOps & HITL`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
+   - **`LLM Tiers & Hardware`:** Apply presets, manage `llm_profiles` (including `vram_mb`, `vision`, `default_temperature`, and optional `LocalRuntimeSpec` GGUF/`mmproj`/draft paths), inspect the **Hardware Presets (`gpu-6gb` default)** table, toggle enabled, and view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).
+   - **`Personas & Skills`:** Seed built-in role presets, edit custom roles/Least-Privilege actions, inspect read-only `SKILL.md` origin badges, and run the **Advisor**.
 
 ---
 

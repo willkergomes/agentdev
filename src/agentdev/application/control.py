@@ -98,7 +98,7 @@ class ControlCommandService:
             return "REJECTED", "Invalid JSON payload."
 
         cmd = row.command.strip().upper()
-        if cmd in ("PAUSE", "RESUME", "UPDATE_CONFIG"):
+        if cmd in ("PAUSE", "RESUME", "UPDATE_CONFIG", "STOP"):
             return "APPLIED", f"Signal {cmd} acknowledged."
 
         if cmd == "SET_ROLE":

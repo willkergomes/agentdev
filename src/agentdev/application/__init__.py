@@ -13,6 +13,12 @@ from .project_profiler import ProjectProfileResult, ProjectProfilerService
 from .queue_importer import QueueImportResult, expand_target_paths, import_json_queue
 from .runner import GoalRunSummary, SingleWorkerRunner
 from .splitter import SymbolChunk, plan_ast_chunks, split_task_into_subtasks
+from .worker_lifecycle import (
+    SpawnWorkerResult,
+    delete_worker_record,
+    request_stop_worker,
+    spawn_local_worker,
+)
 from .worker_recovery import UnlockResult, is_local_pid_alive, unlock_worker
 
 __all__ = [
@@ -31,12 +37,16 @@ __all__ = [
     "QueueImportResult",
     "QueuePlannerService",
     "SingleWorkerRunner",
+    "SpawnWorkerResult",
     "SymbolChunk",
     "UnlockResult",
+    "delete_worker_record",
     "expand_target_paths",
     "import_json_queue",
     "is_local_pid_alive",
     "plan_ast_chunks",
+    "request_stop_worker",
+    "spawn_local_worker",
     "split_task_into_subtasks",
     "unlock_worker",
 ]

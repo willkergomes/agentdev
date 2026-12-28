@@ -6,7 +6,12 @@ import argparse
 import json
 from pathlib import Path
 
-from agentdev.application import FlowPlannerService, unlock_worker
+from agentdev.application import (
+    FlowPlannerService,
+    delete_worker_record,
+    request_stop_worker,
+    unlock_worker,
+)
 from agentdev.application.flows import FlowRunner
 from agentdev.domain.cosmic_names import generate_cosmic_worker_id
 from agentdev.domain.flows import flow_definition_to_dict
@@ -250,6 +255,12 @@ def register_worker_parser(sub: argparse._SubParsersAction[argparse.ArgumentPars
         help="Minimum log level for worker/task logs (default: INFO).",
     )
     worker_p.add_argument("--unlock", default=None, help="Unlock a stuck worker ID and recover.")
+    worker_p.add_argument("--stop", default=None, help="Request graceful STOP via IPC for ID.")
+    worker_p.add_argument(
+        "--delete",
+        default=None,
+        help="Delete a stopped/dead worker record by ID (combine with --force-kill if alive).",
+    )
     worker_p.add_argument("--skip-task", action="store_true", help="Mark stuck task FAILED.")
     worker_p.add_argument("--force-kill", action="store_true", help="Kill local worker PID tree.")
     worker_p.add_argument(
@@ -279,6 +290,30 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 print(f"Error: {exc}")
                 return 1
             print(unlock_res.note)
+            return 0
+        if args.stop:
+            try:
+                cmd_id = request_stop_worker(create_session_factory(engine), args.stop)
+            except ValueError as exc:
+                print(f"Error: {exc}")
+                return 1
+            print(f"Queued STOP command #{cmd_id} for worker '{args.stop}'.")
+            return 0
+        if args.delete:
+            try:
+                deleted = delete_worker_record(
+                    create_session_factory(engine),
+                    args.delete,
+                    force=bool(args.force_kill),
+                    logs_dir=paths.logs_dir,
+                )
+            except ValueError as exc:
+                print(f"Error: {exc}")
+                return 1
+            if not deleted:
+                print(f"Worker '{args.delete}' not found.")
+                return 1
+            print(f"Deleted worker record '{args.delete}'.")
             return 0
         window = parse_active_window(args.window) if args.window else None
         factory = create_session_factory(engine)

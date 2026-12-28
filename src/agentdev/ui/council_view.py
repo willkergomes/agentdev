@@ -28,30 +28,168 @@ from agentdev.ui.playbook_view import render_playbook_studio_tab
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
+def _render_council_session_panel(
+    st: Any,
+    factory: sessionmaker[Session],
+    logs_dir: Path,
+    slugs: list[str],
+) -> None:
+    if len(slugs) >= 2:
+        with st.form("run_council_form"):
+            r1, r2 = st.columns(2)
+            init_slug = r1.selectbox("Initiator project (--from)", slugs, key="gc_c_init")
+            subj_slug = r2.selectbox(
+                "Subject project (--about)", slugs, index=1, key="gc_c_subj"
+            )
+            consult = st.multiselect(
+                "Consult peer projects (empty = auto-discover from graph)",
+                options=slugs,
+                key="gc_c_consult",
+            )
+            topic = st.text_input("Topic", key="gc_c_topic")
+            objective = st.text_area("Objective / Gap description (optional)", key="gc_c_obj")
+            r3, r4 = st.columns(2)
+            delivery = r3.selectbox(
+                "Delivery mode",
+                [m.value for m in CouncilDeliveryMode],
+                index=0,
+                key="gc_c_delivery",
+            )
+            max_turns = int(
+                r4.number_input("Max turns", min_value=2, max_value=6, value=4, key="gc_c_turns")
+            )
+            use_llm = st.checkbox(
+                "Use LLM (unchecked = fast Tier 0 deterministic)",
+                value=False,
+                key="gc_c_use_llm",
+            )
+            l1, l2, l3 = st.columns(3)
+            base_url = l1.text_input("LLM Base URL", value=DEFAULT_LLAMA_BASE_URL, key="gc_c_url")
+            model = l2.text_input("Model", value="local-model", key="gc_c_model")
+            cloud_san = l3.checkbox("Sanitize for Cloud", value=False, key="gc_c_cloud")
+            if st.form_submit_button(
+                "Run Persona Council",
+                type="primary",
+                disabled=button_disabled(st),
+            ):
+                if not topic.strip():
+                    st.error("Topic is required.")
+                else:
+                    llm = LlamaServerClient(base_url=base_url, model=model) if use_llm else None
+                    tier = (2 if cloud_san else 1) if use_llm else 0
+                    with ui_loading_guard(st, "Running Persona Council..."):
+                        sess = PersonaCouncilService(factory, logs_dir=logs_dir).run_council(
+                            initiator_slug=init_slug,
+                            subject_slug=subj_slug,
+                            topic=topic.strip(),
+                            objective=objective.strip(),
+                            consult_slugs=tuple(consult),
+                            delivery_mode=CouncilDeliveryMode(delivery),
+                            max_turns=max_turns,
+                            llm_client=llm,
+                            cloud_sanitize=cloud_san,
+                            tier=tier,
+                            model=model if use_llm else "tier0-deterministic",
+                        )
+                    st.success(f"Council #{sess.id} finished with status `{sess.status}`.")
+                    st.rerun()
+    else:
+        st.info("Register at least two projects to run a Persona Council.")
+
+    st.divider()
+    st.subheader("Council Sessions & HITL Apply")
+    s_page, s_size = get_pagination_state(st, key_prefix="council_sessions", default_page_size=10)
+    with factory() as session:
+        sessions, s_meta = load_council_sessions_page(session, page=s_page, page_size=s_size)
+    if not sessions:
+        st.info("No Persona Council sessions recorded yet.")
+        return
+
+    for row in sessions:
+        header = (
+            f"Council #{row.session_id} — {row.initiator_slug} -> {row.subject_slug} "
+            f"| {row.status} | {row.topic} (tokens={row.total_tokens})"
+        )
+        with st.expander(header):
+            st.caption(
+                f"Delivery: `{row.delivery_mode}` · Tier: `T{row.tier}` · Model: `{row.model}`"
+            )
+            for msg in row.messages:
+                with st.container(border=True):
+                    st.markdown(
+                        f"**Turn {msg.turn_no} · {msg.persona_role} "
+                        f"(`{msg.speaker_slug}`) — `{msg.position}`**"
+                    )
+                    st.caption(msg.summary)
+            if row.synthesis_markdown:
+                st.markdown(row.synthesis_markdown)
+            b1, b2 = st.columns(2)
+            if b1.button(
+                "Apply as PLANNED Goals",
+                key=f"gc_apply_p_{row.session_id}",
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(
+                    st, f"Applying Council #{row.session_id} as PLANNED goals..."
+                ):
+                    ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                        row.session_id,
+                        mode=CouncilDeliveryMode.ENQUEUE_PLANNED,
+                    )
+                st.success(f"Created PLANNED goal(s): {ids}")
+                st.rerun()
+            if b2.button(
+                "Apply as READY Goals",
+                type="primary",
+                key=f"gc_apply_r_{row.session_id}",
+                disabled=button_disabled(st),
+            ):
+                with ui_loading_guard(
+                    st, f"Applying Council #{row.session_id} as READY goals..."
+                ):
+                    ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
+                        row.session_id,
+                        mode=CouncilDeliveryMode.ENQUEUE_READY,
+                    )
+                st.success(f"Created READY goal(s): {ids}")
+                st.rerun()
+    render_table_pagination(st, key_prefix="council_sessions", meta=s_meta, default_page_size=10)
+
+
 def render_graph_and_council_page(
     st: Any,
     factory: sessionmaker[Session],
     logs_dir: Path,
 ) -> None:
-    """Render Dependency Graph, Persona Council, and Flow Builder in 3 focused sub-tabs."""
+    """Render Deliberate workspace (`Sessions`, `Dependency Graph`, and `Flows`)."""
     import streamlit.components.v1 as components
 
     top_c1, top_c2 = st.columns([4, 1])
     top_c1.caption(
-        "Manage cross-project dependencies, run structured Persona Councils, "
-        "and design declarative flows."
+        "Run structured Persona Councils or Team Playbooks, manage cross-project "
+        "dependencies, and design declarative flows."
     )
     if top_c2.button("Refresh", key="gc_manual_refresh", disabled=button_disabled(st)):
-        with ui_loading_guard(st, "Refreshing ecosystem view..."):
+        with ui_loading_guard(st, "Refreshing deliberate view..."):
             st.rerun()
 
     with factory() as session:
         snapshot = build_project_graph_snapshot(session)
         slugs = [n.slug for n in snapshot.nodes]
 
-    tab_graph, tab_council, tab_flow, tab_playbook = st.tabs(
-        ["Dependency Graph", "Persona Council", "Flow Builder", "Playbook Studio"]
-    )
+    tab_sessions, tab_graph, tab_flow = st.tabs(["Sessions", "Dependency Graph", "Flows"])
+
+    with tab_sessions:
+        session_mode = st.radio(
+            "Session Template",
+            ["Cross-Project Review (Council)", "Team Playbook & Free-Chat Demo"],
+            horizontal=True,
+            key="delib_session_template",
+        )
+        if session_mode == "Cross-Project Review (Council)":
+            _render_council_session_panel(st, factory, logs_dir, slugs)
+        else:
+            render_playbook_studio_tab(st, factory, logs_dir, logs_dir.parent / "skills")
 
     with tab_graph:
         components.html(render_project_graph_svg(snapshot), height=415, scrolling=False)
@@ -132,136 +270,6 @@ def render_graph_and_council_page(
             else:
                 st.info("No project links configured yet.")
 
-    with tab_council:
-        if len(slugs) >= 2:
-            with st.form("run_council_form"):
-                r1, r2 = st.columns(2)
-                init_slug = r1.selectbox("Initiator project (--from)", slugs, key="gc_c_init")
-                subj_slug = r2.selectbox(
-                    "Subject project (--about)", slugs, index=1, key="gc_c_subj"
-                )
-                consult = st.multiselect(
-                    "Consult peer projects (empty = auto-discover from graph)",
-                    options=slugs,
-                    key="gc_c_consult",
-                )
-                topic = st.text_input("Topic", key="gc_c_topic")
-                objective = st.text_area("Objective / Gap description (optional)", key="gc_c_obj")
-                r3, r4 = st.columns(2)
-                delivery = r3.selectbox(
-                    "Delivery mode",
-                    [m.value for m in CouncilDeliveryMode],
-                    index=0,
-                    key="gc_c_delivery",
-                )
-                max_turns = int(
-                    r4.number_input(
-                        "Max turns", min_value=2, max_value=6, value=4, key="gc_c_turns"
-                    )
-                )
-                use_llm = st.checkbox(
-                    "Use LLM (unchecked = fast Tier 0 deterministic)",
-                    value=False,
-                    key="gc_c_use_llm",
-                )
-                l1, l2, l3 = st.columns(3)
-                base_url = l1.text_input(
-                    "LLM Base URL", value=DEFAULT_LLAMA_BASE_URL, key="gc_c_url"
-                )
-                model = l2.text_input("Model", value="local-model", key="gc_c_model")
-                cloud_san = l3.checkbox("Sanitize for Cloud", value=False, key="gc_c_cloud")
-                if st.form_submit_button(
-                    "Run Persona Council",
-                    type="primary",
-                    disabled=button_disabled(st),
-                ):
-                    if not topic.strip():
-                        st.error("Topic is required.")
-                    else:
-                        llm = LlamaServerClient(base_url=base_url, model=model) if use_llm else None
-                        tier = (2 if cloud_san else 1) if use_llm else 0
-                        with ui_loading_guard(st, "Running Persona Council..."):
-                            sess = PersonaCouncilService(factory, logs_dir=logs_dir).run_council(
-                                initiator_slug=init_slug,
-                                subject_slug=subj_slug,
-                                topic=topic.strip(),
-                                objective=objective.strip(),
-                                consult_slugs=tuple(consult),
-                                delivery_mode=CouncilDeliveryMode(delivery),
-                                max_turns=max_turns,
-                                llm_client=llm,
-                                cloud_sanitize=cloud_san,
-                                tier=tier,
-                                model=model if use_llm else "tier0-deterministic",
-                            )
-                        st.success(f"Council #{sess.id} finished with status `{sess.status}`.")
-                        st.rerun()
-        else:
-            st.info("Register at least two projects to run a Persona Council.")
-
-        st.divider()
-        st.subheader("Council Sessions & HITL Apply")
-        s_page, s_size = get_pagination_state(
-            st, key_prefix="council_sessions", default_page_size=10
-        )
-        with factory() as session:
-            sessions, s_meta = load_council_sessions_page(session, page=s_page, page_size=s_size)
-        if not sessions:
-            st.info("No Persona Council sessions recorded yet.")
-        else:
-            for row in sessions:
-                header = (
-                    f"Council #{row.session_id} — {row.initiator_slug} -> {row.subject_slug} "
-                    f"| {row.status} | {row.topic} (tokens={row.total_tokens})"
-                )
-                with st.expander(header):
-                    st.caption(
-                        f"Delivery: `{row.delivery_mode}` · Tier: `T{row.tier}` · "
-                        f"Model: `{row.model}`"
-                    )
-                    for msg in row.messages:
-                        with st.container(border=True):
-                            st.markdown(
-                                f"**Turn {msg.turn_no} · {msg.persona_role} "
-                                f"(`{msg.speaker_slug}`) — `{msg.position}`**"
-                            )
-                            st.caption(msg.summary)
-                    if row.synthesis_markdown:
-                        st.markdown(row.synthesis_markdown)
-                    b1, b2 = st.columns(2)
-                    if b1.button(
-                        "Apply as PLANNED Goals",
-                        key=f"gc_apply_p_{row.session_id}",
-                        disabled=button_disabled(st),
-                    ):
-                        with ui_loading_guard(
-                            st, f"Applying Council #{row.session_id} as PLANNED goals..."
-                        ):
-                            ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
-                                row.session_id,
-                                mode=CouncilDeliveryMode.ENQUEUE_PLANNED,
-                            )
-                        st.success(f"Created PLANNED goal(s): {ids}")
-                        st.rerun()
-                    if b2.button(
-                        "Apply as READY Goals",
-                        type="primary",
-                        key=f"gc_apply_r_{row.session_id}",
-                        disabled=button_disabled(st),
-                    ):
-                        with ui_loading_guard(
-                            st, f"Applying Council #{row.session_id} as READY goals..."
-                        ):
-                            ids = PersonaCouncilService(factory, logs_dir=logs_dir).apply_session(
-                                row.session_id,
-                                mode=CouncilDeliveryMode.ENQUEUE_READY,
-                            )
-                        st.success(f"Created READY goal(s): {ids}")
-                        st.rerun()
-            render_table_pagination(
-                st, key_prefix="council_sessions", meta=s_meta, default_page_size=10
-            )
-
     with tab_flow:
         if len(slugs) >= 2:
             with st.form("flow_builder_form"):
@@ -337,6 +345,3 @@ def render_graph_and_council_page(
                     st.success(f"Flow #{run_obj.id} started -> status `{run_obj.status}`.")
         else:
             st.info("Register at least two projects to propose a cross-project flow.")
-
-    with tab_playbook:
-        render_playbook_studio_tab(st, factory, logs_dir, logs_dir.parent / "skills")

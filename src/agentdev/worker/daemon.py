@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -102,16 +103,13 @@ class WorkerDaemon:
         self._logs_dir = logs_dir
         self._runtime = runtime_manager
         self._logger = (
-            ExecutionLogger(
-                logs_dir,
-                console=config.console_log,
-                log_level=config.log_level,
-            )
+            ExecutionLogger(logs_dir, console=config.console_log, log_level=config.log_level)
             if (logs_dir is not None or config.console_log)
             else None
         )
         self._commands = ControlCommandService(session_factory)
         self._paused = False
+        self._stop_requested = False
         self._last_pr_check_mono: float = 0.0
         self._hostname = socket.gethostname()
         self._pid = os.getpid()
@@ -155,62 +153,59 @@ class WorkerDaemon:
 
         run_with_sqlite_retry(_write)
 
-    def _apply_config_update(self, command_id: int) -> None:
+    def _load_cmd_payload(self, command_id: int) -> dict[str, Any] | None:
         with self._session_factory() as session:
             row = session.get(ControlCommandORM, command_id)
             if row is None:
-                return
+                return None
             try:
                 payload = json.loads(row.payload_json or "{}")
             except json.JSONDecodeError:
-                return
-            if not isinstance(payload, dict):
-                return
-            new_parallel = self._config.parallel_slots
-            new_cooldown = self._config.cooldown_seconds
-            if isinstance(payload.get("parallel_slots"), int) and payload["parallel_slots"] >= 1:
-                new_parallel = int(payload["parallel_slots"])
-            raw_cd = payload.get("cooldown_seconds")
-            if isinstance(raw_cd, (int, float)) and raw_cd >= 0:
-                new_cooldown = float(raw_cd)
-            self._config = replace(
-                self._config,
-                parallel_slots=new_parallel,
-                cooldown_seconds=new_cooldown,
-            )
-            self._log(
-                f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
-            )
+                return None
+            return payload if isinstance(payload, dict) else None
+
+    def _apply_config_update(self, command_id: int) -> None:
+        payload = self._load_cmd_payload(command_id)
+        if payload is None:
+            return
+        new_parallel = self._config.parallel_slots
+        new_cooldown = self._config.cooldown_seconds
+        if isinstance(payload.get("parallel_slots"), int) and payload["parallel_slots"] >= 1:
+            new_parallel = int(payload["parallel_slots"])
+        raw_cd = payload.get("cooldown_seconds")
+        if isinstance(raw_cd, (int, float)) and raw_cd >= 0:
+            new_cooldown = float(raw_cd)
+        self._config = replace(
+            self._config,
+            parallel_slots=new_parallel,
+            cooldown_seconds=new_cooldown,
+        )
+        self._log(
+            f"Updated config: parallel_slots={new_parallel}, cooldown_seconds={new_cooldown}"
+        )
 
     def _apply_role_update(self, command_id: int) -> None:
-        with self._session_factory() as session:
-            row = session.get(ControlCommandORM, command_id)
-            if row is None:
-                return
-            try:
-                payload = json.loads(row.payload_json or "{}")
-            except json.JSONDecodeError:
-                return
-            if not isinstance(payload, dict):
-                return
-            new_role = payload.get("role_id")
-            if not isinstance(new_role, str) or not new_role.strip():
-                return
-            raw_persona = payload.get("persona_slug")
-            persona_slug = (
-                raw_persona.strip()
-                if isinstance(raw_persona, str) and raw_persona.strip()
-                else None
-            )
-            self._config = replace(
-                self._config,
-                role_id=new_role.strip().lower(),
-                persona_slug=persona_slug,
-            )
-            self._log(
-                f"Updated role: role_id={self._config.role_id}, "
-                f"persona_slug={self._config.persona_slug}"
-            )
+        payload = self._load_cmd_payload(command_id)
+        if payload is None:
+            return
+        new_role = payload.get("role_id")
+        if not isinstance(new_role, str) or not new_role.strip():
+            return
+        raw_persona = payload.get("persona_slug")
+        persona_slug = (
+            raw_persona.strip()
+            if isinstance(raw_persona, str) and raw_persona.strip()
+            else None
+        )
+        self._config = replace(
+            self._config,
+            role_id=new_role.strip().lower(),
+            persona_slug=persona_slug,
+        )
+        self._log(
+            f"Updated role: role_id={self._config.role_id}, "
+            f"persona_slug={self._config.persona_slug}"
+        )
 
     def recover_orphaned_tasks(self) -> int:
         """Reset transient tasks left behind by stopped/dead workers back to `READY`."""
@@ -315,6 +310,9 @@ class WorkerDaemon:
             elif item.status == "APPLIED" and item.command == "RESUME":
                 self._paused = False
                 self._log("Received RESUME command.")
+            elif item.status == "APPLIED" and item.command == "STOP":
+                self._stop_requested = True
+                self._log("Received STOP command.")
             elif item.status == "APPLIED" and item.command == "UPDATE_CONFIG":
                 self._apply_config_update(item.command_id)
             elif item.status == "APPLIED" and item.command == "SET_ROLE":
@@ -328,16 +326,18 @@ class WorkerDaemon:
                 )
                 self._log(f"Executed RUN_PLAYBOOK command #{item.command_id} -> run #{pb_id}")
 
+        if self._stop_requested:
+            self._upsert_heartbeat("STOPPING", llm_healthy=False)
+            return TickResult("STOPPING", len(applied), 0, skipped_reason="stop_requested")
+
         llm_healthy = self._llm.check_health()
 
         now_mono = time.monotonic()
-        if (
-            not dry_run
-            and (
-                self._last_pr_check_mono == 0.0
-                or (now_mono - self._last_pr_check_mono) >= self._config.pr_poll_interval_seconds
-            )
-        ):
+        due_pr = (
+            self._last_pr_check_mono == 0.0
+            or (now_mono - self._last_pr_check_mono) >= self._config.pr_poll_interval_seconds
+        )
+        if not dry_run and due_pr:
             self._last_pr_check_mono = now_mono
             try:
                 pr_svc = DeliveryLifecycleService(
@@ -360,10 +360,8 @@ class WorkerDaemon:
             )
             return TickResult("PAUSED", len(applied), 0, skipped_reason="paused")
 
-        if (
-            self._config.active_window is not None
-            and not self._config.active_window.is_within_window(now_local)
-        ):
+        win = self._config.active_window
+        if win is not None and not win.is_within_window(now_local):
             self._upsert_heartbeat("IDLE", llm_healthy=llm_healthy)
             self._log(
                 "Tick completed: status=IDLE skipped=outside_active_window "
@@ -386,10 +384,8 @@ class WorkerDaemon:
             self._run_one_goal(goal_ids[0], dry_run=dry_run)
         else:
             with ThreadPoolExecutor(max_workers=len(goal_ids)) as pool:
-                futures = [
-                    pool.submit(self._run_one_goal, gid, dry_run=dry_run) for gid in goal_ids
-                ]
-                for fut in futures:
+                futs = [pool.submit(self._run_one_goal, gid, dry_run=dry_run) for gid in goal_ids]
+                for fut in futs:
                     fut.result()
 
         self._upsert_heartbeat("IDLE", llm_healthy=llm_healthy)
@@ -416,10 +412,12 @@ class WorkerDaemon:
         ticks = 0
         try:
             while True:
-                if stop_event is not None and stop_event.is_set():
+                if self._stop_requested or (stop_event is not None and stop_event.is_set()):
                     break
                 try:
                     result = self.run_single_tick()
+                    if self._stop_requested:
+                        break
                     delay = (
                         self._config.cooldown_seconds
                         if result.goals_executed > 0

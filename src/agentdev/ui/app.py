@@ -1,4 +1,4 @@
-"""Streamlit Control Plane (`agentdev ui`, requires `.[ui]` extra) — 5-workspace IA."""
+"""Streamlit Control Plane (`agentdev ui`, requires `.[ui]` extra) — 4-workspace IA."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from agentdev.ui.loading import (
     render_busy_banner_if_active,
     ui_loading_guard,
 )
+from agentdev.ui.office_3d import render_virtual_office_3d_page
 from agentdev.ui.office_view import get_builtin_ui_plugins, render_virtual_office_page
 from agentdev.ui.queries import (
     load_blocked_tasks,
@@ -45,16 +46,13 @@ from agentdev.ui.tabs_ops import (
 )
 from agentdev.ui.tabs_personas import render_personas_tab
 from agentdev.ui.tabs_projects import render_projects_tab
+from agentdev.ui.tabs_workers import render_workers_manager_tab
 from agentdev.ui.telemetry import load_sidebar_llm_telemetry
 
-WORKSPACES = (
-    "Overview & Office",
-    "Projects & Queue",
-    "Plan & Build",
-    "Logs & FinOps",
-    "Ecosystem (Graph, Council & Flows)",
+WORKSPACES = ("Office", "Work", "Deliberate", "Ops & Settings")
+_BUILTIN_REPLACED = frozenset(
+    {"Virtual Office (2D)", "Virtual Office 3D (Demo)", "Graph & Council"}
 )
-_BUILTIN_REPLACED = frozenset({"Virtual Office (2D)", "Graph & Council"})
 
 
 def _cached_session_factory(st: Any, db_path_str: str) -> sessionmaker[Session]:
@@ -136,25 +134,19 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Pa
                     "fail" if action_label.startswith("Skip") else "requeue"
                 )
                 if st.button(
-                    "Unlock Worker State",
-                    key=f"unlock_{w.worker_id}",
-                    disabled=button_disabled(st),
+                    "Unlock Worker State", key=f"unlock_{w.worker_id}", disabled=button_disabled(st)
                 ):
                     with ui_loading_guard(st, f"Unlocking worker '{w.worker_id}'..."):
                         res = unlock_worker(
-                            factory,
-                            w.worker_id,
-                            task_action=action,
-                            force_kill=False,
-                            logs_dir=logs_dir,
+                            factory, w.worker_id, task_action=action,
+                            force_kill=False, logs_dir=logs_dir,
                         )
                     st.success(res.note)
                     st.rerun()
                 if w.pid_alive is True:
                     st.warning(f"PID {w.pid} is still running locally.")
                     confirm = st.checkbox(
-                        "Confirm force kill PID",
-                        key=f"confirm_kill_{w.worker_id}",
+                        "Confirm force kill PID", key=f"confirm_kill_{w.worker_id}"
                     )
                     if st.button(
                         "Force Kill PID & Unlock",
@@ -163,31 +155,20 @@ def _render_workers_status(st: Any, factory: sessionmaker[Session], logs_dir: Pa
                     ):
                         with ui_loading_guard(st, f"Force killing PID {w.pid} & unlocking..."):
                             res = unlock_worker(
-                                factory,
-                                w.worker_id,
-                                task_action=action,
-                                force_kill=True,
-                                logs_dir=logs_dir,
+                                factory, w.worker_id, task_action=action,
+                                force_kill=True, logs_dir=logs_dir,
                             )
                         st.success(res.note)
                         st.rerun()
 
 
 def _render_queue_live(
-    st: Any,
-    factory: sessionmaker[Session],
-    *,
-    project_slug: str | None,
-    state: str | None,
+    st: Any, factory: sessionmaker[Session], *, project_slug: str | None, state: str | None
 ) -> None:
     page, page_size = get_pagination_state(st, key_prefix="queue_list", default_page_size=25)
     with factory() as session:
         queue, meta = load_task_queue_page(
-            session,
-            page=page,
-            page_size=page_size,
-            project_slug=project_slug,
-            state=state,
+            session, page=page, page_size=page_size, project_slug=project_slug, state=state
         )
     if queue:
         st.dataframe([asdict(t) for t in queue], use_container_width=True, hide_index=True)
@@ -246,7 +227,7 @@ def _render_finops_and_hitl_live(
 
 
 def render_app() -> None:
-    """Render the 5-workspace Streamlit Control Plane with active-page auto-refresh."""
+    """Render the 4-workspace Streamlit Control Plane with active-page auto-refresh."""
     import streamlit as st
 
     st.set_page_config(page_title="agentdev Control Plane", layout="wide")
@@ -339,16 +320,20 @@ def render_app() -> None:
         key="ui_active_page",
     )
 
-    if active_page == "Overview & Office":
-        _run_fragment(
-            st,
-            run_every,
-            lambda: render_virtual_office_page(st, factory, paths.logs_dir),
+    if active_page == "Office":
+        office_mode = st.radio(
+            "Office View", ["2D (SVG)", "3D (Demo)"], horizontal=True, key="ui_office_view_mode"
         )
+        if office_mode == "2D (SVG)":
+            _run_fragment(
+                st, run_every, lambda: render_virtual_office_page(st, factory, paths.logs_dir)
+            )
+        else:
+            render_virtual_office_3d_page(st, factory, paths.logs_dir)
 
-    elif active_page == "Projects & Queue":
-        tab_q, tab_p, tab_pr = st.tabs(
-            ["Live Queue & Subtasks", "Registered Projects", "Deliveries & PRs"]
+    elif active_page == "Work":
+        tab_q, tab_plan, tab_p, tab_pr = st.tabs(
+            ["Live Queue & Subtasks", "Plan & Queue", "Registered Projects", "Deliveries & PRs"]
         )
         with tab_q:
             with factory() as session:
@@ -373,44 +358,42 @@ def render_app() -> None:
                     with ui_loading_guard(st, f"Cancelling goal #{int(cancel_id)}..."):
                         commands.enqueue("CANCEL_GOAL", payload={"goal_id": int(cancel_id)})
                     st.warning(f"Queued CANCEL_GOAL for #{int(cancel_id)}.")
+        with tab_plan:
+            with factory() as session:
+                portfolio = load_portfolio_snapshot(session)
+            render_planner_tab(st, factory, portfolio)
         with tab_p:
             render_projects_tab(st, factory, run_every, _run_fragment)
         with tab_pr:
             render_deliveries_tab(st, factory, paths.worktrees_dir, paths.logs_dir)
 
-    elif active_page == "Plan & Build":
-        with factory() as session:
-            portfolio = load_portfolio_snapshot(session)
-        render_planner_tab(st, factory, portfolio)
+    elif active_page == "Deliberate":
+        render_graph_and_council_page(st, factory, paths.logs_dir)
 
-    elif active_page == "Logs & FinOps":
-        tab_logs, tab_finops, tab_llm, tab_team = st.tabs(
+    elif active_page == "Ops & Settings":
+        tab_workers, tab_logs, tab_finops, tab_llm, tab_team = st.tabs(
             [
-                "Live Logs & Diffs",
-                "FinOps & HITL Approvals",
-                "LLM Tiers & Providers",
-                "Team & Personas",
+                "Workers",
+                "Logs & Diffs",
+                "FinOps & HITL",
+                "LLM Tiers & Hardware",
+                "Personas & Skills",
             ]
         )
+        with tab_workers:
+            render_workers_manager_tab(st, factory, paths.home_dir, paths.logs_dir)
         with tab_logs:
             _run_fragment(
-                st,
-                run_every,
-                lambda: render_logs_and_diffs_tab(st, factory, paths.logs_dir),
+                st, run_every, lambda: render_logs_and_diffs_tab(st, factory, paths.logs_dir)
             )
         with tab_finops:
             _run_fragment(
-                st,
-                run_every,
-                lambda: _render_finops_and_hitl_live(st, factory, commands),
+                st, run_every, lambda: _render_finops_and_hitl_live(st, factory, commands)
             )
         with tab_llm:
             render_llm_profiles_tab(st, factory)
         with tab_team:
             render_personas_tab(st, factory, paths.home_dir / "skills")
-
-    elif active_page == "Ecosystem (Graph, Council & Flows)":
-        render_graph_and_council_page(st, factory, paths.logs_dir)
 
     elif active_page in extra_plugins:
         plugin = extra_plugins[active_page]

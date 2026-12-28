@@ -110,6 +110,16 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Pure `domain/runtime.py` (`BUILTIN_HARDWARE_PRESETS` from `gpu-6gb` to `workstation-48gb`/`cpu-only`, `CLI > ENV > Preset` resolver) & `domain/scheduling.py` (`score_task_affinity` batching + anti-starvation).
 - Alembic `0008_model_runtime_and_task_affinity`, hybrid `LocalModelRuntimePort` (`External`, `SubprocessLifecycleManager`, `LlamaRouterAdapter`), `ModelRouter` with sanitized cloud fallback, `agentdev worker --runtime-mode/--hw-preset`, `agentdev llm hw-presets/runtime`, and sidebar VRAM status.
 
+## Wave 19 (`v0.19.0`) — 4-Workspace UX Consolidation, Unified Sessions & Worker Lifecycle *(Completed)*
+- Spec: [`specs/019-ux-consolidation-and-worker-lifecycle-spec.md`](../specs/019-ux-consolidation-and-worker-lifecycle-spec.md) (`ADR-015`).
+- Consolidated Streamlit Control Plane from 5+1 workspaces into 4 focused workspaces (`Office`, `Work`, `Deliberate`, `Ops & Settings`), keeping `Office -> 3D (Demo)` strictly outside `@st.fragment` auto-refresh so camera state never resets.
+- Unified `Persona Council` + `Playbook Studio` into `Deliberate -> Sessions` with a template switcher alongside `Dependency Graph` and `Flows`.
+- Added `application/worker_lifecycle.py` (detached `spawn_local_worker()` with `spawn-*.log`, graceful `request_stop_worker()` via `STOP` IPC, and PID-guarded `delete_worker_record()`), `agentdev worker --stop / --delete`, and `Ops & Settings -> Workers` tab.
+
+## Wave 20 — Visual UI Audit (`Playwright + VLM`) & `ToolchainRegistry` *(Planned)*
+- Automated `ui-audit` workflow combining Playwright viewport/console checks with VLM visual inspection across all 4 workspaces and `2D/3D` office modes.
+- Pluggable `ToolchainRegistry` preparing multi-language adapters beyond Python.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
