@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.31.0`)
+# agentdev User Guide (`v0.32.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -122,6 +122,7 @@ When transient infrastructure or quota errors hit non-`qa-verify`/non-`env-up` t
 | `docs-draft` | Tier 1 (Local LLM) | No | Draft markdown documentation for a target file (`--output` destination). |
 | `bugfix` | Tier 1/2 | No | Unique `SEARCH/REPLACE` patches (no fragile line numbers) verified by tests and lint. |
 | `refactor` | Tier 1/2 | No | Bounded `SEARCH/REPLACE` refactors with split-before-fail fallback. |
+| `ui-discovery` | Tier 0 (0 tokens) | No | Read-only `GET`-only BFS crawler discovering live HTML routes, login/PIN form field names (never secrets), auth redirects, and hydration selectors (`ui-discovery.json`). |
 | `ui-audit` | Tier 1/2 (Vision) | No | Playwright viewport capture + Tier 0 `pageerror`/`5xx` fail-fast + VLM inspection (`docs/audits/ui-audit.md`). |
 | `qa-verify` | Tier 0 (0 tokens) | No | Verifies clean-tree & remote sync on the exact PR branch, runs `ruff` + `pytest` (or `ProjectRuntimeEnv.test_cmd`), loops back to `developer` on failure, and spawns post-QA reviews. |
 | `env-up` | Tier 0 (0 tokens) | No | Allocates free port `18000-18999`, creates isolated ephemeral SQLite DB, runs optional migrations/seed (with stripped secrets & in-memory seed password), polls health/fingerprint, and marks `READY`. |
@@ -198,7 +199,7 @@ agentdev pr review 7                # evaluates qa-verify/pr-diff-audit/ui-audit
 agentdev pr review 7 --no-comment --dry-run
 ```
 
-> **Full `full-ui-to-pr` Quickstart (`v0.30.0`):** Register your app with `agentdev project add my-app --path ...`, optionally drop a `.agents/audit_manifest.json` in the repo (see [`docs/examples/wenna-web.audit_manifest.json`](examples/wenna-web.audit_manifest.json) for a zero-secret template), and enqueue `agentdev pr pipeline my-app --preset full-ui-to-pr --target / --push-and-pr`. `SingleWorkerRunner` runs `env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`, inheriting `env-discover` settings automatically and tearing down any idle ephemeral environment when the goal finishes.
+> **Full `full-ui-to-pr` Quickstart (`v0.32.0`):** Register your app with `agentdev project add my-app --path ...`, optionally drop a `.agents/audit_manifest.json` in the repo (see [`docs/examples/wenna-web.audit_manifest.json`](examples/wenna-web.audit_manifest.json) for a zero-secret template), and enqueue `agentdev pr pipeline my-app --preset full-ui-to-pr --target / --push-and-pr`. `SingleWorkerRunner` runs `env-discover -> env-up -> ui-discovery -> ui-audit -> qa-verify -> pr-council -> env-down`, inheriting `env-discover` settings and Tier 0 live crawl routes/auth forms automatically and tearing down any idle ephemeral environment when the goal finishes.
 
 > **Human-in-the-Loop Merge:** `PR Review Council` records the structured debate (`designer`, `architect`, `qa`, plus `devops` when `env-up` is present, and `cto`) in `council_messages` (inspectable in **`Deliberate -> Sessions`**), posts a single idempotent GitHub PR comment via `<!-- agentdev-council:delivery=<id>:cycle=<cycle> -->`, and transitions approved deliveries to **`APPROVED_READY_FOR_MERGE`** without ever auto-merging.
 

@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.31.0` (Wave 31: Deferred Scheduling `TaskState.DEFERRED`, Smart Backoff, Auto-Wake & Pluggable `TaskSchedulerPort`)
+- **Version:** `0.32.0` (Wave 32: `ui-discovery` Tier 0 Live Route & Auth Form Crawler + Tight-Module Refactoring)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -81,11 +81,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 30.1 (`v0.30.1`) — Factory Hardening & Field Fixes + `goal resume`/`cancel`:** Guarded `rollup_parent_subtasks()` to `WAITING_SUBTASKS` only (setting `WAITING_SUBTASKS` in `apply_qa_failure_loopback()` when spawning loopback subtasks so `FAILED`/`BLOCKED_HUMAN` parents like `env-up` are never promoted), failed `execute_arch_plan()` on LLM/JSON errors, resolved venv tools (`alembic`/`uvicorn`/`pytest`) + `PYTHONPATH` + sanitized failure tails in `env_lifecycle.py`, added `cancel_goal_now()` / `resume_goal_now()` with `ui/app.py` + `agentdev goal resume`/`cancel` CLI, and handled `KeyboardInterrupt` cleanly with `STOPPED` heartbeat in `WorkerDaemon.run_forever()`.
 - [x] **Wave 30.2 (`v0.30.2`) — Cloud Vision Failover via `agentkit` & Accurate Gate Naming:** Extended `TieredModelGateway.invoke()` with `media_items`/`requires_vision` and automatic same-tier failover on `503`/`429`/network errors (`failure_threshold=1` for multi-profile tiers), propagated `supports_vision` and `preferred_profile_id` `priority=-1` override in `provider_factory.py`, added `GatewayLlmAdapter.chat_vision()` wired into `PlaywrightVisualAuditAdapter` (instead of bypassing `agentkit` via raw `httpx`), enabled `requires_vision=True` on `_GEMINI_T2_LITE` and `_GEMINI_T3_PRO`, and recorded accurate strategy-matched `gate_name` labels in `reflection_runner.py`.
 - [x] **Wave 31 (`v0.31.0`) — Deferred Scheduling (`TaskState.DEFERRED`), Smart Backoff, Auto-Wake & `TaskSchedulerPort`:** Added `TaskState.DEFERRED`, `TaskSchedulerPort`, pure `domain/backoff.py` (`BackoffCategory`, `BackoffDecision`, `parse_retry_after_seconds`, `classify_deferrable_error`, `compute_backoff_decision`), Alembic `0013_task_deferred_scheduling` (+ `engine.py` guards & `ix_tasks_deferred_due`), `application/deferred_scheduler.py` (`SqliteDeferredScheduler`, `wake_goal_now`, `apply_transient_defer_if_eligible`), auto-promotion in `model_router.py`, transient defer hook & `DEFERRED` goal-status preservation in `runner.py` (plus `DEFERRED` in `reflection_runner._ACTIVE_STATES`), `agentdev goal wake <goal_id>` CLI, and `Wake Deferred Goal` button in `ui/app.py`. Spec: [`031`](../specs/031-deferred-scheduling-and-smart-backoff-spec.md).
+- [x] **Wave 32 (`v0.32.0`) — `ui-discovery` Tier 0 Live Route & Auth Form Crawler + Tight-Module Refactoring:** Added pure `domain/ui_discovery.py` (`DiscoveredAuthForm`, `DiscoveredRoute`, `UiDiscoveryReport`, `extract_html_ui_signals`, `select_suggested_audit_routes`, `merge_discovered_into_manifest`), read-only `GET`-only BFS crawler `infrastructure/visual/ui_crawler.py` (`crawl_live_ui` with fingerprint guard, static/API skip, auth redirect/401/403/form detection), `"ui-discovery"` on `designer`/`qa`/`devops`/`product_manager` + 7-stage `full-ui-to-pr` pipeline + `_ROLES["ui-discovery"]="designer"` + Tier 0 runner wiring + `ui-discovery -> ui-audit` manifest/route handoff, and extracted `application/llm_escalation.py`, `application/runner_finalize.py`, `application/task_dispatch_ui.py`, and `cli/parsers_factory.py` (preserving re-exports). Spec: [`032`](../specs/032-ui-discovery-crawler-and-refactor-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 126 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 302 passed in `38.69s` (`86.72%` coverage).
-- `python -m agentdev --version` — `agentdev 0.31.0`.
+- `mypy src` — passed (strict mode, 0 issues in 132 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 307 passed in `39.39s` (`87.02%` coverage).
+- `python -m agentdev --version` — `agentdev 0.32.0`.

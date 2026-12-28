@@ -5,26 +5,25 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.domain.models import TaskState
 from agentdev.domain.ports import ToolchainPort, VisualAuditPort
-from agentdev.domain.runtime_env import AuditManifest
-from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.db.models import TaskORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
-from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
 from .architect_planner import execute_arch_plan, execute_pr_diff_audit
-from .env_discovery import _load_audit_manifest, discover_project_runtime_env
+from .env_discovery import discover_project_runtime_env
 from .env_lifecycle import EnvLifecycleService
 from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
+from .task_dispatch_ui import dispatch_ui_audit, dispatch_ui_discovery
+from .task_dispatch_ui import latest_env_discover_payload as _latest_env_discover_payload
+
+__all__ = ["dispatch_ui_audit", "dispatch_ui_discovery", "execute_task"]
 
 
 def _current_branch(worktree: Path) -> str:
@@ -38,24 +37,6 @@ def _current_branch(worktree: Path) -> str:
         check=False,
     )
     return (res.stdout or "").strip() if res.returncode == 0 else "HEAD"
-
-
-def _latest_env_discover_payload(
-    session_factory: sessionmaker[Session] | None, goal_id: int | None
-) -> dict[str, Any]:
-    if session_factory is None or not goal_id:
-        return {}
-    with session_factory() as session:
-        row = session.scalar(
-            select(TaskORM)
-            .where(
-                TaskORM.goal_id == goal_id,
-                TaskORM.task_type == "env-discover",
-                TaskORM.state == TaskState.SUCCEEDED.value,
-            )
-            .order_by(TaskORM.id.desc())
-        )
-        return parse_handoff_payload(row.handoff_payload_json) if row is not None else {}
 
 
 def execute_task(
@@ -85,120 +66,19 @@ def execute_task(
         if artifacts_dir is not None and artifacts_dir.parent.name == "artifacts"
         else worktree.parent
     )
+    if t_type == "ui-discovery":
+        return dispatch_ui_discovery(
+            worktree, task, runtime_env_json=runtime_env_json, runtime_root=runtime_root,
+            artifacts_dir=artifacts_dir, session_factory=session_factory,
+            env_service=env_service,
+        )
     if t_type == "ui-audit":
-        env = ProjectRuntimeEnv.from_json(runtime_env_json)
-        if task.target_path.strip().startswith(("http://", "https://")) and not env.health_url:
-            env = ProjectRuntimeEnv(
-                command_runner=env.command_runner,
-                docker_image=env.docker_image,
-                dev_server_cmd=env.dev_server_cmd,
-                health_url=task.target_path.strip(),
-                test_cmd=env.test_cmd,
-                audit_routes=env.audit_routes,
-                viewports=env.viewports,
-                branch_pattern=env.branch_pattern,
-                expected_fingerprint=env.expected_fingerprint,
-                audit_manifest_path=env.audit_manifest_path,
-            )
-        if not env.health_url and (env_service is not None or session_factory is not None):
-            active_svc = env_service or (
-                EnvLifecycleService(session_factory, runtime_root=runtime_root)
-                if session_factory is not None
-                else None
-            )
-            active_env = (
-                active_svc.get_active_env_for_goal(task.goal_id)
-                if active_svc is not None and task.goal_id
-                else None
-            )
-            if active_env is not None:
-                env = ProjectRuntimeEnv(
-                    command_runner=env.command_runner,
-                    docker_image=env.docker_image,
-                    dev_server_cmd=env.dev_server_cmd,
-                    health_url=active_env.health_url,
-                    test_cmd=env.test_cmd,
-                    audit_routes=env.audit_routes,
-                    viewports=env.viewports,
-                    branch_pattern=env.branch_pattern,
-                    expected_fingerprint=env.expected_fingerprint or active_env.expected_fingerprint,  # noqa: E501
-                    audit_manifest_path=env.audit_manifest_path,
-                )
-        sym = (task.target_symbol or "").strip()
-        sym_is_md = sym.lower().endswith(".md")
-        target_p = (task.target_path or "").strip()
-        output_rel = (
-            sym
-            if sym_is_md
-            else (target_p if target_p.lower().endswith(".md") else "docs/audits/ui-audit.md")
+        return dispatch_ui_audit(
+            worktree, task, llm, tier=tier, dry_run=dry_run, retry_feedback=retry_feedback,
+            rules_context=rules_context, runtime_env_json=runtime_env_json,
+            runtime_root=runtime_root, artifacts_dir=artifacts_dir, visual_audit=visual_audit,
+            session_factory=session_factory, env_service=env_service,
         )
-        instr_parts = [p for p in ("" if sym_is_md else sym, retry_feedback.strip()) if p]
-        instruction = "\n".join(instr_parts)
-        payload = parse_handoff_payload(task.handoff_payload_json)
-        discover_pl = _latest_env_discover_payload(session_factory, task.goal_id)
-        if not isinstance(payload.get("manifest"), dict) and isinstance(
-            discover_pl.get("manifest"), dict
-        ):
-            payload["manifest"] = discover_pl["manifest"]
-        if not payload.get("playbook_paths") and isinstance(
-            discover_pl.get("playbook_paths"), list
-        ):
-            payload["playbook_paths"] = discover_pl["playbook_paths"]
-        is_reaudit = bool(payload.get("is_reaudit"))
-        raw_manifest = payload.get("manifest")
-        audit_manifest = (
-            AuditManifest.from_dict(raw_manifest)
-            if isinstance(raw_manifest, dict)
-            else _load_audit_manifest(worktree, env.audit_manifest_path)
-        )
-        raw_pbs = payload.get("playbook_paths")
-        playbook_paths = (
-            tuple(str(p).strip() for p in raw_pbs if str(p).strip())
-            if isinstance(raw_pbs, list)
-            else ()
-        )
-        eff_artifacts = artifacts_dir or (worktree / ".agentdev_ui_artifacts")
-        auditor = visual_audit or PlaywrightVisualAuditAdapter()
-        outcome = cast(
-            ToolchainOutcome,
-            auditor.run_audit(
-                worktree,
-                runtime_env=env,
-                artifacts_dir=eff_artifacts,
-                llm=llm,
-                output_rel=output_rel,
-                instruction=instruction,
-                rules_context=rules_context,
-                dry_run=dry_run,
-                audit_manifest=audit_manifest,
-                playbook_paths=playbook_paths,
-            ),
-        )
-        defects_file = eff_artifacts / "defects.json"
-        if defects_file.is_file():
-            try:
-                loaded = json.loads(defects_file.read_text(encoding="utf-8-sig"))
-                if isinstance(loaded, dict) and isinstance(loaded.get("defects"), list):
-                    payload["defects"] = loaded["defects"]
-                    task.handoff_payload_json = json.dumps(payload)
-            except (OSError, json.JSONDecodeError):
-                pass
-        if (
-            not outcome.ok
-            and not is_reaudit
-            and "CRITICAL DEFECTS" in outcome.detail
-            and payload.get("defects")
-        ):
-            outcome = ToolchainOutcome(
-                ok=True,
-                detail=(
-                    f"Discovery ui-audit found {len(payload['defects'])} "
-                    "finding(s) -> handing off to arch-plan."
-                ),
-                changed_paths=outcome.changed_paths,
-                llm_results=outcome.llm_results,
-            )
-        return outcome, max(1, tier), "visual_audit"
 
     if t_type == "env-discover":
         payload = parse_handoff_payload(task.handoff_payload_json)

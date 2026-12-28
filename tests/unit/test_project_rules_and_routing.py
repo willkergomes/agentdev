@@ -73,7 +73,7 @@ def test_designer_persona_preset_contract() -> None:
     assert designer.role_id == "designer"
     assert designer.short_prefix == "ux"
     assert designer.cosmic_scale == CosmicScale.STAR
-    assert designer.allowed_task_types == ("context", "ui-audit", "docs-draft")
+    assert designer.allowed_task_types == ("context", "ui-discovery", "ui-audit", "docs-draft")
     assert designer.suggested_skills == ("ui-visual-audit-playwright", "ux-acceptance")
     assert designer.default_llm_chain == ("local-vlm", "gemini-t2-flash")
     assert designer.max_tier == 2

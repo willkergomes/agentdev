@@ -33,6 +33,7 @@ _ROLES = {
     "env-discover": "devops",
     "env-up": "devops",
     "env-down": "devops",
+    "ui-discovery": "designer",
     "ui-audit": "designer",
     "bugfix": "developer",
     "qa-verify": "qa",

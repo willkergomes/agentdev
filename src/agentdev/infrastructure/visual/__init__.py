@@ -15,6 +15,7 @@ from .playwright_audit import (
     check_visual_audit_readiness,
     default_playwright_capture,
 )
+from .ui_crawler import crawl_live_ui
 
 __all__ = [
     "PlaywrightVisualAuditAdapter",
@@ -22,6 +23,7 @@ __all__ = [
     "authenticated_playwright_capture",
     "build_route_spec_context",
     "check_visual_audit_readiness",
+    "crawl_live_ui",
     "default_playwright_capture",
     "perform_playwright_actor_auth",
     "resolve_auth_credentials",

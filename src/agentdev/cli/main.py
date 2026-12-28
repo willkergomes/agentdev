@@ -32,7 +32,6 @@ from .commands_council import (
     cmd_project_link,
     cmd_project_links,
 )
-from .commands_env import cmd_env, register_env_parser
 from .commands_flow import (
     cmd_flow_list,
     cmd_flow_plan,
@@ -42,12 +41,6 @@ from .commands_flow import (
     register_worker_parser,
 )
 from .commands_goal import (
-    cmd_goal_add,
-    cmd_goal_cancel,
-    cmd_goal_import_queue,
-    cmd_goal_list,
-    cmd_goal_resume,
-    cmd_goal_wake,
     cmd_project_add,
     cmd_project_list,
     cmd_project_profile,
@@ -57,20 +50,10 @@ from .commands_goal import (
 )
 from .commands_llm import cmd_llm, register_llm_parser
 from .commands_persona import cmd_persona, register_persona_parser
-from .commands_plan_logs import cmd_goal_plan, cmd_logs
+from .commands_plan_logs import cmd_logs
 from .commands_playbook import cmd_playbook, register_playbook_parser
-from .commands_pr import cmd_pr, register_pr_parser
+from .parsers_factory import dispatch_factory_command, register_factory_parsers
 
-_GOAL_TYPES = (
-    "context",
-    "lint-fix",
-    "docstrings",
-    "coverage-tests",
-    "docs-draft",
-    "bugfix",
-    "refactor",
-    "ui-audit",
-)
 _TIER0_TYPES = frozenset({"lint-fix", "context"})
 
 
@@ -183,54 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
     f_plan.add_argument("--run", action="store_true")
     _add_home_arg(f_plan)
 
-    goal_p = sub.add_parser("goal", help="Create, import, and list execution goals.")
-    goal_sub = goal_p.add_subparsers(dest="goal_command", required=True)
-
-    g_add = goal_sub.add_parser("add", help="Queue a new goal (supports directory targets).")
-    g_add.add_argument("project_slug", help="Registered project slug.")
-    g_add.add_argument("--type", required=True, choices=_GOAL_TYPES, help="Task type.")
-    g_add.add_argument("--target", required=True, help="File or directory path relative to repo.")
-    g_add.add_argument("--output", default=None, help="Output path (for docs-draft/context).")
-    g_add.add_argument("--title", default=None, help="Optional human-readable goal title.")
-    g_add.add_argument("--group", default="default", help="Branch group slug (default: default).")
-    g_add.add_argument("--push-and-pr", action="store_true", help="Push branch and open Draft PR.")
-    _add_home_arg(g_add)
-
-    g_imp = goal_sub.add_parser("import-queue", help="Import a local_queue.json (utf-8-sig).")
-    g_imp.add_argument("project_slug", help="Registered project slug.")
-    g_imp.add_argument("--file", type=Path, required=True, help="Path to local_queue.json.")
-    g_imp.add_argument("--push-and-pr", action="store_true")
-    _add_home_arg(g_imp)
-
-    g_list = goal_sub.add_parser("list", help="List execution goals.")
-    g_list.add_argument("--project", default=None, help="Filter by project slug.")
-    _add_home_arg(g_list)
-
-    g_plan = goal_sub.add_parser("plan", help="Propose (and optionally enqueue) a task queue.")
-    g_plan.add_argument("project_slug", help="Registered project slug.")
-    g_plan.add_argument("--scope", default="src", help="Directory scope to inspect.")
-    g_plan.add_argument("--objective", default=None, help="Optional planning objective.")
-    g_plan.add_argument("--title", default=None, help="Optional goal title when enqueueing.")
-    g_plan.add_argument("--with-llm", action="store_true", help="Use LLM planner (with fallback).")
-    g_plan.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
-    g_plan.add_argument("--model", default="local-model")
-    g_plan.add_argument("--cloud", action="store_true", help="Sanitize prompt for cloud LLM.")
-    g_plan.add_argument("--group", default="planned")
-    g_plan.add_argument("--enqueue", action="store_true", help="Enqueue proposed tasks as a goal.")
-    g_plan.add_argument("--push-and-pr", action="store_true")
-    _add_home_arg(g_plan)
-
-    g_res = goal_sub.add_parser("resume", help="Requeue FAILED/BLOCKED_HUMAN tasks in a goal.")
-    g_res.add_argument("goal_id", type=int, help="Goal ID to resume.")
-    _add_home_arg(g_res)
-
-    g_can = goal_sub.add_parser("cancel", help="Cancel a goal and stop pending tasks.")
-    g_can.add_argument("goal_id", type=int, help="Goal ID to cancel.")
-    _add_home_arg(g_can)
-
-    g_wake = goal_sub.add_parser("wake", help="Wake DEFERRED tasks in a goal immediately.")
-    g_wake.add_argument("goal_id", type=int, help="Goal ID to wake.")
-    _add_home_arg(g_wake)
+    register_factory_parsers(sub)
 
     logs_p = sub.add_parser("logs", help="View execution logs for workers or tasks.")
     logs_p.add_argument("--task", type=int, default=None, help="Task ID log to read.")
@@ -261,8 +197,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_home_arg(ui_p)
 
-    register_env_parser(sub)
-    register_pr_parser(sub)
     register_llm_parser(sub)
     register_persona_parser(sub)
     register_playbook_parser(sub)
@@ -407,21 +341,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_flow_resume(args)
         if args.flow_command == "plan":
             return cmd_flow_plan(args)
-    if args.command == "goal":
-        if args.goal_command == "add":
-            return cmd_goal_add(args)
-        if args.goal_command == "import-queue":
-            return cmd_goal_import_queue(args)
-        if args.goal_command == "list":
-            return cmd_goal_list(args)
-        if args.goal_command == "plan":
-            return cmd_goal_plan(args)
-        if args.goal_command == "resume":
-            return cmd_goal_resume(args)
-        if args.goal_command == "cancel":
-            return cmd_goal_cancel(args)
-        if args.goal_command == "wake":
-            return cmd_goal_wake(args)
+    factory_rc = dispatch_factory_command(args)
+    if factory_rc is not None:
+        return factory_rc
     if args.command == "logs":
         return cmd_logs(args)
     if args.command == "run-once":
@@ -436,10 +358,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_persona(args)
     if args.command == "playbook":
         return cmd_playbook(args)
-    if args.command == "env":
-        return cmd_env(args)
-    if args.command == "pr":
-        return cmd_pr(args)
     return 1
 
 

@@ -10,6 +10,7 @@ FACTORY_PIPELINE_PRESETS: dict[str, tuple[str, ...]] = {
     "full-ui-to-pr": (
         "env-discover",
         "env-up",
+        "ui-discovery",
         "ui-audit",
         "qa-verify",
         "pr-council",

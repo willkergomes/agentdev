@@ -240,6 +240,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/029-authenticated-playwright-and-boot-handoff-spec.md",
         "specs/030-full-factory-pipeline-and-devops-council-spec.md",
         "specs/031-deferred-scheduling-and-smart-backoff-spec.md",
+        "specs/032-ui-discovery-crawler-and-refactor-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path

@@ -52,6 +52,7 @@ def test_full_ui_to_pr_preset_verdict_and_manifest_example() -> None:
     assert FACTORY_PIPELINE_PRESETS["full-ui-to-pr"] == (
         "env-discover",
         "env-up",
+        "ui-discovery",
         "ui-audit",
         "qa-verify",
         "pr-council",
@@ -114,6 +115,7 @@ def test_enqueue_full_ui_to_pr_dag_target_and_cli(tmp_path: Path) -> None:
             assert [t.task_type for t in tasks] == [
                 "env-discover",
                 "env-up",
+                "ui-discovery",
                 "ui-audit",
                 "qa-verify",
                 "pr-council",
@@ -122,6 +124,7 @@ def test_enqueue_full_ui_to_pr_dag_target_and_cli(tmp_path: Path) -> None:
             assert [t.role_id for t in tasks] == [
                 "devops",
                 "devops",
+                "designer",
                 "designer",
                 "qa",
                 "cto",
@@ -133,10 +136,11 @@ def test_enqueue_full_ui_to_pr_dag_target_and_cli(tmp_path: Path) -> None:
                 assert json.loads(tasks[idx].depends_on_json) == [tasks[idx - 1].id]
             assert tasks[0].target_path == "/op/dashboard"
             assert tasks[1].target_path == "."
-            assert tasks[2].target_path == "/op/dashboard"
-            assert tasks[3].target_path == "."
+            assert tasks[2].target_path == "."
+            assert tasks[3].target_path == "/op/dashboard"
             assert tasks[4].target_path == "."
             assert tasks[5].target_path == "."
+            assert tasks[6].target_path == "."
     finally:
         engine.dispose()
 

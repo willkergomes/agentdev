@@ -10,24 +10,21 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.domain.locks import build_lock_owner_token
 from agentdev.domain.models import RunLimits, TaskState, TierLevel
-from agentdev.infrastructure.db.models import GitDeliveryORM, GoalORM, ProjectORM, TaskORM
+from agentdev.infrastructure.db.models import GoalORM, ProjectORM, TaskORM
 from agentdev.infrastructure.db.repositories import TaskRepository
 from agentdev.infrastructure.git import (
     GhCliPullRequestAdapter,
     GitWorktreeAdapter,
-    build_branch_name,
     build_conventional_commit,
-    build_draft_pr_body,
     slugify_branch_segment,
 )
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
-from agentdev.infrastructure.project_rules import load_project_rules, resolve_branch_pattern
+from agentdev.infrastructure.project_rules import load_project_rules
 from agentdev.infrastructure.toolchains import (
     ToolchainOutcome,
     ToolchainRegistry,
@@ -52,6 +49,7 @@ from .reflection_runner import (
     try_split_failed_task,
     update_worker_heartbeat,
 )
+from .runner_finalize import ensure_goal_delivery, finalize_goal_delivery, resolve_goal_branch
 from .task_dag import (
     apply_goal_budget_guard,
     apply_task_failure_handoff,
@@ -60,7 +58,10 @@ from .task_dag import (
 )
 from .task_dispatch import execute_task as _execute_task
 
-_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify", "pr-council", "env-discover", "env-up", "env-down")  # noqa: E501
+_TIER0_TASK_TYPES = (
+    "lint-fix", "context", "qa-verify", "pr-council",
+    "env-discover", "env-up", "env-down", "ui-discovery",
+)
 
 
 @dataclass(frozen=True)
@@ -129,22 +130,11 @@ class SingleWorkerRunner:
             if proj is None:
                 raise ValueError(f"Project not found for goal {goal_id}: {goal.project_id}")
             proj_id, proj_slug = proj.id, proj.slug
-            branch_pat = resolve_branch_pattern(Path(proj.local_path), proj.runtime_env_json)
-            branch = build_branch_name(
-                goal.branch_group_slug, goal_id=goal.id,
-                branch_pattern=branch_pat, task_type=goal.goal_type,
-            )
-        wt_preview = (
-            self._worktrees._worktrees_root
-            / slugify_branch_segment(proj_slug)
-            / slugify_branch_segment(branch)
-        ).resolve()
+            branch = resolve_goal_branch(goal, proj)
+        wt_preview = (self._worktrees._worktrees_root / slugify_branch_segment(proj_slug) / slugify_branch_segment(branch)).resolve()  # noqa: E501
         worker = self._worker_id or "run-once"
         token = build_lock_owner_token(worker, os.getpid(), uuid4().hex[:8])
-        acq = self._locks.acquire(
-            proj_id, proj_slug, branch, wt_preview,
-            worker_id=worker, owner_token=token, goal_id=goal_id,
-        )
+        acq = self._locks.acquire(proj_id, proj_slug, branch, wt_preview, worker_id=worker, owner_token=token, goal_id=goal_id)  # noqa: E501
         if not acq.acquired:
             who = f"{acq.holder.worker_id} (pid={acq.holder.pid})" if acq.holder else acq.detail
             self._log_task(0, f"Goal #{goal_id} skipped: branch locked by {who}", level="WARNING")
@@ -167,24 +157,11 @@ class SingleWorkerRunner:
             worktree = self._worktrees.ensure_worktree(
                 Path(project.local_path), branch, goal.base_branch, project_slug=project.slug
             )
-            goal.status = "RUNNING"
-            delivery = session.scalar(select(GitDeliveryORM).where(
-                GitDeliveryORM.goal_id == goal.id, GitDeliveryORM.branch_name == branch
-            ))
-            if delivery is None:
-                delivery = GitDeliveryORM(
-                    project_id=project.id, goal_id=goal.id, worktree_path=str(worktree),
-                    branch_name=branch, base_branch=goal.base_branch, status="ACTIVE_WORKTREE",
-                )
-                session.add(delivery)
-            else:
-                delivery.worktree_path = str(worktree)
-            session.commit()
-
-            py_exe = (
-                project.venv_python_path or detect_project_venv_python(Path(project.local_path))
-                or self._python_executable
+            delivery = ensure_goal_delivery(
+                session, project_id=project.id, goal=goal, worktree=worktree, branch=branch
             )
+
+            py_exe = project.venv_python_path or detect_project_venv_python(Path(project.local_path)) or self._python_executable  # noqa: E501
             toolchain = ToolchainRegistry.default().create(
                 project.toolchain, python_executable=py_exe, prompt_language=project.prompt_language
             )
@@ -240,17 +217,12 @@ class SingleWorkerRunner:
 
                 executed_count += 1
                 task.started_at = datetime.now(UTC)
-                task.state = (
-                    TaskState.TIER0_DETERMINISTIC.value if t_type in _TIER0_TASK_TYPES
-                    else TaskState.EXECUTING_LLM.value
-                )
+                task.state = TaskState.TIER0_DETERMINISTIC.value if t_type in _TIER0_TASK_TYPES else TaskState.EXECUTING_LLM.value  # noqa: E501
                 self._log_task(task.id, f"Starting {t_type} on {task.target_path}")
                 update_worker_heartbeat(session, self._worker_id, active_task_id=task.id)
                 session.commit()
 
-                max_attempts = (
-                    1 if t_type in _TIER0_TASK_TYPES else self._limits.max_retries_per_tier
-                )
+                max_attempts = 1 if t_type in _TIER0_TASK_TYPES else self._limits.max_retries_per_tier  # noqa: E501
                 retry_feedback, final_tier, diff_lines = "", 0, 0
                 final_outcome = ToolchainOutcome(ok=False, detail="No attempt executed.")
                 diff_unified: str | None = None
@@ -300,10 +272,7 @@ class SingleWorkerRunner:
                     diff_unified, diff_lines = capture_worktree_diff(worktree)
 
                     will_retry = not outcome.ok and attempt_no < max_attempts
-                    decision_label = (
-                        "NONE" if outcome.ok
-                        else ("RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP")
-                    )
+                    decision_label = "NONE" if outcome.ok else ("RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP")  # noqa: E501
                     record_attempt_and_telemetry(
                         session, project_id=project.id, task=task, attempt_no=attempt_no,
                         tier=tier, strategy=strategy, outcome=outcome, duration_ms=duration_ms,
@@ -407,41 +376,12 @@ class SingleWorkerRunner:
                     stop_reason = f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."  # noqa: E501
                     break
 
-            pushed, pr_url, pr_mode = False, None, None
-            if goal.push_and_pr and not dry_run:
-                ahead = commits_count or self._worktrees.count_commits_ahead(
-                    worktree, goal.base_branch
-                )
-                if ahead >= 1:
-                    try:
-                        self._worktrees.push_branch(worktree, branch)
-                        pushed = True
-                        pr_body = build_draft_pr_body(
-                            group_slug=goal.branch_group_slug, branch=branch,
-                            base_branch=goal.base_branch, commits_count=ahead, task_rows=task_rows,
-                        )
-                        pr_url, pr_mode = self._pr_adapter.create_or_get_draft_pr(
-                            worktree, branch=branch, base_branch=goal.base_branch,
-                            title=f"chore(agentdev): {goal.title}", body=pr_body,
-                        )
-                        delivery.pushed, delivery.pr_url = True, pr_url
-                        delivery.pr_mode, delivery.status = pr_mode, "PR_OPEN"
-                    except Exception as exc:
-                        delivery.status = "PUSH_FAILED"
-                        self._log_task(0, f"Push/PR failed for {branch}: {exc}")
-
-            delivery.commits_count = commits_count
-            all_tasks = task_repo.list_by_goal(goal.id)
-            if any(t.state == TaskState.BLOCKED_HUMAN.value for t in all_tasks):
-                goal.status = "BLOCKED_HUMAN"
-            elif any(t.state == TaskState.DEFERRED.value for t in all_tasks):
-                goal.status = "DEFERRED"
-            elif all_tasks and all(t.state == TaskState.SUCCEEDED.value for t in all_tasks) and stop_reason is None:  # noqa: E501
-                goal.status = "SUCCEEDED"
-            else:
-                goal.status = "FAILED"
-            goal.finished_at = None if goal.status == "DEFERRED" else datetime.now(UTC)
-            session.commit()
+            pushed, pr_url, pr_mode = finalize_goal_delivery(
+                session, goal=goal, delivery=delivery, worktrees=self._worktrees,
+                pr_adapter=self._pr_adapter, task_repo=task_repo, worktree=worktree,
+                branch=branch, commits_count=commits_count, task_rows=task_rows,
+                stop_reason=stop_reason, dry_run=dry_run, log_task=self._log_task,
+            )
             summary = GoalRunSummary(goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count, pushed, pr_url, pr_mode, stop_reason)  # noqa: E501
         teardown_goal_env_if_idle(self._session_factory, goal_id, runtime_root=self._worktrees._worktrees_root.parent / "runtime")  # noqa: E501
         return summary

@@ -185,8 +185,11 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Pluggable `TaskSchedulerPort` in `domain/ports.py` with `SqliteDeferredScheduler` default (`next_attempt_at`, `defer_count`, `max_defers`, `defer_reason`, auto-wake promotion on scheduler tick, and manual `agentdev goal wake` / UI wake button).
 - Alembic `0013_task_deferred_scheduling` + mirror in `infrastructure/db/engine.py`.
 
-## Wave 32 (`v0.32.0`) — `ui-discovery` Tier 0 Live Route & Auth Form Crawler *(Planned)*
-- Tier 0 Playwright/HTTP crawler discovering live routes, auth forms, CSRF tokens, and hydration selectors before `ui-audit` Vision runs.
+## Wave 32 (`v0.32.0`) — `ui-discovery` Tier 0 Live Route & Auth Form Crawler + Tight-Module Refactoring *(Completed)*
+- Spec: [`specs/032-ui-discovery-crawler-and-refactor-spec.md`](../specs/032-ui-discovery-crawler-and-refactor-spec.md).
+- Pure `domain/ui_discovery.py` (`DiscoveredAuthForm`, `DiscoveredRoute`, `UiDiscoveryReport`, `extract_html_ui_signals`, `select_suggested_audit_routes`, `merge_discovered_into_manifest`) and Tier 0 `GET`-only BFS crawler `infrastructure/visual/ui_crawler.py`.
+- 7-stage `full-ui-to-pr` factory pipeline: `env-discover -> env-up -> ui-discovery -> ui-audit -> qa-verify -> pr-council -> env-down`.
+- Tight-module helper extractions keeping `reflection_runner.py`, `runner.py`, `task_dispatch.py`, and `cli/main.py` well below the 450-line cap (`llm_escalation.py`, `runner_finalize.py`, `task_dispatch_ui.py`, `cli/parsers_factory.py`).
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
