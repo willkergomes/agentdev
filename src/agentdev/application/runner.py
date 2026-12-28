@@ -35,6 +35,7 @@ from agentdev.infrastructure.toolchains import (
 )
 
 from .branch_locks import BranchLockService
+from .env_lifecycle import teardown_goal_env_if_idle
 from .model_router import (
     ModelRouter,
     resolve_attempt_llm_client,
@@ -440,5 +441,6 @@ class SingleWorkerRunner:
                 goal.status = "FAILED"
             goal.finished_at = datetime.now(UTC)
             session.commit()
-
-            return GoalRunSummary(goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count, pushed, pr_url, pr_mode, stop_reason)  # noqa: E501
+            summary = GoalRunSummary(goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count, pushed, pr_url, pr_mode, stop_reason)  # noqa: E501
+        teardown_goal_env_if_idle(self._session_factory, goal_id, runtime_root=self._worktrees._worktrees_root.parent / "runtime")  # noqa: E501
+        return summary

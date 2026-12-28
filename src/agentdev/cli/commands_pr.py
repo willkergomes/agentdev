@@ -290,7 +290,7 @@ def cmd_pr_review(args: argparse.Namespace) -> int:
 
 
 def cmd_pr_pipeline(args: argparse.Namespace) -> int:
-    """Enqueue a Software Factory pipeline Goal DAG (`ui-to-pr` | `code-to-pr`)."""
+    """Enqueue a Factory pipeline Goal DAG (`ui-to-pr` | `code-to-pr` | `full-ui-to-pr`)."""
     paths = resolve_agentdev_home(home_override=args.home)
     if not paths.db_path.is_file():
         print("Error: agentdev is not initialized yet. Run `agentdev init` first.")

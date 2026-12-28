@@ -7,6 +7,14 @@ from dataclasses import dataclass
 FACTORY_PIPELINE_PRESETS: dict[str, tuple[str, ...]] = {
     "ui-to-pr": ("ui-audit", "qa-verify", "pr-council"),
     "code-to-pr": ("bugfix", "qa-verify", "pr-council"),
+    "full-ui-to-pr": (
+        "env-discover",
+        "env-up",
+        "ui-audit",
+        "qa-verify",
+        "pr-council",
+        "env-down",
+    ),
 }
 
 VALID_PR_VERDICT_STATUSES: tuple[str, ...] = ("APPROVE_PR", "REQUEST_CHANGES")
@@ -37,8 +45,9 @@ def evaluate_pr_review_verdict(
     qa_passed: bool,
     arch_passed: bool,
     visual_passed: bool,
+    devops_passed: bool = True,
 ) -> PrReviewVerdict:
-    """Evaluate PR Review Council approval across visual, architecture, and QA checks."""
+    """Evaluate PR Review Council approval across visual, architecture, QA, and devops checks."""
     blocking: list[str] = []
     if not visual_passed:
         blocking.append("designer")
@@ -46,6 +55,8 @@ def evaluate_pr_review_verdict(
         blocking.append("architect")
     if not qa_passed:
         blocking.append("qa")
+    if not devops_passed:
+        blocking.append("devops")
 
     if not blocking:
         return PrReviewVerdict(
@@ -53,7 +64,7 @@ def evaluate_pr_review_verdict(
             status="APPROVE_PR",
             blocking_roles=(),
             summary=(
-                "All council gates (designer, architect, qa) passed; "
+                "All council gates (designer, architect, qa, devops) passed; "
                 "PR is ready for explicit human merge."
             ),
         )

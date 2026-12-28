@@ -29,7 +29,15 @@ from agentdev.infrastructure.logging_store import ExecutionLogger
 
 from .task_dag import parse_handoff_payload
 
-_ROLES = {"ui-audit": "designer", "bugfix": "developer", "qa-verify": "qa", "pr-council": "cto"}
+_ROLES = {
+    "env-discover": "devops",
+    "env-up": "devops",
+    "env-down": "devops",
+    "ui-audit": "designer",
+    "bugfix": "developer",
+    "qa-verify": "qa",
+    "pr-council": "cto",
+}
 _OK = TaskState.SUCCEEDED.value
 
 
@@ -55,13 +63,17 @@ def _has_blocking_defects(payload: dict[str, Any]) -> bool:
     )
 
 
-def _collect_evidence(tasks: list[TaskORM]) -> tuple[bool, str, bool, str, bool, str, str]:
+def _collect_evidence(
+    tasks: list[TaskORM],
+) -> tuple[bool, str, bool, str, bool, str, bool, bool, str, str]:
     qa_t = next((t for t in tasks if t.task_type.strip().lower() == "qa-verify"), None)
     ar_t = next((t for t in tasks if t.task_type.strip().lower() == "pr-diff-audit"), None)
     ui_t = next((t for t in tasks if t.task_type.strip().lower() == "ui-audit"), None)
+    env_t = next((t for t in tasks if t.task_type.strip().lower() == "env-up"), None)
     qa_pl = parse_handoff_payload(qa_t.handoff_payload_json) if qa_t else {}
     ar_pl = parse_handoff_payload(ar_t.handoff_payload_json) if ar_t else {}
     ui_pl = parse_handoff_payload(ui_t.handoff_payload_json) if ui_t else {}
+    env_pl = parse_handoff_payload(env_t.handoff_payload_json) if env_t else {}
     qa_ok = qa_t is not None and qa_t.state == _OK and bool(qa_pl.get("qa_passed", True))
     qa_sum = (
         str(qa_pl.get("summary") or qa_t.blocked_reason or f"qa-verify={qa_t.state}")
@@ -77,8 +89,21 @@ def _collect_evidence(tasks: list[TaskORM]) -> tuple[bool, str, bool, str, bool,
         f"ui-audit state={ui_t.state}, defects={len(ui_pl.get('defects', []))}."
         if ui_t else "No ui-audit required."
     )
+    has_devops = env_t is not None
+    devops_ok = env_t is None or env_t.state == _OK
+    if env_t is None:
+        devops_sum = "No env-up required."
+    else:
+        env_url = str(env_pl.get("base_url") or env_pl.get("health_url") or "").strip()
+        base_msg = str(
+            env_pl.get("detail") or env_t.blocked_reason or f"env-up={env_t.state}"
+        )
+        devops_sum = f"{base_msg} ({env_url})" if env_url and env_url not in base_msg else base_msg
     fix_target = str(qa_pl.get("failure_target_path") or ".").strip() or "."
-    return qa_ok, qa_sum, ar_ok, ar_sum, ui_ok, ui_sum, fix_target
+    return (
+        qa_ok, qa_sum, ar_ok, ar_sum, ui_ok, ui_sum,
+        has_devops, devops_ok, devops_sum, fix_target,
+    )
 
 
 def _spawn_loopback(
@@ -116,7 +141,7 @@ def enqueue_factory_pipeline(
         raise ValueError(
             f"Unknown pipeline preset '{preset}'. Expected: {', '.join(FACTORY_PIPELINE_PRESETS)}."
         )
-    clean_target = target.strip() or ("/" if key == "ui-to-pr" else ".")
+    clean_target = target.strip() or ("/" if key in ("ui-to-pr", "full-ui-to-pr") else ".")
     goal = GoalRepository(session).create(
         project_id=project.id, title=(title.strip() or f"[{key}] {clean_target}")[:250],
         goal_type=key, scope_glob=clean_target[:250], base_branch=project.default_branch,
@@ -125,10 +150,11 @@ def enqueue_factory_pipeline(
     goal.max_review_cycles, goal.status = max(0, int(max_review_cycles)), TaskState.READY.value
     task_ids, prev_id = [], None
     for idx, t_type in enumerate(FACTORY_PIPELINE_PRESETS[key]):
-        sym = f"Run {t_type} for {clean_target}" if idx == 0 else f"Pipeline stage {t_type}"
+        preserve_target = idx == 0 or t_type == "ui-audit"
+        sym = f"Run {t_type} for {clean_target}" if preserve_target else f"Pipeline stage {t_type}"
         task = TaskORM(
             goal_id=goal.id, project_id=project.id, task_type=t_type,
-            target_path=clean_target if idx == 0 else ".", target_symbol=sym[:250],
+            target_path=clean_target if preserve_target else ".", target_symbol=sym[:250],
             state=TaskState.READY.value if prev_id is None else TaskState.WAITING_DEPS.value,
             priority=(idx + 1) * 10, role_id=_ROLES.get(t_type, "cto"),
             depends_on_json=json.dumps([] if prev_id is None else [prev_id]),
@@ -142,7 +168,7 @@ def enqueue_factory_pipeline(
 
 
 class PrReviewCouncilService:
-    """Evaluates PR branch evidence, persists 4 council turns, and posts idempotent PR notes."""
+    """Evaluates PR branch evidence, persists council turns, and posts idempotent PR notes."""
 
     def __init__(
         self, session_factory: sessionmaker[Session], *,
@@ -186,9 +212,13 @@ class PrReviewCouncilService:
                 raise ValueError(f"Delivery not found: {delivery_id}")
             tasks = list(session.scalars(select(TaskORM).where(
                 TaskORM.goal_id == goal.id).order_by(TaskORM.id.desc())).all())
-            qa_ok, qa_sum, ar_ok, ar_sum, ui_ok, ui_sum, fix_target = _collect_evidence(tasks)
+            (
+                qa_ok, qa_sum, ar_ok, ar_sum, ui_ok, ui_sum,
+                has_devops, devops_ok, devops_sum, fix_target,
+            ) = _collect_evidence(tasks)
             verdict = evaluate_pr_review_verdict(
-                qa_passed=qa_ok, arch_passed=ar_ok, visual_passed=ui_ok
+                qa_passed=qa_ok, arch_passed=ar_ok, visual_passed=ui_ok,
+                devops_passed=devops_ok,
             )
             cycle = max((int(t.review_cycle) for t in tasks), default=0)
             branch_name = delivery.branch_name if delivery else goal.branch_group_slug
@@ -197,8 +227,10 @@ class PrReviewCouncilService:
                 ("designer", "SUPPORT" if ui_ok else "BLOCK", ui_sum[:400]),
                 ("architect", "SUPPORT" if ar_ok else "BLOCK", ar_sum[:400]),
                 ("qa", "SUPPORT" if qa_ok else "BLOCK", qa_sum[:400]),
-                ("cto", "SYNTHESIS" if verdict.approved else "BLOCK", verdict.summary),
             ]
+            if has_devops:
+                turns.append(("devops", "SUPPORT" if devops_ok else "BLOCK", devops_sum[:400]))
+            turns.append(("cto", "SYNTHESIS" if verdict.approved else "BLOCK", verdict.summary))
             markdown = render_pr_review_markdown(
                 marker=marker, goal_id=goal.id, goal_title=goal.title, branch=branch_name,
                 base_branch=goal.base_branch, verdict=verdict, turns=turns,
@@ -208,7 +240,7 @@ class PrReviewCouncilService:
                 initiator_project_id=project.id, subject_project_id=project.id,
                 topic=f"PR Review Council: Goal #{goal.id} ({branch_name})"[:256],
                 objective=goal.title, delivery_mode=CouncilDeliveryMode.PROPOSE_ONLY.value,
-                tier=0, model="pr-review-council", max_turns=4,
+                tier=0, model="pr-review-council", max_turns=len(turns),
             )
             for idx, (role, pos, msg_sum) in enumerate(turns, start=1):
                 c_repo.add_message(

@@ -338,3 +338,19 @@ class EnvLifecycleService:
             if orphan:
                 results.append(self.env_down(row.id, force=True))
         return results
+
+
+def teardown_goal_env_if_idle(
+    session_factory: sessionmaker[Session],
+    goal_id: int,
+    *,
+    runtime_root: Path,
+) -> bool:
+    """Safely tear down an idle ephemeral environment for `goal_id`, returning `stopped`."""
+    try:
+        res = EnvLifecycleService(session_factory, runtime_root=runtime_root).env_down(
+            goal_id=goal_id, force=False
+        )
+        return res.stopped
+    except Exception:
+        return False

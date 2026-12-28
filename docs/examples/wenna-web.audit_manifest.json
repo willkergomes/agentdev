@@ -1,0 +1,43 @@
+{
+  "app_name": "wenna-web",
+  "expected_fingerprint": "WENNA",
+  "actors": [
+    {
+      "kind": "form_login",
+      "url": "/op/login",
+      "username_env": "WENNA_AUDIT_OPERATOR_EMAIL",
+      "password_env": "WENNA_AUDIT_OPERATOR_PASSWORD"
+    },
+    {
+      "kind": "pin_entry",
+      "url": "/u/wenna-cooler-01",
+      "pin_env": "WENNA_AUDIT_GUEST_PIN"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "public-invite",
+      "route": "/e/piloto-rock-jan",
+      "actor": "public",
+      "wait_for_selector": "body",
+      "expected_text": "WENNA",
+      "spec_ref": "docs/OPERATIONAL_PLAYBOOK.md"
+    },
+    {
+      "name": "guest-login-pin",
+      "route": "/u/wenna-cooler-01",
+      "actor": "pin_entry",
+      "wait_for_selector": "body",
+      "expected_text": "PIN",
+      "spec_ref": "docs/OPERATIONAL_PLAYBOOK.md"
+    },
+    {
+      "name": "operator-dashboard",
+      "route": "/op/dashboard",
+      "actor": "form_login",
+      "wait_for_selector": "body",
+      "expected_text": "Dashboard",
+      "spec_ref": "docs/OPERATIONAL_PLAYBOOK.md"
+    }
+  ]
+}

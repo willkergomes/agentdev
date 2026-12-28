@@ -45,7 +45,7 @@ def test_domain_verdict_marker_presets_and_personas() -> None:
 
     marker = build_council_pr_comment_marker(12, 1)
     assert marker == "<!-- agentdev-council:delivery=12:cycle=1 -->"
-    assert list_factory_pipeline_presets() == ("ui-to-pr", "code-to-pr")
+    assert list_factory_pipeline_presets() == ("ui-to-pr", "code-to-pr", "full-ui-to-pr")
     assert FACTORY_PIPELINE_PRESETS["ui-to-pr"] == ("ui-audit", "qa-verify", "pr-council")
     assert FACTORY_PIPELINE_PRESETS["code-to-pr"] == ("bugfix", "qa-verify", "pr-council")
     assert "pr-council" in get_persona_preset("cto").allowed_task_types

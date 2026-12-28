@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.domain.models import TaskState
 from agentdev.domain.ports import ToolchainPort, VisualAuditPort
 from agentdev.domain.runtime_env import AuditManifest
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
@@ -36,6 +38,24 @@ def _current_branch(worktree: Path) -> str:
         check=False,
     )
     return (res.stdout or "").strip() if res.returncode == 0 else "HEAD"
+
+
+def _latest_env_discover_payload(
+    session_factory: sessionmaker[Session] | None, goal_id: int | None
+) -> dict[str, Any]:
+    if session_factory is None or not goal_id:
+        return {}
+    with session_factory() as session:
+        row = session.scalar(
+            select(TaskORM)
+            .where(
+                TaskORM.goal_id == goal_id,
+                TaskORM.task_type == "env-discover",
+                TaskORM.state == TaskState.SUCCEEDED.value,
+            )
+            .order_by(TaskORM.id.desc())
+        )
+        return parse_handoff_payload(row.handoff_payload_json) if row is not None else {}
 
 
 def execute_task(
@@ -115,6 +135,15 @@ def execute_task(
         instr_parts = [p for p in ("" if sym_is_md else sym, retry_feedback.strip()) if p]
         instruction = "\n".join(instr_parts)
         payload = parse_handoff_payload(task.handoff_payload_json)
+        discover_pl = _latest_env_discover_payload(session_factory, task.goal_id)
+        if not isinstance(payload.get("manifest"), dict) and isinstance(
+            discover_pl.get("manifest"), dict
+        ):
+            payload["manifest"] = discover_pl["manifest"]
+        if not payload.get("playbook_paths") and isinstance(
+            discover_pl.get("playbook_paths"), list
+        ):
+            payload["playbook_paths"] = discover_pl["playbook_paths"]
         is_reaudit = bool(payload.get("is_reaudit"))
         raw_manifest = payload.get("manifest")
         audit_manifest = (
@@ -190,6 +219,16 @@ def execute_task(
             cast(sessionmaker[Session], session_factory), runtime_root=runtime_root
         )
         payload = parse_handoff_payload(task.handoff_payload_json)
+        discover_pl = _latest_env_discover_payload(session_factory, task.goal_id)
+        for key in (
+            "start_command",
+            "migration_command",
+            "seed_command",
+            "health_path",
+            "expected_fingerprint",
+        ):
+            if not payload.get(key) and discover_pl.get(key):
+                payload[key] = discover_pl[key]
         start_cmd = str(payload.get("start_command") or "").strip()
         if not start_cmd:
             _, plan = discover_project_runtime_env(worktree, runtime_env_json=runtime_env_json)

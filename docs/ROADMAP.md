@@ -174,9 +174,10 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Support `form_login` (with CSRF), `pin_entry`, and `header_token` actors in Playwright using env-var-referenced credentials only.
 - Hydration `wait_for_selector`, route-level spec/playbook excerpts in VLM prompts, and automatic boot-failure handoff to `arch-plan`.
 
-## Wave 30 (`v0.30.0`) — Full `ui-to-pr` Factory Pipeline with `env-up`/`env-down` & `wenna-web` E2E *(Planned)*
-- Complete pipeline: `env-discover -> env-up -> ui-audit -> arch-plan -> dev -> qa-verify -> designer re-audit -> pr-council -> env-down`.
-- `devops` council seat and verified end-to-end run against `wenna-web`.
+## Wave 30 (`v0.30.0`) — Full `full-ui-to-pr` Factory Pipeline & `devops` Council Seat *(Completed)*
+- Spec: [`specs/030-full-factory-pipeline-and-devops-council-spec.md`](../specs/030-full-factory-pipeline-and-devops-council-spec.md).
+- Complete 6-stage preset `full-ui-to-pr`: `env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`.
+- Cross-stage `env-discover` plan/manifest inheritance, `devops` council seat, automatic idle env teardown on goal finish, and `docs/examples/wenna-web.audit_manifest.json`.
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
