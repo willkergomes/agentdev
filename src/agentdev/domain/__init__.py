@@ -21,6 +21,13 @@ from .escalation import (
     compute_baseline_cloud_cost_micro_usd,
     decide_reflection,
 )
+from .factory_pipeline import (
+    FACTORY_PIPELINE_PRESETS,
+    PrReviewVerdict,
+    build_council_pr_comment_marker,
+    evaluate_pr_review_verdict,
+    list_factory_pipeline_presets,
+)
 from .flows import (
     FlowDefinition,
     FlowRunStatus,
@@ -64,6 +71,7 @@ __all__ = [
     "CouncilStatus",
     "CouncilTurnPayload",
     "DEFAULT_LLM_PRESET",
+    "FACTORY_PIPELINE_PRESETS",
     "FailureCategory",
     "FlowDefinition",
     "FlowRunStatus",
@@ -78,6 +86,7 @@ __all__ = [
     "OfficeStation",
     "PROTECTED_BRANCHES",
     "PersonaRole",
+    "PrReviewVerdict",
     "ProjectContextPack",
     "ProjectRelation",
     "ProposedRepoAction",
@@ -93,11 +102,14 @@ __all__ = [
     "ToolchainPort",
     "VALID_LLM_PROVIDERS",
     "VcsWorktreePort",
+    "build_council_pr_comment_marker",
     "compute_baseline_cloud_cost_micro_usd",
     "decide_reflection",
     "evaluate_council_outcome",
+    "evaluate_pr_review_verdict",
     "flow_definition_to_dict",
     "get_llm_preset",
+    "list_factory_pipeline_presets",
     "list_llm_preset_names",
     "validate_flow_definition",
 ]

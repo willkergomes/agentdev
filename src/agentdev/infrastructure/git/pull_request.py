@@ -35,6 +35,16 @@ class PrStatus:
     merged: bool = False
 
 
+@dataclass(frozen=True)
+class PrCommentResult:
+    """Result of posting or updating an idempotent Pull Request review comment."""
+
+    ok: bool
+    mode: str
+    url: str | None = None
+    detail: str = ""
+
+
 def _default_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         list(args),
@@ -192,45 +202,41 @@ class GhCliPullRequestAdapter:
                 return match.group(0).strip(), "draft-created"
         return None
 
-    def _try_rest_api(
-        self,
-        worktree: Path,
-        *,
-        branch: str,
-        base_branch: str,
-        title: str,
-        body: str,
-    ) -> tuple[str, str] | None:
+    def _rest_req(
+        self, method: str, url: str, headers: dict[str, str], payload: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        if self._http_client is not None:
+            return self._http_client.request(
+                method, url, headers=headers, json=payload, timeout=15.0
+            )
+        with httpx.Client(timeout=15.0) as client:
+            return client.request(method, url, headers=headers, json=payload)
+
+    def _rest_context(self, worktree: Path) -> tuple[str, str, dict[str, str]] | None:
         pat = self._get_pat()
         if not pat:
             return None
-
         remote_res = self._runner(["git", "remote", "get-url", "origin"], worktree)
-        if remote_res.returncode != 0:
-            return None
-        owner_repo = extract_github_owner_repo(remote_res.stdout)
+        owner_repo = (
+            extract_github_owner_repo(remote_res.stdout) if remote_res.returncode == 0 else None
+        )
         if owner_repo is None:
             return None
-
         owner, repo = owner_repo
+        headers = {"Authorization": f"Bearer {pat}", "Accept": "application/vnd.github+json"}
+        return owner, repo, headers
+
+    def _try_rest_api(
+        self, worktree: Path, *, branch: str, base_branch: str, title: str, body: str
+    ) -> tuple[str, str] | None:
+        ctx = self._rest_context(worktree)
+        if ctx is None:
+            return None
+        owner, repo, headers = ctx
         url = f"https://api.github.com/repos/{owner}/{repo}/pulls"
-        headers = {
-            "Authorization": f"Bearer {pat}",
-            "Accept": "application/vnd.github+json",
-        }
-        payload = {
-            "title": title,
-            "body": body,
-            "head": branch,
-            "base": base_branch,
-            "draft": True,
-        }
+        payload = {"title": title, "body": body, "head": branch, "base": base_branch, "draft": True}
         try:
-            if self._http_client is not None:
-                resp = self._http_client.post(url, headers=headers, json=payload, timeout=15.0)
-            else:
-                with httpx.Client(timeout=15.0) as client:
-                    resp = client.post(url, headers=headers, json=payload)
+            resp = self._rest_req("POST", url, headers, payload)
             if resp.status_code == 201:
                 data = resp.json()
                 html_url = str(data.get("html_url") or "").strip() if isinstance(data, dict) else ""
@@ -310,32 +316,13 @@ class GhCliPullRequestAdapter:
         except (OSError, json.JSONDecodeError):
             pass
 
-        pat = self._get_pat()
-        if not pat:
+        ctx = self._rest_context(repo_or_worktree)
+        if ctx is None:
             return PrStatus(state="UNKNOWN")
-
-        remote_res = self._runner(["git", "remote", "get-url", "origin"], repo_or_worktree)
-        if remote_res.returncode != 0:
-            return PrStatus(state="UNKNOWN")
-        owner_repo = extract_github_owner_repo(remote_res.stdout)
-        if owner_repo is None:
-            return PrStatus(state="UNKNOWN")
-
-        owner, repo = owner_repo
-        url = (
-            f"https://api.github.com/repos/{owner}/{repo}/pulls"
-            f"?head={owner}:{branch}&state=all"
-        )
-        headers = {
-            "Authorization": f"Bearer {pat}",
-            "Accept": "application/vnd.github+json",
-        }
+        owner, repo, headers = ctx
+        url = f"https://api.github.com/repos/{owner}/{repo}/pulls?head={owner}:{branch}&state=all"
         try:
-            if self._http_client is not None:
-                resp = self._http_client.get(url, headers=headers, timeout=15.0)
-            else:
-                with httpx.Client(timeout=15.0) as client:
-                    resp = client.get(url, headers=headers)
+            resp = self._rest_req("GET", url, headers)
             if resp.status_code == 200:
                 items = resp.json()
                 if isinstance(items, list) and items and isinstance(items[0], dict):
@@ -352,3 +339,80 @@ class GhCliPullRequestAdapter:
         except httpx.HTTPError:
             return PrStatus(state="UNKNOWN")
         return PrStatus(state="UNKNOWN")
+
+    def post_pr_comment(
+        self, repo_or_worktree: Path, *, branch: str, body: str, marker: str = ""
+    ) -> PrCommentResult:
+        """Post or update an idempotent PR comment via `gh` CLI or GitHub REST API."""
+        try:
+            view_res = self._runner(
+                ["gh", "pr", "view", branch, "--json", "comments,url"], repo_or_worktree
+            )
+            if view_res.returncode == 0:
+                payload = json.loads(view_res.stdout or "{}")
+                comments = payload.get("comments") if isinstance(payload, dict) else None
+                pr_url = (
+                    str(payload.get("url") or "").strip() or None
+                    if isinstance(payload, dict)
+                    else None
+                )
+                if marker and isinstance(comments, list) and any(
+                    isinstance(c, dict) and marker in str(c.get("body") or "") for c in comments
+                ):
+                    return PrCommentResult(
+                        True, "gh-skipped-dup", url=pr_url, detail="Comment marker already exists."
+                    )
+                post_res = self._runner(
+                    ["gh", "pr", "comment", branch, "--body", body], repo_or_worktree
+                )
+                if post_res.returncode == 0:
+                    match = _URL_RE.search(post_res.stdout or "")
+                    return PrCommentResult(
+                        True, "gh-created", url=match.group(0).strip() if match else pr_url
+                    )
+        except (OSError, json.JSONDecodeError):
+            pass
+
+        ctx = self._rest_context(repo_or_worktree)
+        if ctx is None:
+            return PrCommentResult(
+                False, "skipped", detail="No gh CLI, PAT, or GitHub origin configured."
+            )
+        owner, repo, headers = ctx
+        base_api = f"https://api.github.com/repos/{owner}/{repo}"
+        try:
+            pr_resp = self._rest_req(
+                "GET", f"{base_api}/pulls?head={owner}:{branch}&state=all", headers
+            )
+            prs = pr_resp.json() if pr_resp.status_code == 200 else None
+            if not isinstance(prs, list) or not prs or not isinstance(prs[0], dict):
+                return PrCommentResult(False, "skipped", detail=f"No PR found for {branch}.")
+            pr_num, pr_url = prs[0].get("number"), str(prs[0].get("html_url") or "") or None
+            if not pr_num:
+                return PrCommentResult(False, "skipped", detail=f"Missing PR number for {branch}.")
+            existing_id: int | None = None
+            if marker:
+                c_resp = self._rest_req("GET", f"{base_api}/issues/{pr_num}/comments", headers)
+                c_list = c_resp.json() if c_resp.status_code == 200 else []
+                if isinstance(c_list, list):
+                    for item in c_list:
+                        if isinstance(item, dict) and marker in str(item.get("body") or ""):
+                            existing_id = int(item["id"]) if item.get("id") else None
+                            break
+            if existing_id is not None:
+                upd = self._rest_req(
+                    "PATCH", f"{base_api}/issues/comments/{existing_id}", headers, {"body": body}
+                )
+                if upd.status_code == 200:
+                    data = upd.json() if isinstance(upd.json(), dict) else {}
+                    return PrCommentResult(True, "rest-updated", url=data.get("html_url") or pr_url)
+            else:
+                crt = self._rest_req(
+                    "POST", f"{base_api}/issues/{pr_num}/comments", headers, {"body": body}
+                )
+                if crt.status_code in (200, 201):
+                    data = crt.json() if isinstance(crt.json(), dict) else {}
+                    return PrCommentResult(True, "rest-created", url=data.get("html_url") or pr_url)
+        except httpx.HTTPError as exc:
+            return PrCommentResult(False, "skipped", detail=str(exc))
+        return PrCommentResult(False, "skipped", detail="GitHub REST comment call did not succeed.")

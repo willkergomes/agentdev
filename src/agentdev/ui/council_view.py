@@ -7,13 +7,15 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.application import FlowPlannerService, FlowRunner
+from agentdev.application import FlowPlannerService, FlowRunner, PrReviewCouncilService
 from agentdev.application.council import PersonaCouncilService
 from agentdev.domain.council import CouncilDeliveryMode, ProjectRelation
 from agentdev.domain.flows import flow_definition_to_dict, validate_flow_definition
+from agentdev.infrastructure.db.models import GitDeliveryORM
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.db.repositories_council import ProjectLinkRepository
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
@@ -28,12 +30,47 @@ from agentdev.ui.playbook_view import render_playbook_studio_tab
 from agentdev.ui.tabs_ops import get_pagination_state, render_table_pagination
 
 
+def _render_pr_review_card(st: Any, factory: sessionmaker[Session], logs_dir: Path) -> None:
+    with factory() as session:
+        deliveries = list(
+            session.scalars(select(GitDeliveryORM).order_by(GitDeliveryORM.id.desc()).limit(30))
+        )
+    with st.container(border=True):
+        st.markdown("**PR Review Council (Software Factory)**")
+        if not deliveries:
+            st.caption("No active git deliveries found yet.")
+            return
+        options = {
+            d.id: f"#{d.id} · goal={d.goal_id} · {d.branch_name} ({d.status})"
+            for d in deliveries
+        }
+        c1, c2, c3, c4 = st.columns([3, 1, 1, 1.4])
+        sel_id = c1.selectbox(
+            "Delivery", list(options.keys()), format_func=lambda i: options[i], key="pr_rev_deliv"
+        )
+        post_c = c2.checkbox("Post Comment", value=True, key="pr_rev_comment")
+        dry_r = c3.checkbox("Dry Run", value=False, key="pr_rev_dry")
+        if c4.button(
+            "Run PR Review", type="primary", key="pr_rev_btn", disabled=button_disabled(st)
+        ):
+            with ui_loading_guard(st, f"Running PR Review Council for delivery #{sel_id}..."):
+                res = PrReviewCouncilService(factory, logs_dir=logs_dir).run_for_delivery(
+                    int(sel_id), post_comment=post_c, dry_run=dry_r
+                )
+            st.success(
+                f"Council #{res.council_session_id}: {res.verdict} "
+                f"(status={res.delivery_status}, comment={res.comment_mode})"
+            )
+            st.rerun()
+
+
 def _render_council_session_panel(
     st: Any,
     factory: sessionmaker[Session],
     logs_dir: Path,
     slugs: list[str],
 ) -> None:
+    _render_pr_review_card(st, factory, logs_dir)
     if len(slugs) >= 2:
         with st.form("run_council_form"):
             r1, r2 = st.columns(2)

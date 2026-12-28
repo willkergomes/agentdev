@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.25.0`)
+# agentdev User Guide (`v0.26.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -174,7 +174,15 @@ agentdev pr reconcile
 agentdev pr cleanup 7
 agentdev pr locks --project my-app
 agentdev pr unlock 3 --force-live   # breaks lock even if local PID is alive
+
+# Software Factory pipelines & PR Review Council (v0.26.0)
+agentdev pr pipeline my-app --preset ui-to-pr --target http://127.0.0.1:8501 --push-and-pr --max-cycles 2
+agentdev pr pipeline my-app --preset code-to-pr --target src/my_app/service.py --push-and-pr
+agentdev pr review 7                # evaluates qa-verify/pr-diff-audit/ui-audit -> APPROVE_PR or REQUEST_CHANGES
+agentdev pr review 7 --no-comment --dry-run
 ```
+
+> **Human-in-the-Loop Merge:** `PR Review Council` records the structured 4-role debate (`designer`, `architect`, `qa`, `cto`) in `council_messages` (inspectable in **`Deliberate -> Sessions`**), posts a single idempotent GitHub PR comment via `<!-- agentdev-council:delivery=<id>:cycle=<cycle> -->`, and transitions approved deliveries to **`APPROVED_READY_FOR_MERGE`** without ever auto-merging.
 
 ### 3.3 Configurable LLM Tier Stacks & Local Runtime (`agentdev llm`, `v0.13.0`–`v0.18.0`)
 ```powershell

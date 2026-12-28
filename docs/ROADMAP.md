@@ -152,10 +152,11 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - `GitWorktreeAdapter.check_branch_sync()` clean-tree & remote-divergence guard, Windows process-tree teardown in `_stop_process()`, and `application/qa_verifier.py` running project gates (`ruff`, `pytest`, `ProjectRuntimeEnv.test_cmd`) on the exact PR branch.
 - Controlled loopback to `developer` on failure (within `max_review_cycles`), plus post-QA `architect` (`pr-diff-audit`) and `designer` visual re-audit (`is_reaudit=True`, `auto_split=False`) handoffs.
 
-## Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments *(Planned)*
-- `PR Review Council` mode (`designer`, `architect`, `qa`, `cto`/`arbiter`) persisted to `council_messages` linked to `delivery_id` for review in `Deliberate -> Sessions` and `Virtual Office (2D/3D)`.
-- Idempotent `GhCliPullRequestAdapter.post_pr_comment()` publishing verdict (`APPROVE_PR` / `REQUEST_CHANGES`), persona rationale, and gate checklist to the Draft PR (`APPROVED_READY_FOR_MERGE` awaits human merge).
-- One-command `ui-to-pr` factory pipeline preset in CLI and UI.
+## Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments *(Completed)*
+- Spec: [`specs/026-pr-review-council-and-factory-pipeline-spec.md`](../specs/026-pr-review-council-and-factory-pipeline-spec.md).
+- Pure `domain/factory_pipeline.py` (`evaluate_pr_review_verdict`, `ui-to-pr` / `code-to-pr` presets) and `PR Review Council` service (`designer`, `architect`, `qa`, `cto`/`arbiter`) persisted to `council_messages` for review in `Deliberate -> Sessions`.
+- Idempotent `GhCliPullRequestAdapter.post_pr_comment()` with HTML marker (`APPROVED_READY_FOR_MERGE` awaits human merge; bounded loopback on `REQUEST_CHANGES`).
+- CLI (`agentdev pr review`, `agentdev pr pipeline`) and UI trigger card in `Deliberate -> Sessions`.
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.

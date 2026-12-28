@@ -9,10 +9,16 @@ from sqlalchemy import select
 
 from agentdev.application.branch_locks import BranchLockService
 from agentdev.application.delivery import DeliveryLifecycleService
+from agentdev.application.pr_review_council import (
+    PrReviewCouncilService,
+    enqueue_factory_pipeline,
+)
 from agentdev.application.worker_recovery import is_local_pid_alive
+from agentdev.domain.factory_pipeline import list_factory_pipeline_presets
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GitDeliveryORM, ProjectORM
+from agentdev.infrastructure.db.repositories import ProjectRepository
 
 
 def register_pr_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -44,6 +50,24 @@ def register_pr_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "--force-live", action="store_true", help="Break lock even if local PID is alive."
     )
     pr_unlock.add_argument("--home", default=None, type=Path)
+    pr_rev = pr_sub.add_parser("review", help="Run PR Review Council on a delivery.")
+    pr_rev.add_argument("delivery_id", type=int)
+    pr_rev.add_argument("--no-comment", action="store_true")
+    pr_rev.add_argument("--dry-run", action="store_true")
+    pr_rev.add_argument("--home", default=None, type=Path)
+    pr_pipe = pr_sub.add_parser(
+        "pipeline", help="Enqueue a Software Factory pipeline Goal DAG."
+    )
+    pr_pipe.add_argument("project_slug")
+    pr_pipe.add_argument(
+        "--preset", required=True, choices=list(list_factory_pipeline_presets())
+    )
+    pr_pipe.add_argument("--target", required=True, help="Target path, dir, or UI route/URL.")
+    pr_pipe.add_argument("--title", default="")
+    pr_pipe.add_argument("--group", default="")
+    pr_pipe.add_argument("--push-and-pr", action="store_true")
+    pr_pipe.add_argument("--max-cycles", type=int, default=2)
+    pr_pipe.add_argument("--home", default=None, type=Path)
 
 
 def cmd_pr_list(args: argparse.Namespace) -> int:
@@ -238,6 +262,70 @@ def cmd_pr_unlock(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def cmd_pr_review(args: argparse.Namespace) -> int:
+    """Run the PR Review Council on a tracked delivery."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        svc = PrReviewCouncilService(create_session_factory(engine), logs_dir=paths.logs_dir)
+        res = svc.run_for_delivery(
+            args.delivery_id,
+            post_comment=not bool(args.no_comment),
+            dry_run=bool(args.dry_run),
+        )
+        print(
+            f"PR Review Council #{res.council_session_id} | delivery=#{res.delivery_id} | "
+            f"verdict={res.verdict} | status={res.delivery_status} | comment={res.comment_mode}"
+        )
+        return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+
+
+def cmd_pr_pipeline(args: argparse.Namespace) -> int:
+    """Enqueue a Software Factory pipeline Goal DAG (`ui-to-pr` | `code-to-pr`)."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            project = ProjectRepository(session).get_by_slug(args.project_slug)
+            if project is None:
+                print(f"Error: unknown project slug '{args.project_slug}'.")
+                return 1
+            goal_id, task_ids = enqueue_factory_pipeline(
+                session,
+                project,
+                preset=args.preset,
+                target=args.target,
+                title=args.title,
+                group_slug=args.group,
+                push_and_pr=bool(args.push_and_pr),
+                max_review_cycles=args.max_cycles,
+            )
+            session.commit()
+        print(
+            f"Enqueued factory pipeline '{args.preset}' Goal #{goal_id} "
+            f"for '{args.project_slug}' with tasks {task_ids}."
+        )
+        return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+
+
 def cmd_pr(args: argparse.Namespace) -> int:
     """Dispatch `agentdev pr <subcommand>` actions."""
     if args.pr_command == "list":
@@ -254,4 +342,8 @@ def cmd_pr(args: argparse.Namespace) -> int:
         return cmd_pr_locks(args)
     if args.pr_command == "unlock":
         return cmd_pr_unlock(args)
+    if args.pr_command == "review":
+        return cmd_pr_review(args)
+    if args.pr_command == "pipeline":
+        return cmd_pr_pipeline(args)
     return 1

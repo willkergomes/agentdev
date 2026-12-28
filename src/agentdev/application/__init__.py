@@ -10,6 +10,11 @@ from .delivery import DeliveryActionResult, DeliveryLifecycleService
 from .flow_planner import FlowPlannerService
 from .flows import FlowRunner
 from .planner import ProposedTask, QueuePlannerService
+from .pr_review_council import (
+    PrReviewCouncilResult,
+    PrReviewCouncilService,
+    enqueue_factory_pipeline,
+)
 from .project_profiler import ProjectProfileResult, ProjectProfilerService
 from .queue_importer import QueueImportResult, expand_target_paths, import_json_queue
 from .runner import GoalRunSummary, SingleWorkerRunner
@@ -33,6 +38,8 @@ __all__ = [
     "FlowRunner",
     "GoalRunSummary",
     "PersonaCouncilService",
+    "PrReviewCouncilResult",
+    "PrReviewCouncilService",
     "ProjectProfileResult",
     "ProjectProfilerService",
     "ProposedTask",
@@ -43,6 +50,7 @@ __all__ = [
     "SymbolChunk",
     "UnlockResult",
     "delete_worker_record",
+    "enqueue_factory_pipeline",
     "expand_target_paths",
     "import_json_queue",
     "is_local_pid_alive",

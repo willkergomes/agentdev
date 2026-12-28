@@ -58,7 +58,7 @@ from .task_dag import (
 )
 from .task_dispatch import execute_task as _execute_task
 
-_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify")
+_TIER0_TASK_TYPES = ("lint-fix", "context", "qa-verify", "pr-council")
 
 
 @dataclass(frozen=True)
@@ -296,6 +296,7 @@ class SingleWorkerRunner:
                             runtime_env_json=project.runtime_env_json,
                             artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
                             branch=branch, base_branch=goal.base_branch, python_executable=py_exe,
+                            session_factory=self._session_factory, pr_adapter=self._pr_adapter,
                         )
                         if routed_tier is not None:
                             tier = routed_tier

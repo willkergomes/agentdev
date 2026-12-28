@@ -7,9 +7,12 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
+from sqlalchemy.orm import Session, sessionmaker
+
 from agentdev.domain.ports import ToolchainPort, VisualAuditPort
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.db.models import TaskORM
+from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
 from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
@@ -47,6 +50,8 @@ def execute_task(
     branch: str = "",
     base_branch: str = "main",
     python_executable: str | None = None,
+    session_factory: sessionmaker[Session] | None = None,
+    pr_adapter: GhCliPullRequestAdapter | None = None,
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
@@ -137,6 +142,37 @@ def execute_task(
         )
         task.handoff_payload_json = json.dumps({**payload, **audit_payload})
         return outcome, max(1, tier), "pr_diff_audit"
+
+    if t_type == "pr-council":
+        if session_factory is None:
+            return (
+                ToolchainOutcome(
+                    ok=False, detail="pr-council requires session_factory in execute_task()."
+                ),
+                0,
+                "pr_review_council",
+            )
+        from .pr_review_council import PrReviewCouncilService
+
+        svc = PrReviewCouncilService(session_factory, pr_adapter=pr_adapter)
+        res = svc.run_for_goal(task.goal_id, post_comment=not dry_run, dry_run=dry_run)
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        payload.update({
+            "council_session_id": res.council_session_id,
+            "verdict": res.verdict,
+            "delivery_status": res.delivery_status,
+            "comment_mode": res.comment_mode,
+        })
+        task.handoff_payload_json = json.dumps(payload)
+        detail = (
+            f"PR Review Council #{res.council_session_id}: {res.verdict} "
+            f"(delivery={res.delivery_status}, comment={res.comment_mode})."
+        )
+        return (
+            ToolchainOutcome(ok=res.verdict == "APPROVE_PR", detail=detail),
+            0,
+            "pr_review_council",
+        )
 
     if not isinstance(toolchain, PythonToolchainAdapter) and not hasattr(toolchain, "run_context"):
         return (
