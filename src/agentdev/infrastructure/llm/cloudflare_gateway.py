@@ -35,11 +35,17 @@ class CloudflareGatewayConfig:
     account_id: str
     gateway_name: str
     token: str = ""
+    transparent_proxy: bool = False
 
     @property
     def base_prefix(self) -> str:
         """Return the `https://gateway.ai.cloudflare.com/v1/<acct>/<gw>` prefix."""
         return f"https://{CF_GATEWAY_HOST}/v1/{self.account_id}/{self.gateway_name}"
+
+
+def cf_gateway_mode_label(cf_cfg: CloudflareGatewayConfig) -> str:
+    """Return the human-readable routing mode label (`PROXY` vs `DIRECT_FIRST (compat-ready)`)."""
+    return "PROXY" if cf_cfg.transparent_proxy else "DIRECT_FIRST (compat-ready)"
 
 
 def _validate_segment(value: str, env_name: str) -> str:
@@ -71,7 +77,15 @@ def resolve_cloudflare_gateway_config(
     _validate_segment(account_id, "CF_AI_GATEWAY_ACCOUNT_ID")
     _validate_segment(gateway_name, "CF_AI_GATEWAY_NAME")
     token = source.get("CF_AI_GATEWAY_TOKEN", "").strip()
-    return CloudflareGatewayConfig(account_id=account_id, gateway_name=gateway_name, token=token)
+    transparent_proxy = (
+        source.get("AGENTDEV_CF_AI_GATEWAY_PROXY", "").strip().lower() in _TRUTHY_VALUES
+    )
+    return CloudflareGatewayConfig(
+        account_id=account_id,
+        gateway_name=gateway_name,
+        token=token,
+        transparent_proxy=transparent_proxy,
+    )
 
 
 def _is_cf_gateway_url(url: str) -> bool:
@@ -104,7 +118,7 @@ def resolve_effective_base_url(
         effective = raw or DEFAULT_GEMINI_BASE_URL
         host = (urlparse(effective).hostname or "").strip().lower()
         is_google = host == "generativelanguage.googleapis.com"
-        if cf_cfg is not None and is_google:
+        if cf_cfg is not None and cf_cfg.transparent_proxy and is_google:
             suffix = "google-ai-studio/v1beta/openai" if for_vision else "google-ai-studio/v1beta"
             return f"{cf_cfg.base_prefix}/{suffix}", True
         if for_vision and is_google:
@@ -113,7 +127,7 @@ def resolve_effective_base_url(
 
     effective = raw or DEFAULT_OPENAI_BASE_URL
     host = (urlparse(effective).hostname or "").strip().lower()
-    if cf_cfg is not None and host in _OPENAI_COMPAT_PROVIDER_MAP:
+    if cf_cfg is not None and cf_cfg.transparent_proxy and host in _OPENAI_COMPAT_PROVIDER_MAP:
         slug = _OPENAI_COMPAT_PROVIDER_MAP[host]
         return f"{cf_cfg.base_prefix}/{slug}", True
     return effective, False

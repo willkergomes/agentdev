@@ -23,6 +23,7 @@ from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
 from agentdev.infrastructure.llm.cloudflare_gateway import (
     CloudflareGatewayConfig,
+    cf_gateway_mode_label,
     resolve_cloudflare_gateway_config,
     resolve_effective_base_url,
 )
@@ -64,9 +65,11 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
         st.error(f"Cloudflare AI Gateway: {cf_err}")
     elif cf_cfg is not None:
         auth_label = "SET" if cf_cfg.token else "OFF"
+        mode_label = cf_gateway_mode_label(cf_cfg)
         st.info(
             f"Cloudflare AI Gateway: **ACTIVE** "
-            f"(`{cf_cfg.account_id}/{cf_cfg.gateway_name}` · Auth: `{auth_label}`)"
+            f"(`{cf_cfg.account_id}/{cf_cfg.gateway_name}` · Auth: `{auth_label}` · "
+            f"`mode={mode_label}`)"
         )
     else:
         st.caption(

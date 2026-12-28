@@ -55,6 +55,7 @@ def test_cloudflare_gateway_config_validation_and_disable() -> None:
                     "CF_AI_GATEWAY_ACCOUNT_ID": "acct_1",
                     "CF_AI_GATEWAY_NAME": "gw-main",
                     "CF_AI_GATEWAY_TOKEN": "tok-123",
+                    "AGENTDEV_CF_AI_GATEWAY_PROXY": "1",
                     "AGENTDEV_CF_AI_GATEWAY_DISABLED": disabled_val,
                 }
             )
@@ -72,7 +73,20 @@ def test_cloudflare_gateway_config_validation_and_disable() -> None:
         account_id="acct_01-ABC",
         gateway_name="dev_gw-1",
         token="secret-tok",
+        transparent_proxy=False,
     )
+
+    for proxy_val in ("1", "true", "yes", "ON"):
+        proxy_cfg = resolve_cloudflare_gateway_config(
+            env={
+                "CF_AI_GATEWAY_ACCOUNT_ID": "acct_01-ABC",
+                "CF_AI_GATEWAY_NAME": "dev_gw-1",
+                "CF_AI_GATEWAY_TOKEN": "secret-tok",
+                "AGENTDEV_CF_AI_GATEWAY_PROXY": proxy_val,
+            }
+        )
+        assert proxy_cfg is not None
+        assert proxy_cfg.transparent_proxy is True
 
     with pytest.raises(ValueError, match="CF_AI_GATEWAY_ACCOUNT_ID"):
         resolve_cloudflare_gateway_config(
@@ -85,16 +99,33 @@ def test_cloudflare_gateway_config_validation_and_disable() -> None:
 
 
 def test_resolve_effective_base_url_matrix() -> None:
-    cfg = CloudflareGatewayConfig(account_id="acct1", gateway_name="gw1", token="tok")
+    direct_cfg = CloudflareGatewayConfig(account_id="acct1", gateway_name="gw1", token="tok")
+    proxy_cfg = CloudflareGatewayConfig(
+        account_id="acct1", gateway_name="gw1", token="tok", transparent_proxy=True
+    )
     prefix = f"https://{CF_GATEWAY_HOST}/v1/acct1/gw1"
 
     llama = LlmProfileSpec("l1", TierLevel.LOCAL, "llama_server", "qwen", "http://127.0.0.1:8080/v1")
-    assert resolve_effective_base_url(llama, cfg) == ("http://127.0.0.1:8080/v1", False)
+    assert resolve_effective_base_url(llama, direct_cfg) == ("http://127.0.0.1:8080/v1", False)
+    assert resolve_effective_base_url(llama, proxy_cfg) == ("http://127.0.0.1:8080/v1", False)
     assert resolve_effective_base_url(llama, None) == ("http://127.0.0.1:8080/v1", False)
 
     gem = LlmProfileSpec("g1", TierLevel.CLOUD_FREE, "gemini", "gemini-3.5-flash-lite", "")
-    assert resolve_effective_base_url(gem, cfg) == (f"{prefix}/google-ai-studio/v1beta", True)
-    assert resolve_effective_base_url(gem, cfg, for_vision=True) == (
+    # Direct-first default when transparent_proxy=False
+    assert resolve_effective_base_url(gem, direct_cfg) == (
+        "https://generativelanguage.googleapis.com/v1beta",
+        False,
+    )
+    assert resolve_effective_base_url(gem, direct_cfg, for_vision=True) == (
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        False,
+    )
+    # Opt-in transparent proxy rewriting when transparent_proxy=True
+    assert resolve_effective_base_url(gem, proxy_cfg) == (
+        f"{prefix}/google-ai-studio/v1beta",
+        True,
+    )
+    assert resolve_effective_base_url(gem, proxy_cfg, for_vision=True) == (
         f"{prefix}/google-ai-studio/v1beta/openai",
         True,
     )
@@ -106,23 +137,30 @@ def test_resolve_effective_base_url_matrix() -> None:
     groq = LlmProfileSpec(
         "gr", TierLevel.CLOUD_FREE, "openai_compat", "llama-3.3-70b", "https://api.groq.com/openai/v1"
     )
-    assert resolve_effective_base_url(groq, cfg) == (f"{prefix}/groq", True)
+    assert resolve_effective_base_url(groq, direct_cfg) == ("https://api.groq.com/openai/v1", False)
+    assert resolve_effective_base_url(groq, proxy_cfg) == (f"{prefix}/groq", True)
     assert resolve_effective_base_url(groq, None) == ("https://api.groq.com/openai/v1", False)
 
     or_spec = LlmProfileSpec(
         "or", TierLevel.CLOUD_FREE, "openai_compat", "qwen:free", "https://openrouter.ai/api/v1"
     )
-    assert resolve_effective_base_url(or_spec, cfg) == (f"{prefix}/openrouter/v1", True)
+    assert resolve_effective_base_url(or_spec, direct_cfg) == (
+        "https://openrouter.ai/api/v1",
+        False,
+    )
+    assert resolve_effective_base_url(or_spec, proxy_cfg) == (f"{prefix}/openrouter/v1", True)
 
     oai = LlmProfileSpec(
         "oa", TierLevel.FRONTIER, "openai_compat", "gpt-4.1", "https://api.openai.com/v1"
     )
-    assert resolve_effective_base_url(oai, cfg) == (f"{prefix}/openai", True)
+    assert resolve_effective_base_url(oai, direct_cfg) == ("https://api.openai.com/v1", False)
+    assert resolve_effective_base_url(oai, proxy_cfg) == (f"{prefix}/openai", True)
 
     compat = LlmProfileSpec(
         "cf", TierLevel.CLOUD_FREE, "openai_compat", "groq/llama-3.3-70b", CF_GATEWAY_COMPAT_SCHEME
     )
-    assert resolve_effective_base_url(compat, cfg) == (f"{prefix}/compat", True)
+    assert resolve_effective_base_url(compat, direct_cfg) == (f"{prefix}/compat", True)
+    assert resolve_effective_base_url(compat, proxy_cfg) == (f"{prefix}/compat", True)
     with pytest.raises(ValueError, match="CF_AI_GATEWAY_ACCOUNT_ID"):
         resolve_effective_base_url(compat, None)
 
@@ -130,11 +168,12 @@ def test_resolve_effective_base_url_matrix() -> None:
         "cf2", TierLevel.CLOUD_FREE, "openai_compat", "m", f"{prefix}/custom"
     )
     assert resolve_effective_base_url(already_cf, None) == (f"{prefix}/custom", True)
+    assert resolve_effective_base_url(already_cf, direct_cfg) == (f"{prefix}/custom", True)
 
     custom = LlmProfileSpec(
         "cu", TierLevel.CLOUD_FREE, "openai_compat", "m", "https://my-vllm.internal/v1"
     )
-    assert resolve_effective_base_url(custom, cfg) == ("https://my-vllm.internal/v1", False)
+    assert resolve_effective_base_url(custom, proxy_cfg) == ("https://my-vllm.internal/v1", False)
 
 
 def test_anti_ssrf_opener_and_headers() -> None:
@@ -185,11 +224,24 @@ def test_provider_factory_and_vision_extra_headers(tmp_path: Path) -> None:
         with create_session_factory(engine)() as session:
             LlmProfileRepository(session).apply_preset("cloudflare-free-cascade")
             session.commit()
+            # Default direct-first: standard gemini hits Google directly even with CF creds set
+            gw_direct = build_gateway_for_tier(
+                session,
+                TierLevel.CLOUD_FREE,
+                ledger_path=tmp_path / "ledger_direct.db",
+                env={**env_cf, "GEMINI_API_KEY": "gem-k"},
+            )
+            assert isinstance(gw_direct, GatewayLlmAdapter)
+            assert gw_direct._vision_base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+            assert gw_direct._vision_extra_headers == {}
+            gw_direct.close()
+
+            # Opt-in transparent proxy via AGENTDEV_CF_AI_GATEWAY_PROXY=1
             gw = build_gateway_for_tier(
                 session,
                 TierLevel.CLOUD_FREE,
                 ledger_path=tmp_path / "ledger.db",
-                env={**env_cf, "GEMINI_API_KEY": "gem-k"},
+                env={**env_cf, "AGENTDEV_CF_AI_GATEWAY_PROXY": "1", "GEMINI_API_KEY": "gem-k"},
             )
             assert isinstance(gw, GatewayLlmAdapter)
             assert gw._vision_base_url == f"https://{CF_GATEWAY_HOST}/v1/acct1/gw1/google-ai-studio/v1beta/openai"
@@ -273,10 +325,14 @@ def test_all_six_builtin_presets_and_cli_ui_observability(
     monkeypatch.setenv("CF_AI_GATEWAY_ACCOUNT_ID", "acct_demo")
     monkeypatch.setenv("CF_AI_GATEWAY_NAME", "gw_demo")
     monkeypatch.setenv("CF_AI_GATEWAY_TOKEN", "secret_val_never_printed")
+    monkeypatch.delenv("AGENTDEV_CF_AI_GATEWAY_PROXY", raising=False)
 
     assert main(["llm", "list", "--home", str(home)]) == 0
     out = capsys.readouterr().out
-    assert "Cloudflare AI Gateway: ACTIVE (acct_demo/gw_demo | Auth: SET)" in out
+    assert (
+        "Cloudflare AI Gateway: ACTIVE (acct_demo/gw_demo | Auth: SET "
+        "| mode=DIRECT_FIRST (compat-ready))" in out
+    )
     assert "secret_val_never_printed" not in out
 
     from agentdev.ui.tabs_llm import render_llm_profiles_tab
@@ -287,12 +343,32 @@ def test_all_six_builtin_presets_and_cli_ui_observability(
         factory = create_session_factory(engine)
         st = _FakeSt()
         render_llm_profiles_tab(st, factory)
-        assert any("ACTIVE" in m and "acct_demo/gw_demo" in m for m in st.messages)
+        assert any(
+            "ACTIVE" in m
+            and "acct_demo/gw_demo" in m
+            and "mode=DIRECT_FIRST (compat-ready)" in m
+            for m in st.messages
+        )
         rows = st.dataframes[0]
         by_id = {r["profile_id"]: r for r in rows}
         assert by_id["local-llama"]["routing"] == "Local"
-        assert by_id["gemini-t2-lite"]["routing"] == "CF Gateway"
+        assert by_id["gemini-t2-lite"]["routing"] == "Direct"
         assert "secret_val_never_printed" not in str(st.messages)
+
+        # Opt-in transparent proxy mode flips CLI, UI banner, and routing label
+        monkeypatch.setenv("AGENTDEV_CF_AI_GATEWAY_PROXY", "1")
+        assert main(["llm", "list", "--home", str(home)]) == 0
+        proxy_out = capsys.readouterr().out
+        assert (
+            "Cloudflare AI Gateway: ACTIVE (acct_demo/gw_demo | Auth: SET | mode=PROXY)"
+            in proxy_out
+        )
+
+        st_proxy = _FakeSt()
+        render_llm_profiles_tab(st_proxy, factory)
+        assert any("ACTIVE" in m and "mode=PROXY" in m for m in st_proxy.messages)
+        by_id_proxy = {r["profile_id"]: r for r in st_proxy.dataframes[0]}
+        assert by_id_proxy["gemini-t2-lite"]["routing"] == "CF Gateway"
     finally:
         LlmProfileCache.invalidate()
         engine.dispose()

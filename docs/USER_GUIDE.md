@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.32.0`)
+# agentdev User Guide (`v0.32.1`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -282,7 +282,7 @@ flowchart LR
 - **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys, and `CF_AI_GATEWAY_TOKEN` is stripped from subprocess toolchains alongside provider API keys.
 - **Project Rules & `SKILL.md` Injection (`v0.23.0`):** `ProjectRulesLoader` reads each target repository's `AGENTS.md` (`utf-8-sig`) and resolves matching `SKILL.md` packs (`project > global > builtin`) into toolchain, planner, and `ui-audit` VLM prompts, while `designer` (`ux-*`) handles `ui-audit`/`docs-draft`/`context` and `--branch-pattern` (or `Branch pattern:` in `AGENTS.md`) customizes non-protected goal branches.
 
-### 4.1.1 Cloudflare AI Gateway (Optional, `v0.21.0`)
+### 4.1.1 Cloudflare AI Gateway (Optional, `v0.21.0`; Direct-First Default `v0.32.1`)
 
 Route cloud LLM and Vision (`ui-audit`) calls through **Cloudflare AI Gateway** for centralized caching, rate limits, fallback logs, and optional BYOK Stored Keys — matching the `wenna-web` integration:
 
@@ -290,10 +290,12 @@ Route cloud LLM and Vision (`ui-audit`) calls through **Cloudflare AI Gateway** 
 CF_AI_GATEWAY_ACCOUNT_ID=your_account_id
 CF_AI_GATEWAY_NAME=your_gateway_name
 CF_AI_GATEWAY_TOKEN=optional_authenticated_gateway_or_byok_token
-# AGENTDEV_CF_AI_GATEWAY_DISABLED=1  # Uncomment to bypass and hit providers directly
+# AGENTDEV_CF_AI_GATEWAY_PROXY=1     # Opt-in to rewrite standard gemini/groq/openrouter/openai via CF proxy
+# AGENTDEV_CF_AI_GATEWAY_DISABLED=1  # Uncomment to disable Cloudflare AI Gateway completely
 ```
 
-- **Transparent proxy mode:** With `CF_AI_GATEWAY_ACCOUNT_ID` and `CF_AI_GATEWAY_NAME` set, `gemini`, `groq`, `openrouter`, and `openai` are automatically routed through `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/<provider>`. Local `llama_server` (`127.0.0.1`/`localhost`) and custom unknown hosts are never redirected.
+- **Direct-first default (`v0.32.1`, `mode=DIRECT_FIRST (compat-ready)`):** Even when `CF_AI_GATEWAY_ACCOUNT_ID` and `CF_AI_GATEWAY_NAME` are set, standard `gemini` (using `GEMINI_API_KEY`), `groq`, `openrouter`, and `openai` profiles call their upstream provider endpoints directly unless `AGENTDEV_CF_AI_GATEWAY_PROXY=1` is explicitly enabled. Explicit `cf-gateway://compat` profiles (preset `cloudflare-unified-compat`) and explicit `https://gateway.ai.cloudflare.com/...` URLs always route through Cloudflare whenever gateway credentials are configured.
+- **Opt-in transparent proxy mode (`AGENTDEV_CF_AI_GATEWAY_PROXY=1`, `mode=PROXY`):** With `CF_AI_GATEWAY_ACCOUNT_ID`, `CF_AI_GATEWAY_NAME`, and `AGENTDEV_CF_AI_GATEWAY_PROXY=1` set, `gemini`, `groq`, `openrouter`, and `openai` are automatically routed through `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/<provider>`. Local `llama_server` (`127.0.0.1`/`localhost`) and custom unknown hosts are never redirected.
 - **Unified `/compat` BYOK mode:** Use preset `cloudflare-unified-compat` (`base_url="cf-gateway://compat"`, `api_key_env="CF_AI_GATEWAY_TOKEN"`) to authenticate once with Cloudflare Stored Keys.
 - **Anti-SSRF guarantee:** The `cf-aig-authorization: Bearer <token>` header is injected strictly when the target hostname is `gateway.ai.cloudflare.com`.
 

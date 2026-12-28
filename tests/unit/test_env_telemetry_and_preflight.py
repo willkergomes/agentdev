@@ -372,6 +372,7 @@ def test_probe_llama_health_runtime_status_and_doctor_cli(
     monkeypatch.setenv("CF_AI_GATEWAY_ACCOUNT_ID", "acc-1")
     monkeypatch.setenv("CF_AI_GATEWAY_NAME", "gw-1")
     monkeypatch.setenv("CF_AI_GATEWAY_TOKEN", "CF_SECRET_TOKEN_XYZ")
+    monkeypatch.delenv("AGENTDEV_CF_AI_GATEWAY_PROXY", raising=False)
 
     assert main(["init", "--home", str(home)]) == 0
     assert main(["project", "add", "demo", "--path", str(proj_repo), "--home", str(home)]) == 0
@@ -440,11 +441,19 @@ def test_probe_llama_health_runtime_status_and_doctor_cli(
     doc_out = capsys.readouterr().out
     assert "1) .env files:" in doc_out
     assert "2) llama-server" in doc_out and "READY" in doc_out
-    assert "3) Cloudflare AI Gateway: ACTIVE (acc-1/gw-1 | Auth: SET)" in doc_out
+    assert (
+        "3) Cloudflare AI Gateway: ACTIVE (acc-1/gw-1 | Auth: SET "
+        "| mode=DIRECT_FIRST (compat-ready))" in doc_out
+    )
     assert "SET=1 | MISSING_KEY=1 | NO_KEY_NEEDED=1" in doc_out
     assert "5) ui-audit readiness [project=demo]: READY" in doc_out
     assert secret_val not in doc_out
     assert "CF_SECRET_TOKEN_XYZ" not in doc_out
+
+    monkeypatch.setenv("AGENTDEV_CF_AI_GATEWAY_PROXY", "1")
+    assert main(["llm", "doctor", "--project", "demo", "--home", str(home)]) == 0
+    proxy_doc_out = capsys.readouterr().out
+    assert "3) Cloudflare AI Gateway: ACTIVE (acc-1/gw-1 | Auth: SET | mode=PROXY)" in proxy_doc_out
 
     assert main(["llm", "doctor", "--project", "missing-proj", "--home", str(home)]) == 1
     assert "unknown project slug" in capsys.readouterr().out

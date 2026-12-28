@@ -25,6 +25,7 @@ from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
 from agentdev.infrastructure.llm.cloudflare_gateway import (
     CloudflareGatewayConfig,
+    cf_gateway_mode_label,
     resolve_cloudflare_gateway_config,
 )
 from agentdev.infrastructure.llm.doctor import (
@@ -191,9 +192,11 @@ def _cmd_list(args: argparse.Namespace) -> int:
     else:
         if cf_cfg is not None:
             auth_label = "SET" if cf_cfg.token else "OFF"
+            mode_label = cf_gateway_mode_label(cf_cfg)
             print(
                 f"Cloudflare AI Gateway: ACTIVE "
-                f"({cf_cfg.account_id}/{cf_cfg.gateway_name} | Auth: {auth_label})"
+                f"({cf_cfg.account_id}/{cf_cfg.gateway_name} | Auth: {auth_label} "
+                f"| mode={mode_label})"
             )
         else:
             print("Cloudflare AI Gateway: DIRECT")

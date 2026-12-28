@@ -15,7 +15,10 @@ from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories import ProjectRepository
 from agentdev.infrastructure.db.repositories_llm import LlmProfileRepository
-from agentdev.infrastructure.llm.cloudflare_gateway import resolve_cloudflare_gateway_config
+from agentdev.infrastructure.llm.cloudflare_gateway import (
+    cf_gateway_mode_label,
+    resolve_cloudflare_gateway_config,
+)
 from agentdev.infrastructure.llm.hardware_probe import _base_server_root
 from agentdev.infrastructure.llm.llama_server import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
@@ -202,9 +205,11 @@ def build_doctor_report(
     else:
         if cf_cfg is not None:
             auth_label = "SET" if cf_cfg.token else "OFF"
+            mode_label = cf_gateway_mode_label(cf_cfg)
             lines.append(
                 f"3) Cloudflare AI Gateway: ACTIVE "
-                f"({cf_cfg.account_id}/{cf_cfg.gateway_name} | Auth: {auth_label})"
+                f"({cf_cfg.account_id}/{cf_cfg.gateway_name} | Auth: {auth_label} "
+                f"| mode={mode_label})"
             )
         else:
             lines.append("3) Cloudflare AI Gateway: DIRECT")
