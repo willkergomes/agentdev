@@ -223,6 +223,11 @@ def register_worker_parser(sub: argparse._SubParsersAction[argparse.ArgumentPars
         help="Override VRAM settle delay after stopping subprocess (seconds).",
     )
     worker_p.add_argument("--llama-bin", default=None, help="Path to llama-server binary.")
+    worker_p.add_argument(
+        "--llama-cache",
+        default=None,
+        help="GGUF cache directory (CLI > AGENTDEV_LLAMA_CACHE > LLAMA_CACHE).",
+    )
     worker_p.add_argument("--max-batch", type=int, default=None, help="Max batch per model.")
     worker_p.add_argument(
         "--starvation-min",
@@ -295,6 +300,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 vram_mb=args.vram_mb,
                 vram_settle_sec=args.vram_settle_sec,
                 llama_bin=args.llama_bin,
+                llama_cache=args.llama_cache,
                 max_batch=args.max_batch,
                 starvation_min=args.starvation_min,
             )

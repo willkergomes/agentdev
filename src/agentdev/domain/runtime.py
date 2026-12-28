@@ -191,6 +191,7 @@ class ResolvedRuntimeSettings:
     llama_bin: str
     max_batch_per_model: int
     starvation_minutes: int
+    llama_cache_dir: str = ""
 
 
 def list_hardware_preset_ids() -> tuple[str, ...]:
@@ -252,6 +253,7 @@ def resolve_runtime_settings(
     llama_bin: str | None = None,
     max_batch: int | None = None,
     starvation_min: int | None = None,
+    llama_cache: str | None = None,
     env: Mapping[str, str] | None = None,
 ) -> ResolvedRuntimeSettings:
     """Resolve runtime settings using strict `CLI > ENV > Hardware Preset` precedence."""
@@ -275,6 +277,8 @@ def resolve_runtime_settings(
         vram_settle_sec, env_map, "AGENTDEV_VRAM_SETTLE_SECONDS", preset.vram_settle_seconds
     )
     resolved_bin = _pick_str(llama_bin, env_map, "AGENTDEV_LLAMA_BIN", DEFAULT_LLAMA_BIN)
+    fallback_cache = _pick_str(None, env_map, "LLAMA_CACHE", "")
+    resolved_cache = _pick_str(llama_cache, env_map, "AGENTDEV_LLAMA_CACHE", fallback_cache)
     resolved_batch = _pick_int(
         max_batch, env_map, "AGENTDEV_MAX_BATCH_PER_MODEL", DEFAULT_MAX_BATCH_PER_MODEL
     )
@@ -299,4 +303,5 @@ def resolve_runtime_settings(
         llama_bin=resolved_bin,
         max_batch_per_model=resolved_batch,
         starvation_minutes=resolved_starve,
+        llama_cache_dir=resolved_cache,
     )

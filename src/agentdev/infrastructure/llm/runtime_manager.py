@@ -50,11 +50,18 @@ def _base_server_root(base_url: str) -> str:
     return clean[:-3] if clean.endswith("/v1") else clean
 
 
+def _resolve_cache_path(path_str: str, cache_dir: str) -> str:
+    if path_str and cache_dir and not Path(path_str).is_absolute():
+        return str(Path(cache_dir) / path_str)
+    return path_str
+
+
 def build_llama_server_args(
     profile: LlmProfileSpec,
     preset: HardwarePreset,
     *,
     llama_bin: str = DEFAULT_LLAMA_BIN,
+    llama_cache_dir: str = "",
 ) -> list[str]:
     """Build deterministic `llama-server` CLI args from `profile` and `preset`."""
     rt = profile.local_runtime
@@ -63,13 +70,14 @@ def build_llama_server_args(
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or 8080
 
+    cache_dir = llama_cache_dir.strip()
     args: list[str] = [binary, "--host", host, "--port", str(port)]
     if rt and rt.model_path:
-        args.extend(["-m", rt.model_path])
+        args.extend(["-m", _resolve_cache_path(rt.model_path, cache_dir)])
     if rt and rt.mmproj_path:
-        args.extend(["--mmproj", rt.mmproj_path])
+        args.extend(["--mmproj", _resolve_cache_path(rt.mmproj_path, cache_dir)])
     if rt and rt.draft_model_path:
-        args.extend(["-md", rt.draft_model_path])
+        args.extend(["-md", _resolve_cache_path(rt.draft_model_path, cache_dir)])
 
     ngl = rt.gpu_layers if (rt and rt.gpu_layers is not None) else preset.gpu_layers
     parallel = (
@@ -155,10 +163,7 @@ class ExternalLlamaAdapter:
                 True, RuntimeState.EXTERNAL, profile.profile_id, (RuntimeState.EXTERNAL,)
             )
         return RuntimeTransitionResult(
-            False,
-            RuntimeState.EXTERNAL,
-            self._profile_id,
-            (RuntimeState.EXTERNAL,),
+            False, RuntimeState.EXTERNAL, self._profile_id, (RuntimeState.EXTERNAL,),
             error=f"External llama-server not ready (HTTP {code}).",
         )
 
@@ -239,10 +244,7 @@ class SubprocessLlamaLifecycleManager:
         self._state = RuntimeState.STOPPED
         transitions.append(self._state)
         return RuntimeTransitionResult(
-            ok=True,
-            state=self._state,
-            profile_id=None,
-            transitions=tuple(transitions),
+            ok=True, state=self._state, profile_id=None, transitions=tuple(transitions)
         )
 
     def ensure_loaded(self, profile: LlmProfileSpec) -> RuntimeTransitionResult:
@@ -254,10 +256,8 @@ class SubprocessLlamaLifecycleManager:
             and self._proc.poll() is None
         ):
             return RuntimeTransitionResult(
-                ok=True,
-                state=RuntimeState.READY,
-                profile_id=profile.profile_id,
-                transitions=(RuntimeState.READY,),
+                ok=True, state=RuntimeState.READY,
+                profile_id=profile.profile_id, transitions=(RuntimeState.READY,),
             )
 
         transitions: list[RuntimeState] = []
@@ -272,14 +272,14 @@ class SubprocessLlamaLifecycleManager:
             profile,
             self._settings.preset,
             llama_bin=self._settings.llama_bin,
+            llama_cache_dir=self._settings.llama_cache_dir,
         )
         stderr_file = self._stderr_path.open("w", encoding="utf-8")
+        popen_kw: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": stderr_file}
+        if self._settings.llama_cache_dir:
+            popen_kw["env"] = {**os.environ, "LLAMA_CACHE": self._settings.llama_cache_dir}
         try:
-            self._proc = self._popen_fn(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=stderr_file,
-            )
+            self._proc = self._popen_fn(cmd, **popen_kw)
             pid = getattr(self._proc, "pid", None)
             if isinstance(pid, int):
                 self._pid_path.write_text(str(pid), encoding="utf-8")
@@ -289,11 +289,8 @@ class SubprocessLlamaLifecycleManager:
             transitions.append(self._state)
             self._clear_files()
             return RuntimeTransitionResult(
-                ok=False,
-                state=self._state,
-                profile_id=None,
-                transitions=tuple(transitions),
-                error=f"Failed to start llama-server: {exc}",
+                ok=False, state=self._state, profile_id=None,
+                transitions=tuple(transitions), error=f"Failed to start llama-server: {exc}",
             )
         finally:
             stderr_file.close()
@@ -323,10 +320,8 @@ class SubprocessLlamaLifecycleManager:
                 self._state = RuntimeState.READY
                 transitions.append(self._state)
                 return RuntimeTransitionResult(
-                    ok=True,
-                    state=self._state,
-                    profile_id=profile.profile_id,
-                    transitions=tuple(transitions),
+                    ok=True, state=self._state,
+                    profile_id=profile.profile_id, transitions=tuple(transitions),
                 )
             self._sleep_fn(self._poll_interval)
 
@@ -334,9 +329,7 @@ class SubprocessLlamaLifecycleManager:
         self._state = RuntimeState.FAILED
         transitions.append(self._state)
         return RuntimeTransitionResult(
-            ok=False,
-            state=self._state,
-            profile_id=None,
+            ok=False, state=self._state, profile_id=None,
             transitions=tuple(transitions),
             error=f"Timed out waiting for /health 200 on {url}.",
         )

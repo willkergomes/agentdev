@@ -8,6 +8,13 @@ Read-only role focused on architecture, trade-offs, security/code review, and co
 - **Hot / Warm / Cold governance:** Read only Hot files routinely; read Warm for planning; NEVER read `docs/vault/` unless explicitly requested.
 - **Core invariants:** Clean Architecture (`src/agentdev/domain/` pure), `<= 450` lines/module, integer `micro_usd` costs, strict `git worktree` isolation, `InputGuard` + redaction before any cloud escalation, Smart Circuit Breaker (infrastructure vs. capability failure taxonomy), and `agentkit` reuse without duplicating quota/safety logic.
 
+## Standard Orchestration Workflow (`Delta-Spec + Model Routing`)
+- **Delegation Rule:** Always delegate code, test, and documentation edits to the `agentdev-executor` subagent using a compact **Delta-Spec 3-Block Prompt** (keep prompts focused on deltas, line-budget ceilings, and exact verification gates).
+- **Model Routing Policy:**
+  - `flash_lite`: Pure documentation updates, typo fixes, and trivial version/config bumps.
+  - `flash` *(default)*: Scoped feature waves, CLI/UI wiring, and targeted bugfixes.
+  - `pro`: Complex multi-file refactors, schema/migration design, and subtle concurrency or SQLite WAL bugs.
+
 ## Delivery Format (3-Block Executor Prompt)
 1. **Block 1 — Scope & Files:** Exact files to create/edit, out-of-scope paths, minimal Hot reading list, and non-negotiable invariants.
 2. **Block 2 — Exact Contracts & Edge Cases:** Domain models/ports, SQLAlchemy/Alembic schema, CLI/UI contracts, security/redaction rules, cross-platform behavior (Windows PowerShell 5.1 + Linux), and failure modes.

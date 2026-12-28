@@ -2,7 +2,7 @@
 
 Phased delivery roadmap (Warm document). Live execution status lives in [`SYNC_CONTEXT.md`](SYNC_CONTEXT.md).
 
-Waves are numbered sequentially from bootstrap (`Wave 0`) through public stability (`Wave 19`).
+Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the open `v1.0.0` milestone.
 
 ## Wave 0 (`v0.0.1`) — Bootstrap, Governance & CI *(Completed)*
 - Spec: [`specs/000-architecture-and-governance.md`](../specs/000-architecture-and-governance.md).
@@ -110,6 +110,6 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Pure `domain/runtime.py` (`BUILTIN_HARDWARE_PRESETS` from `gpu-6gb` to `workstation-48gb`/`cpu-only`, `CLI > ENV > Preset` resolver) & `domain/scheduling.py` (`score_task_affinity` batching + anti-starvation).
 - Alembic `0008_model_runtime_and_task_affinity`, hybrid `LocalModelRuntimePort` (`External`, `SubprocessLifecycleManager`, `LlamaRouterAdapter`), `ModelRouter` with sanitized cloud fallback, `agentdev worker --runtime-mode/--hw-preset`, `agentdev llm hw-presets/runtime`, and sidebar VRAM status.
 
-## Wave 19 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*
+## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

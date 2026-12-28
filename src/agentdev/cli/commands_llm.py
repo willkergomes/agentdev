@@ -89,6 +89,7 @@ def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     p_rt.add_argument("profile_id", nargs="?", default=None, help="Profile ID for `load`.")
     p_rt.add_argument("--runtime-mode", default=None)
     p_rt.add_argument("--hw-preset", default=None)
+    p_rt.add_argument("--llama-cache", default=None)
     _add_home_arg(p_rt)
 
 
@@ -269,6 +270,7 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
         settings = resolve_runtime_settings(
             runtime_mode=args.runtime_mode,
             hw_preset=args.hw_preset,
+            llama_cache=args.llama_cache,
         )
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -280,6 +282,7 @@ def _cmd_runtime(args: argparse.Namespace) -> int:
         print(
             f"mode={settings.runtime_mode.value} | preset={settings.hw_preset_id} | "
             f"vram={settings.usable_vram_mb}MB | settle={settings.vram_settle_seconds}s | "
+            f"cache={settings.llama_cache_dir or '-'} | "
             f"state={mgr.state().value} | resident={mgr.current_profile_id() or '-'}"
         )
         return 0

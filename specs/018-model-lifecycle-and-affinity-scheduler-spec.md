@@ -36,6 +36,7 @@ Manage single-GPU local VRAM constraints (e.g., AMD Radeon RX 580 6 GB via Vulka
 | Usable VRAM (MB) | `--vram-mb` | `AGENTDEV_VRAM_MB` | `preset.usable_vram_mb` |
 | Settle delay (s) | `--vram-settle-sec` | `AGENTDEV_VRAM_SETTLE_SECONDS` | `preset.vram_settle_seconds` |
 | `llama-server` binary | `--llama-bin` | `AGENTDEV_LLAMA_BIN` | `llama-server` in `PATH` |
+| Model cache dir | `--llama-cache` | `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE` | `""` (explicit/relative path) |
 | Max batch / model | `--max-batch` | `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` |
 | Starvation threshold (min) | `--starvation-min` | `AGENTDEV_STARVATION_MINUTES` | `30` |
 

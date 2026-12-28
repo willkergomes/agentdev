@@ -240,7 +240,40 @@ flowchart TD
     P2 -->|"Missing"| O3["Use [builtin] (package preset)"]
 ```
 
-### 4.3 Cosmic Auto-Naming Convention
+### 4.3 Skills Guide (`project > global > builtin`)
+
+Skills are lightweight, read-only Markdown instruction packs (`SKILL.md`) discovered directly from project repos or `~/.agentdev/skills/` without copying files:
+
+```text
+<repo>/.agents/skills/<skill-id>/SKILL.md    # [project] highest priority (versioned with repo)
+~/.agentdev/skills/<skill-id>/SKILL.md       # [global]  user/host-wide reusable skills
+<package builtin>                            # [builtin] fallback presets shipped with agentdev
+```
+
+- **Frontmatter schema (single-line `key: value` fields, `utf-8-sig` safe):**
+  ```yaml
+  ---
+  skill_id: ui-visual-audit-playwright
+  title: UI Visual Audit (Playwright + Vision)
+  description: Inspect live viewports and console health with Playwright and vision.
+  task_types: [context, coverage-tests]
+  recommended_max_tier: 2
+  override_llm_chain: []
+  max_context_tokens: 32768
+  min_context_tokens: 8192
+  requires_vision: true
+  temperature: 0.2
+  ---
+  ```
+- **List, inspect, and resolve skills:**
+  ```powershell
+  agentdev persona skills --project agentdev --all-origins   # include shadowed global/builtin IDs
+  agentdev persona recommend --role developer --project agentdev
+  ```
+  Use bare IDs (e.g., `python-clean-code`) to pick the highest-precedence origin automatically, or explicit namespaces (`project:<id>`, `global:<id>`, `builtin:<id>`) to pin a specific scope.
+- **Persona & Model Routing link:** `resolve_effective_llm_chain()` intersects `Project.max_tier_allowed`, `Role.max_tier`, and `Skill.recommended_max_tier` (preferring `override_llm_chain` when non-empty), while `requires_vision`, `min_context_tokens`, and `temperature` guide `ModelRouter` toward vision/context-capable local or sanitized cloud profiles.
+
+### 4.4 Cosmic Auto-Naming Convention
 
 When `agentdev worker` starts without `--worker-id`, `domain/cosmic_names.py` assigns `<role-short>-<cosmic-name>`:
 
@@ -253,7 +286,7 @@ When `agentdev worker` starts without `--worker-id`, `domain/cosmic_names.py` as
 | Moons | `developer`, `doc_specialist` | `dev-`, `doc-` | `dev-europa`, `doc-titan` |
 | Comets / Probes | `tester`, `project_user_persona` | `tst-`, `usr-` | `tst-halley`, `usr-voyager` |
 
-### 4.4 Cloud Safety Gate
+### 4.5 Cloud Safety Gate
 
 ```mermaid
 sequenceDiagram
@@ -291,6 +324,8 @@ sequenceDiagram
 | `AGENTDEV_VRAM_MB` | *(preset)* | Override usable local VRAM budget in MB. |
 | `AGENTDEV_VRAM_SETTLE_SECONDS` | *(preset)* | Delay after stopping a local subprocess before spawning the next model. |
 | `AGENTDEV_LLAMA_BIN` | `llama-server` | Path to the `llama-server` executable when `--runtime-mode managed`. |
+| `AGENTDEV_LLAMA_CACHE` | `""` (or `LLAMA_CACHE`) | Base directory for relative GGUF/`mmproj`/draft paths (`--llama-cache` > `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE`). |
+| `LLAMA_CACHE` | *(unset)* | Standard `llama.cpp` cache directory fallback; also exported to `managed` `llama-server` subprocesses when configured. |
 | `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` | Maximum consecutive same-profile tasks before rotating to waiting models. |
 | `AGENTDEV_STARVATION_MINUTES` | `30` | Age threshold (minutes) giving queued tasks an anti-starvation priority boost. |
 | `AGENTDEV_GITHUB_PAT` | *(unset)* | Optional GitHub PAT for REST API PR/Issue fallback. |
@@ -325,6 +360,7 @@ Single-GPU workstations (e.g., 6 GB VRAM via Vulkan/Windows) and multi-GPU serve
 | Usable VRAM (MB) | `--vram-mb` | `AGENTDEV_VRAM_MB` | `preset.usable_vram_mb` |
 | Settle delay (s) | `--vram-settle-sec` | `AGENTDEV_VRAM_SETTLE_SECONDS` | `preset.vram_settle_seconds` |
 | `llama-server` binary | `--llama-bin` | `AGENTDEV_LLAMA_BIN` | `llama-server` |
+| Model cache dir | `--llama-cache` | `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE` | `""` (explicit/relative path) |
 | Max batch / model | `--max-batch` | `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` |
 | Starvation threshold | `--starvation-min` | `AGENTDEV_STARVATION_MINUTES` | `30` |
 

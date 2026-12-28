@@ -56,6 +56,7 @@ from agentdev.infrastructure.llm.runtime_manager import (
     SubprocessLlamaLifecycleManager,
     build_llama_server_args,
 )
+from agentdev.infrastructure.skills import SkillLoader
 from agentdev.ui.telemetry import load_sidebar_llm_telemetry
 from agentdev.worker import WorkerConfig, WorkerDaemon
 
@@ -791,3 +792,93 @@ def test_load_sidebar_llm_telemetry_runtime_vram_and_swaps(tmp_path: Path) -> No
             assert tel.swaps_avoided == 3
     finally:
         engine.dispose()
+
+
+def test_llama_cache_precedence_path_resolution_and_subprocess_env(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    env_both = {
+        "AGENTDEV_LLAMA_CACHE": str(tmp_path / "agentdev_cache"),
+        "LLAMA_CACHE": str(tmp_path / "llama_cache"),
+    }
+    assert resolve_runtime_settings(env={}).llama_cache_dir == ""
+    assert (
+        resolve_runtime_settings(env={"LLAMA_CACHE": env_both["LLAMA_CACHE"]}).llama_cache_dir
+        == env_both["LLAMA_CACHE"]
+    )
+    assert (
+        resolve_runtime_settings(env=env_both).llama_cache_dir
+        == env_both["AGENTDEV_LLAMA_CACHE"]
+    )
+    cli_cache = str(tmp_path / "cli_cache")
+    assert (
+        resolve_runtime_settings(llama_cache=cli_cache, env=env_both).llama_cache_dir == cli_cache
+    )
+
+    abs_draft = str((tmp_path / "abs-draft.gguf").resolve())
+    profile = LlmProfileSpec(
+        profile_id="vlm-rel",
+        tier=TierLevel.LOCAL,
+        provider="llama_server",
+        model="qwen-vl",
+        local_runtime=LocalRuntimeSpec(
+            model_path="qwen-vl.gguf",
+            mmproj_path="mmproj.gguf",
+            draft_model_path=abs_draft,
+        ),
+    )
+    args = build_llama_server_args(
+        profile,
+        get_hardware_preset("gpu-6gb"),
+        llama_cache_dir=cli_cache,
+    )
+    assert args[args.index("-m") + 1] == str(Path(cli_cache) / "qwen-vl.gguf")
+    assert args[args.index("--mmproj") + 1] == str(Path(cli_cache) / "mmproj.gguf")
+    assert args[args.index("-md") + 1] == abs_draft
+
+    captured_kwargs: list[dict[str, Any]] = []
+
+    def fake_popen(_cmd: list[str], **kwargs: Any) -> _FakeProc:
+        captured_kwargs.append(kwargs)
+        return _FakeProc(pid=4321)
+
+    settings = resolve_runtime_settings(
+        runtime_mode="managed",
+        hw_preset="gpu-6gb",
+        llama_cache=cli_cache,
+        env={},
+    )
+    mgr = SubprocessLlamaLifecycleManager(
+        tmp_path / "rt_cache",
+        settings,
+        popen_fn=fake_popen,
+        health_fn=lambda _u: 200,
+        sleep_fn=lambda _s: None,
+    )
+    assert mgr.ensure_loaded(profile).ok
+    assert captured_kwargs[0]["env"]["LLAMA_CACHE"] == cli_cache
+
+    rc = cli_main(["llm", "runtime", "status", "--llama-cache", cli_cache])
+    assert rc == 0
+    assert f"cache={cli_cache}" in capsys.readouterr().out
+
+
+def test_agentdev_project_skills_metadata_parsed_cleanly() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    loader = SkillLoader()
+    guard = loader.resolve("project:agentdev-clean-arch-guard", project_root=repo_root)
+    ui_audit = loader.resolve("project:agentdev-streamlit-ui-audit", project_root=repo_root)
+
+    assert guard is not None
+    assert guard.source == "project"
+    assert guard.requires_vision is False
+    assert guard.min_context_tokens == 0
+    assert guard.temperature == pytest.approx(0.1)
+
+    assert ui_audit is not None
+    assert ui_audit.source == "project"
+    assert ui_audit.requires_vision is True
+    assert ui_audit.min_context_tokens == 8_192
+    assert ui_audit.temperature == pytest.approx(0.2)
+    assert ui_audit.recommended_max_tier == 2

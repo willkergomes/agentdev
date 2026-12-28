@@ -5,7 +5,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 ## Current Status
 - **Version:** `0.18.0` (Local Model Lifecycle, `gpu-6gb` Hardware Presets & Model-Affinity Scheduler)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **Wave 19 (`agentdev v1.0.0`)** — Public Stability & Multi-Language Validation.
+- **Next Milestone:** Open (next Wave TBD before `v1.0.0`).
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -56,11 +56,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 18A (`v0.18.0` Spec & ADR):** Created executable [`specs/018-model-lifecycle-and-affinity-scheduler-spec.md`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md), recorded `ADR-014`, re-sequenced `v1.0.0` to `Wave 19`.
 - [x] **Wave 18B (`v0.18.0`) — Local Model Lifecycle, Hardware Presets (`gpu-6gb`) & Model-Affinity Scheduler:** Pure `domain/runtime.py` & `domain/scheduling.py`, Alembic `0008_model_runtime_and_task_affinity`, `ExternalLlamaAdapter` / `SubprocessLlamaLifecycleManager` / `LlamaRouterAdapter`, `ModelRouter` with sanitized Tier 2 fallback, `worker`/`llm` CLI flags, and hardware preset summary in `LLM Tiers & Providers` UI. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
 - [x] **Wave 18C (`v0.18.0`) — `ModelRouter` Wiring, Task Affinity, GPU Sidebar Telemetry & User Guide:** Task-level affinity scheduling (`select_next_ready_task_with_affinity`, `resolve_task_profile`) and `ModelRouter.acquire_client()` wired into `SingleWorkerRunner` & `WorkerDaemon`, extended `SidebarLlmTelemetry` (`runtime_state`, `resident_profile_id`, `hw_preset_id`, `vram_used_mb`/`vram_budget_mb`, `swaps_avoided`), local runtime fields in `llm_profile_form`, and [`docs/USER_GUIDE.md`](USER_GUIDE.md) updated to `v0.18.0`. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
-- [ ] **Wave 19 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
+- [x] **Wave 18D (`v0.18.0`) — `AGENTDEV_LLAMA_CACHE`, Open `v1.0.0` Milestone, Orchestrator Protocol & Multi-Project Skills:** Added `--llama-cache` > `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE` precedence and relative GGUF resolution (`domain/runtime.py`, `runtime_manager.py`, `worker`/`llm` CLI), documented `Delta-Spec + Model Routing` in `.agents/ORCHESTRATOR_ARCHITECT.md`, switched `v1.0.0` to an open milestone, created 6 global + 9 project `SKILL.md` files, and expanded [`docs/USER_GUIDE.md`](USER_GUIDE.md) with the Skills Guide. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
+- [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 100 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 164 passed (`83.76%` coverage).
+- `pytest --cov=agentdev --cov-fail-under=80` — 166 passed (`83.80%` coverage).
 - `python -m agentdev --version` — `agentdev 0.18.0`.
