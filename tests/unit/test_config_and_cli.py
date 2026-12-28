@@ -226,6 +226,7 @@ def test_version_consistency_and_specs_governance() -> None:
         "specs/015-persona-council-seats-and-playbook-sim-spec.md",
         "specs/016-playbook-studio-ui-and-ab-telemetry-spec.md",
         "specs/017-free-chat-orchestration-and-3d-demo-office-spec.md",
+        "specs/018-model-lifecycle-and-affinity-scheduler-spec.md",
     )
     for rel_path in required_files:
         path = REPO_ROOT / rel_path

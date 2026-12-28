@@ -2,7 +2,7 @@
 
 Autonomous, multi-project, local-first software development agent designed to run safely in the background (overnight or on a secondary machine) while minimizing frontier LLM token usage.
 
-> **Status:** **`v0.17.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split & smart child tasks, Turbo `LlamaServerClient`, AI & deterministic queue planner, live & console logs, Cross-Project Graph & Persona Councils with role-based veto seats, Checkpointed Flows & Autonomous Playbook Simulation Room (`structured` + AutoGen-style `free_chat` demo mode), Playbook Studio UI with A/B `micro_usd` comparator, **Hybrid 3D Demo Virtual Office (Three.js WebGL + automatic 100% offline 3D Canvas fallback)** & Cosmic 2D SVG Office, per-goal worktree isolation & PR reconciliation, smart repo onboarding, configurable per-tier LLM stacks (`agentdev llm`), worker roles & read-only `SKILL.md` (`agentdev persona`), and direct `agentkit>=0.5.1` (zero vendoring). Next milestone: **Wave 18 (`v1.0.0`)**.
+> **Status:** **`v0.17.0`** — Autonomous `Execute -> Verify -> Reflect` loop with AST auto-split & smart child tasks, Turbo `LlamaServerClient`, AI & deterministic queue planner, live & console logs, Cross-Project Graph & Persona Councils with role-based veto seats, Checkpointed Flows & Autonomous Playbook Simulation Room (`structured` + AutoGen-style `free_chat` demo mode), Playbook Studio UI with A/B `micro_usd` comparator, **Hybrid 3D Demo Virtual Office (Three.js WebGL + automatic 100% offline 3D Canvas fallback)** & Cosmic 2D SVG Office, per-goal worktree isolation & PR reconciliation, smart repo onboarding, configurable per-tier LLM stacks (`agentdev llm`), worker roles & read-only `SKILL.md` (`agentdev persona`), and direct `agentkit>=0.5.1` (zero vendoring). Next milestone: **Wave 18B (`v0.18.0`)** (Spec `018` ready).
 
 ## Autonomous Feedback Loop
 
@@ -77,7 +77,7 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`AGENTS.md`](AGENTS.md) — Hot engineering rules and invariants.
 - [`docs/SYNC_CONTEXT.md`](docs/SYNC_CONTEXT.md) — Live project status and locked ADRs (SSoT).
 - [`docs/SECURITY_GUIDELINES.md`](docs/SECURITY_GUIDELINES.md) — Security checklist and path/secret guardrails.
-- [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-013`).
+- [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-014`).
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Phased roadmap from Wave 0 to `v1.0.0`.
 - [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md) — Local development, verification gates, and `agentkit` linking.
 
@@ -101,3 +101,4 @@ Override the centralized runtime directory (`~/.agentdev/` by default) with `AGE
 - [`specs/015-persona-council-seats-and-playbook-sim-spec.md`](specs/015-persona-council-seats-and-playbook-sim-spec.md) — Council persona seats, veto matrix, and autonomous playbook simulation room (`v0.15.0`).
 - [`specs/016-playbook-studio-ui-and-ab-telemetry-spec.md`](specs/016-playbook-studio-ui-and-ab-telemetry-spec.md) — Cosmic Virtual Office avatars, Playbook Studio UI, and A/B model benchmarking (`v0.16.0`).
 - [`specs/017-free-chat-orchestration-and-3d-demo-office-spec.md`](specs/017-free-chat-orchestration-and-3d-demo-office-spec.md) — AutoGen-style `free_chat` playbooks and Hybrid game-grade `Virtual Office 3D (Demo)` (`v0.17.0`).
+- [`specs/018-model-lifecycle-and-affinity-scheduler-spec.md`](specs/018-model-lifecycle-and-affinity-scheduler-spec.md) — *(Planned)* Local model lifecycle (`external`/`managed`/`router`), hardware presets (`CLI > ENV > Preset`), and model-affinity scheduling (`v0.18.0`).
