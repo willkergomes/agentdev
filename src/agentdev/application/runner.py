@@ -49,7 +49,12 @@ from .reflection_runner import (
     try_split_failed_task,
     update_worker_heartbeat,
 )
-from .runner_finalize import ensure_goal_delivery, finalize_goal_delivery, resolve_goal_branch
+from .runner_finalize import (
+    ensure_goal_delivery,
+    finalize_goal_delivery,
+    release_goal_gpu_lease,
+    resolve_goal_branch,
+)
 from .task_dag import (
     apply_goal_budget_guard,
     apply_task_failure_handoff,
@@ -60,7 +65,7 @@ from .task_dispatch import execute_task as _execute_task
 
 _TIER0_TASK_TYPES = (
     "lint-fix", "context", "qa-verify", "pr-council",
-    "env-discover", "env-up", "env-down", "ui-discovery",
+    "env-discover", "env-up", "env-down", "llm-up", "llm-down", "ui-discovery",
 )
 
 
@@ -142,6 +147,7 @@ class SingleWorkerRunner:
         try:
             return self._execute_goal_locked(goal_id, branch, token, dry_run=dry_run)
         finally:
+            release_goal_gpu_lease(self._session_factory, worker_id=worker, goal_id=goal_id)
             self._locks.release(proj_id, branch, token)
 
     def _execute_goal_locked(
@@ -232,11 +238,16 @@ class SingleWorkerRunner:
                     worktree, task_type=t_type, skill_id=task.skill_id or goal.skill_id,
                     global_skills_dir=home_root / "skills",
                 )
+                gpu_locked_msg = ""
                 for attempt_no in range(1, max_attempts + 1):
                     routed_client, routed_tier, warn_msg = resolve_attempt_llm_client(
                         self._model_router, session, task=task, goal=goal,
                         project_max_tier=project.max_tier_allowed, worker_role_id=self._role_id,
+                        goal_id=goal.id, worker_id=self._worker_id or "run-once",
                     )
+                    if warn_msg and warn_msg.startswith("GPU_LOCKED"):
+                        gpu_locked_msg = warn_msg
+                        break
                     if warn_msg:
                         is_warn = routed_client is None or "fallback" in warn_msg.lower()
                         self._log_task(task.id, warn_msg, level="WARNING" if is_warn else "INFO")
@@ -253,6 +264,7 @@ class SingleWorkerRunner:
                             self._log_task(task.id, f"LLM target: model={m_name} url={m_url}")
                         active_llm = build_retry_llm_client(base_llm, attempt_no)
                         t0 = time.monotonic()
+                        mgr = self._model_router.runtime_manager if self._model_router else None
                         outcome, tier, strategy = _execute_task(
                             toolchain, worktree, task, active_llm,
                             dry_run=dry_run, retry_feedback=retry_feedback,
@@ -261,6 +273,8 @@ class SingleWorkerRunner:
                             artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
                             branch=branch, base_branch=goal.base_branch, python_executable=py_exe,
                             session_factory=self._session_factory, pr_adapter=self._pr_adapter,
+                            runtime_manager=mgr, worker_id=self._worker_id or "run-once",
+                            goal_affinity_profile_id=goal.affinity_profile_id,
                         )
                         if routed_tier is not None:
                             tier = routed_tier
@@ -289,6 +303,16 @@ class SingleWorkerRunner:
                     if outcome.ok:
                         break
                     retry_feedback = f"\nPrevious verifier error to fix:\n{outcome.detail[:1000]}"
+
+                if gpu_locked_msg:
+                    _, defer_msg = apply_transient_defer_if_eligible(
+                        session, task=task, goal=goal,
+                        error_text=gpu_locked_msg, tier=int(task.current_tier or 1),
+                    )
+                    self._log_task(task.id, defer_msg, level="WARNING")
+                    update_worker_heartbeat(session, self._worker_id, active_task_id=None)
+                    session.commit()
+                    continue
 
                 detail, status_label = final_outcome.detail, "FAILED"
                 if final_outcome.ok:

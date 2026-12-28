@@ -38,6 +38,8 @@ from agentdev.infrastructure.llm.hardware_probe import probe_host_hardware
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
 from agentdev.infrastructure.llm.runtime_manager import build_local_runtime_manager
 
+from .commands_llm_locks import cmd_llm_locks, register_llm_lock_parsers
+
 
 def _add_home_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
@@ -127,6 +129,7 @@ def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     p_doc.add_argument("--project", default=None, help="Optional registered project slug.")
     _add_home_arg(p_doc)
+    register_llm_lock_parsers(llm_sub)
 
 
 def _key_status_label(spec: LlmProfileSpec) -> str:
@@ -421,4 +424,6 @@ def cmd_llm(args: argparse.Namespace) -> int:
         return _cmd_runtime(args)
     if args.llm_command == "doctor":
         return _cmd_doctor(args)
+    if args.llm_command in ("locks", "unlock"):
+        return cmd_llm_locks(args)
     return 1

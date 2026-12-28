@@ -325,6 +325,25 @@ class RuntimeEnvironmentORM(Base):
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class LlmRuntimeLeaseORM(Base):
+    """Lease-based mutex coordinating exclusive/shared local GPU model access."""
+
+    __tablename__ = "llm_runtime_leases"
+
+    slot: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    profile_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    goal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    worker_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(128), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    llama_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exclusive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    acquired_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # Re-export council ORM models so Base.metadata and Alembic discover them automatically.
 from .models_council import (  # noqa: E402
     CouncilMessageORM,
@@ -352,6 +371,7 @@ __all__ = [
     "GoalORM",
     "LlmCallORM",
     "LlmProfileORM",
+    "LlmRuntimeLeaseORM",
     "PersonaProfileORM",
     "PlaybookEventORM",
     "PlaybookRunORM",

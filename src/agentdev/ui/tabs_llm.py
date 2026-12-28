@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.application.gpu_lease import GpuLeaseService
 from agentdev.domain.llm_stacks import (
     VALID_LLM_PROVIDERS,
     LlmProfileSpec,
@@ -53,6 +54,8 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
     """Render the LLM Tiers & Providers control panel (placed outside auto-refresh fragments)."""
     if fb := st.session_state.pop("llm_profiles_feedback", None):
         st.success(fb)
+    if err := st.session_state.pop("llm_profiles_error", None):
+        st.error(err)
 
     cf_cfg: CloudflareGatewayConfig | None = None
     cf_err: str | None = None
@@ -190,6 +193,32 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             st.rerun()
     else:
         st.info("No LLM profiles configured yet. Apply a preset above or add a custom profile.")
+
+    lease_svc = GpuLeaseService(factory)
+    active_leases = lease_svc.list_active()
+    with st.container(border=True):
+        st.markdown("**Active GPU leases**")
+        if active_leases:
+            st.dataframe(active_leases, width="stretch", hide_index=True)
+            slot_opts = [str(item["slot"]) for item in active_leases]
+            l1, l2, l3 = st.columns([2, 1.5, 1.5], vertical_alignment="bottom")
+            sel_slot = l1.selectbox("Lease slot", slot_opts, key="llm_gpu_lease_slot")
+            force_unlock = l2.checkbox("Force (ignore live PID)", value=False, key="llm_gpu_lease_force")  # noqa: E501
+            if l3.button(
+                "Unlock GPU lease",
+                disabled=button_disabled(st),
+                width="stretch",
+                key="llm_gpu_lease_unlock_btn",
+            ):
+                with ui_loading_guard(st, f"Unlocking GPU slot '{sel_slot}'..."):
+                    ok, msg = lease_svc.force_release(slot=sel_slot, force=bool(force_unlock))
+                if ok:
+                    st.session_state["llm_profiles_feedback"] = msg
+                else:
+                    st.session_state["llm_profiles_error"] = msg
+                st.rerun()
+        else:
+            st.caption("No active GPU runtime leases.")
 
     with st.expander("Hardware Presets (`gpu-6gb` default)"):
         hw_rows = [

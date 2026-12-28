@@ -21,6 +21,7 @@ class BackoffCategory(StrEnum):
     DAILY_QUOTA = "DAILY_QUOTA"
     LOCAL_LOADING = "LOCAL_LOADING"
     BRANCH_LOCKED = "BRANCH_LOCKED"
+    GPU_BUSY = "GPU_BUSY"
     NETWORK_TRANSIENT = "NETWORK_TRANSIENT"
 
 
@@ -42,6 +43,7 @@ _BACKOFF_SCHEDULES: dict[BackoffCategory, tuple[int, int]] = {
     BackoffCategory.DAILY_QUOTA: (3600, 21600),
     BackoffCategory.LOCAL_LOADING: (30, 300),
     BackoffCategory.BRANCH_LOCKED: (45, 600),
+    BackoffCategory.GPU_BUSY: (45, 600),
     BackoffCategory.NETWORK_TRANSIENT: (30, 600),
 }
 
@@ -66,6 +68,7 @@ _CATEGORY_PATTERNS: tuple[tuple[BackoffCategory, re.Pattern[str]], ...] = (
     (BackoffCategory.NETWORK_TRANSIENT, re.compile(r"timed\s+out|readtimeout|connection\s+reset|temporarily\s+unavailable|winerror\s+10054", re.I)),  # noqa: E501
     (BackoffCategory.CLOUD_5XX, re.compile(r"\b(?:502|503|504)\b|\bunavailable\b|high\s+demand|overloaded", re.I)),  # noqa: E501
     (BackoffCategory.LOCAL_LOADING, re.compile(r"loading\s+model|model\s+loading|warming\s+up|llama_loading", re.I)),  # noqa: E501
+    (BackoffCategory.GPU_BUSY, re.compile(r"gpu_locked|gpu_busy|gpu\s+lease\s+held", re.I)),  # noqa: E501
     (BackoffCategory.BRANCH_LOCKED, re.compile(r"locked_by_worker|branch\s+is\s+locked|lock\s+held", re.I)),  # noqa: E501
 )
 

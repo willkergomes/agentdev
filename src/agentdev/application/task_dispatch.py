@@ -9,8 +9,11 @@ from typing import cast
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.domain.ports import ToolchainPort, VisualAuditPort
+from agentdev.domain.models import TierLevel
+from agentdev.domain.personas import match_profile_selector
+from agentdev.domain.ports import LocalModelRuntimePort, ToolchainPort, VisualAuditPort
 from agentdev.infrastructure.db.models import TaskORM
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
@@ -18,6 +21,7 @@ from agentdev.infrastructure.toolchains import PythonToolchainAdapter, Toolchain
 from .architect_planner import execute_arch_plan, execute_pr_diff_audit
 from .env_discovery import discover_project_runtime_env
 from .env_lifecycle import EnvLifecycleService
+from .gpu_lease import GpuLeaseService
 from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
 from .task_dispatch_ui import dispatch_ui_audit, dispatch_ui_discovery
@@ -57,6 +61,9 @@ def execute_task(
     session_factory: sessionmaker[Session] | None = None,
     pr_adapter: GhCliPullRequestAdapter | None = None,
     env_service: EnvLifecycleService | None = None,
+    runtime_manager: LocalModelRuntimePort | None = None,
+    worker_id: str | None = None,
+    goal_affinity_profile_id: str | None = None,
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
@@ -78,6 +85,88 @@ def execute_task(
             rules_context=rules_context, runtime_env_json=runtime_env_json,
             runtime_root=runtime_root, artifacts_dir=artifacts_dir, visual_audit=visual_audit,
             session_factory=session_factory, env_service=env_service,
+        )
+
+    if t_type == "llm-up":
+        if session_factory is None or runtime_manager is None:
+            return (
+                ToolchainOutcome(
+                    ok=False, detail="llm-up requires session_factory and runtime_manager."
+                ),
+                0,
+                "llm_up",
+            )
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        selector = str(
+            payload.get("profile_id")
+            or task.affinity_profile_id
+            or goal_affinity_profile_id
+            or "tier:local"
+        ).strip()
+        with session_factory() as session:
+            profiles = LlmProfileCache.get_profiles(session)
+        target = match_profile_selector(selector, profiles)
+        if target is None or target.tier != TierLevel.LOCAL:
+            return (
+                ToolchainOutcome(
+                    ok=False, detail=f"llm-up: no enabled local profile matched '{selector}'."
+                ),
+                0,
+                "llm_up",
+            )
+        eff_worker = worker_id or "devops"
+        lease_svc = GpuLeaseService(session_factory)
+        lease_res = lease_svc.acquire(
+            profile_id=target.profile_id,
+            worker_id=eff_worker,
+            goal_id=task.goal_id,
+            exclusive=True,
+        )
+        if not lease_res.acquired:
+            return ToolchainOutcome(ok=False, detail=lease_res.reason), 0, "llm_up"
+        rt_res = runtime_manager.ensure_loaded(target)
+        if not rt_res.ok:
+            if lease_res.reason == "acquired":
+                lease_svc.release(worker_id=eff_worker, goal_id=task.goal_id)
+            return (
+                ToolchainOutcome(
+                    ok=False, detail=rt_res.error or f"llm-up failed for {target.profile_id}."
+                ),
+                0,
+                "llm_up",
+            )
+        llama_proc = getattr(runtime_manager, "_proc", None)
+        llama_pid = getattr(llama_proc, "pid", None)
+        if isinstance(llama_pid, int):
+            lease_svc.renew(worker_id=eff_worker, llama_pid=llama_pid)
+        payload.update({"profile_id": target.profile_id, "runtime_state": rt_res.state.value})
+        task.handoff_payload_json = json.dumps(payload)
+        return (
+            ToolchainOutcome(
+                ok=True, detail=f"llm-up ready: {target.profile_id} ({rt_res.state.value})"
+            ),
+            0,
+            "llm_up",
+        )
+
+    if t_type == "llm-down":
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        released = (
+            GpuLeaseService(session_factory).release(goal_id=task.goal_id)
+            if session_factory is not None
+            else 0
+        )
+        if runtime_manager is not None:
+            rt_res = runtime_manager.unload()
+            ok, rt_state = bool(rt_res.ok), rt_res.state.value
+        else:
+            ok, rt_state = True, "NO_RUNTIME"
+        payload.update({"released_leases": released, "runtime_state": rt_state})
+        task.handoff_payload_json = json.dumps(payload)
+        return (
+            ToolchainOutcome(ok=ok, detail=f"llm-down released={released} state={rt_state}"),
+            0,
+            "llm_down",
         )
 
     if t_type == "env-discover":

@@ -191,6 +191,12 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - 7-stage `full-ui-to-pr` factory pipeline: `env-discover -> env-up -> ui-discovery -> ui-audit -> qa-verify -> pr-council -> env-down`.
 - Tight-module helper extractions keeping `reflection_runner.py`, `runner.py`, `task_dispatch.py`, and `cli/main.py` well below the 450-line cap (`llm_escalation.py`, `runner_finalize.py`, `task_dispatch_ui.py`, `cli/parsers_factory.py`).
 
+## Wave 33 (`v0.33.0`) — Managed Local LLM Lifecycle, GPU Lease Locking & DevOps `llm-up`/`llm-down` *(Completed)*
+- Spec: [`specs/033-managed-local-llm-and-gpu-leases-spec.md`](../specs/033-managed-local-llm-and-gpu-leases-spec.md).
+- Semantic tier selectors (`tier:local`, `tier:local-vision`, `tier:t2`, `tier:t3`) replacing hardcoded `local-llama`/`local-vlm` in `BUILTIN_PERSONA_PRESETS`.
+- SQLite `llm_runtime_leases` (`Alembic 0014`) + `GpuLeaseService` + `BackoffCategory.GPU_BUSY` deferred scheduling.
+- DevOps Tier 0 `llm-up` / `llm-down` tasks, full `ResolvedRuntimeSettings` propagation in `WorkerDaemon`, orphan lease GC + graceful shutdown unload, CLI `agentdev llm locks/unlock`, and UI visibility.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

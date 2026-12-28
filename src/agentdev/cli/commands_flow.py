@@ -358,6 +358,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
             worktrees_root=paths.worktrees_dir,
             logs_dir=paths.logs_dir,
             runtime_manager=runtime_manager,
+            runtime_settings=rt_settings,
             config=WorkerConfig(
                 worker_id=worker_id,
                 role_id=args.role.strip().lower() if args.role else None,

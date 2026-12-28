@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import GitDeliveryORM, GoalORM, ProjectORM
@@ -20,6 +20,15 @@ from agentdev.infrastructure.git import (
     build_draft_pr_body,
 )
 from agentdev.infrastructure.project_rules import resolve_branch_pattern
+
+from .gpu_lease import GpuLeaseService
+
+
+def release_goal_gpu_lease(
+    session_factory: sessionmaker[Session], *, worker_id: str, goal_id: int
+) -> int:
+    """Release any GPU lease held by `(worker_id, goal_id)` when goal execution exits."""
+    return GpuLeaseService(session_factory).release(worker_id=worker_id, goal_id=goal_id)
 
 
 def resolve_goal_branch(goal: GoalORM, proj: ProjectORM) -> str:

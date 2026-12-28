@@ -133,7 +133,7 @@ def test_resolve_task_profile_capability_fallback_and_tier_bounds(tmp_path: Path
             session.add_all([t_audit, t_docs])
             session.commit()
 
-            # designer default_llm_chain=("local-vlm", "gemini-t2-flash") has no exact match.
+            # designer default_llm_chain=("tier:local-vision", "gemini-t2-flash") has no match.
             # ui-audit prioritizes requires_vision=True despite Tier 2 > Tier 1.
             picked_audit = resolve_task_profile(
                 session, t_audit, goal, worker_role_id="designer", project_max_tier=3

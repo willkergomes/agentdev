@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from agentdev.application.control import ControlCommandService
 from agentdev.application.delivery import DeliveryLifecycleService
 from agentdev.application.env_lifecycle import EnvLifecycleService
+from agentdev.application.gpu_lease import GpuLeaseService, shutdown_worker_runtime
 from agentdev.application.model_router import ModelRouter, select_ready_goal_ids_with_affinity
 from agentdev.application.playbook_report import execute_playbook_control_command
 from agentdev.application.runner import SingleWorkerRunner
@@ -27,6 +28,7 @@ from agentdev.domain.models import TaskState
 from agentdev.domain.ports import LocalModelRuntimePort
 from agentdev.domain.runtime import (
     DEFAULT_HARDWARE_PRESET,
+    ResolvedRuntimeSettings,
     RuntimeMode,
     RuntimeState,
     resolve_runtime_settings,
@@ -94,15 +96,14 @@ class WorkerDaemon:
         python_executable: str | None = None,
         logs_dir: Path | None = None,
         runtime_manager: LocalModelRuntimePort | None = None,
+        runtime_settings: ResolvedRuntimeSettings | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self._worktrees_root = worktrees_root
-        self._config = config
+        self._worktrees_root, self._config = worktrees_root, config
         self._llm = llm_client or LlamaServerClient(base_url=config.base_url, model=config.model)
-        self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
-        self._python_executable = python_executable
-        self._logs_dir = logs_dir
-        self._runtime = runtime_manager
+        self._pr_adapter, self._python_executable = pr_adapter or GhCliPullRequestAdapter(), python_executable  # noqa: E501
+        self._logs_dir, self._runtime = logs_dir, runtime_manager
+        self._runtime_settings = runtime_settings
         self._logger = (
             ExecutionLogger(logs_dir, console=config.console_log, log_level=config.log_level)
             if (logs_dir is not None or config.console_log)
@@ -139,17 +140,11 @@ class WorkerDaemon:
                 if worker is None:
                     worker = WorkerORM(worker_id=self._config.worker_id)
                     session.add(worker)
-                worker.hostname = self._hostname
-                worker.pid = self._pid
-                worker.status = status
-                worker.role_id = self._config.role_id
-                worker.persona_slug = self._config.persona_slug
-                worker.active_model_profile_id = active_profile
-                worker.runtime_state = rt_state
-                worker.parallel_slots = self._config.parallel_slots
-                worker.cooldown_seconds = int(self._config.cooldown_seconds)
-                worker.last_heartbeat_at = now
-                worker.llm_local_healthy = llm_healthy
+                worker.hostname, worker.pid, worker.status = self._hostname, self._pid, status
+                worker.role_id, worker.persona_slug = self._config.role_id, self._config.persona_slug  # noqa: E501
+                worker.active_model_profile_id, worker.runtime_state = active_profile, rt_state
+                worker.parallel_slots, worker.cooldown_seconds = self._config.parallel_slots, int(self._config.cooldown_seconds)  # noqa: E501
+                worker.last_heartbeat_at, worker.llm_local_healthy = now, llm_healthy
                 session.commit()
 
         run_with_sqlite_retry(_write)
@@ -260,17 +255,11 @@ class WorkerDaemon:
         self._log(f"Running goal #{goal_id}")
         model_router: ModelRouter | None = None
         if self._runtime is not None:
-            rt_settings = resolve_runtime_settings(
-                runtime_mode=self._config.runtime_mode,
-                hw_preset=self._config.hw_preset,
-                max_batch=self._config.max_batch_per_model,
-                starvation_min=self._config.starvation_minutes,
+            rt_settings = self._runtime_settings or resolve_runtime_settings(
+                runtime_mode=self._config.runtime_mode, hw_preset=self._config.hw_preset,
+                max_batch=self._config.max_batch_per_model, starvation_min=self._config.starvation_minutes,  # noqa: E501
             )
-            model_router = ModelRouter(
-                self._runtime,
-                rt_settings,
-                ledger_path=self._worktrees_root.parent / "quota_ledger.db",
-            )
+            model_router = ModelRouter(self._runtime, rt_settings, ledger_path=self._worktrees_root.parent / "quota_ledger.db")  # noqa: E501
         runner = SingleWorkerRunner(
             self._session_factory,
             worktrees_root=self._worktrees_root,
@@ -350,8 +339,11 @@ class WorkerDaemon:
                 env_svc = EnvLifecycleService(self._session_factory, runtime_root=self._worktrees_root.parent)  # noqa: E501
                 for er in env_svc.cleanup_orphaned_envs():
                     self._log(f"Env GC #{er.env_id}: {er.detail}")
+                reclaimed = GpuLeaseService(self._session_factory).reclaim_stale()
+                if reclaimed:
+                    self._log(f"GPU lease GC reclaimed {reclaimed} stale lease(s).")
             except Exception as exc:
-                self._log(f"Env GC skipped: {exc}", level="WARNING")
+                self._log(f"Env/GPU GC skipped: {exc}", level="WARNING")
 
         if self._paused:
             self._upsert_heartbeat("PAUSED", llm_healthy=llm_healthy)
@@ -440,6 +432,10 @@ class WorkerDaemon:
         except KeyboardInterrupt:
             self._log("Worker interrupted (Ctrl+C).")
         finally:
+            try:
+                shutdown_worker_runtime(self._session_factory, self._config.worker_id, self._runtime)  # noqa: E501
+            except Exception as exc:
+                self._log(f"Shutdown GPU cleanup skipped: {exc}", level="WARNING")
             self._log("Worker stopped.")
             try:
                 self._upsert_heartbeat("STOPPED", llm_healthy=False)

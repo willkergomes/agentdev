@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 from agentdev.domain.llm_stacks import LlmProfileSpec
 from agentdev.domain.locks import is_lease_expired
 from agentdev.domain.models import TaskState, TierLevel
-from agentdev.domain.personas import get_persona_preset, resolve_effective_llm_chain
+from agentdev.domain.personas import (
+    get_persona_preset,
+    match_profile_selector,
+    resolve_effective_llm_chain,
+)
 from agentdev.domain.ports import LocalModelRuntimePort
 from agentdev.domain.runtime import (
     DEFAULT_MAX_BATCH_PER_MODEL,
@@ -30,6 +34,7 @@ from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
 from agentdev.infrastructure.project_rules import resolve_branch_pattern
 
 from .deferred_scheduler import SqliteDeferredScheduler
+from .gpu_lease import acquire_gpu_lease_in_session, release_gpu_lease_in_session
 from .worker_recovery import is_local_pid_alive
 
 
@@ -220,10 +225,9 @@ def resolve_task_profile(
 ) -> LlmProfileSpec | None:
     """Resolve explicit affinity profile, role chain, or capability-based fallback."""
     profiles = LlmProfileCache.get_profiles(session)
-    enabled_by_id = {p.profile_id.strip().lower(): p for p in profiles if p.enabled}
     profile_id = (task.affinity_profile_id or goal.affinity_profile_id or "").strip()
     if profile_id:
-        return enabled_by_id.get(profile_id.lower())
+        return match_profile_selector(profile_id, profiles)
     eff_role = _effective_role(task, goal, worker_role_id)
     if not eff_role:
         return None
@@ -233,7 +237,7 @@ def resolve_task_profile(
         return None
     chain = resolve_effective_llm_chain(project_max_tier, persona, available_profiles=profiles)
     for ref in chain:
-        matched = enabled_by_id.get(ref.strip().lower())
+        matched = match_profile_selector(ref, profiles)
         if matched is not None:
             return matched
     eff_max_tier = min(int(project_max_tier), int(persona.max_tier))
@@ -252,41 +256,34 @@ def resolve_task_profile(
 
 
 def resolve_attempt_llm_client(
-    model_router: ModelRouter | None,
-    session: Session,
-    *,
-    task: TaskORM,
-    goal: GoalORM,
-    project_max_tier: int,
-    worker_role_id: str | None = None,
+    model_router: ModelRouter | None, session: Session, *, task: TaskORM, goal: GoalORM,
+    project_max_tier: int, worker_role_id: str | None = None,
+    goal_id: int | None = None, worker_id: str | None = None,
 ) -> tuple[LlamaServerClient | None, int | None, str | None]:
     """Acquire a routed LLM client for a non-Tier0 task when a profile resolves."""
     t_type = task.task_type.strip().lower()
-    if model_router is None or t_type in ("lint-fix", "context", "env-discover", "env-up", "env-down"):  # noqa: E501
+    t0 = ("lint-fix", "context", "env-discover", "env-up", "env-down", "llm-up", "llm-down")
+    if model_router is None or t_type in t0:
         return None, None, None
     profile = resolve_task_profile(
         session, task, goal, worker_role_id=worker_role_id, project_max_tier=project_max_tier,
     )
     if profile is None:
         eff_role = _effective_role(task, goal, worker_role_id)
-        return (
-            None,
-            None,
+        return None, None, (
             f"ModelRouter: no enabled profile matched role={eff_role or '-'} "
-            f"within max_tier={project_max_tier}; using default local client.",
+            f"within max_tier={project_max_tier}; using default local client."
         )
     requires_vision = profile.requires_vision or (t_type == "ui-audit")
     decision = model_router.acquire_client(
         session, profile, project_max_tier=project_max_tier,
         requires_vision=requires_vision, estimated_context_tokens=max(0, task.line_count * 12),
+        goal_id=goal.id if goal_id is None else goal_id, worker_id=worker_id,
     )
     if not decision.ok or decision.client is None:
-        return (
-            None,
-            None,
-            f"ModelRouter rejected ({profile.profile_id}): {decision.reason}; "
-            "using default local client.",
-        )
+        if decision.reason.startswith("GPU_LOCKED"):
+            return None, None, decision.reason
+        return None, None, f"ModelRouter rejected ({profile.profile_id}): {decision.reason}; using default local client."  # noqa: E501
     msg = (
         f"ModelRouter fallback to {decision.profile_id} "
         f"(T{int(decision.tier)}): {decision.reason}"
@@ -348,13 +345,9 @@ class ModelRouter:
         )
 
     def acquire_client(
-        self,
-        session: Session,
-        profile: LlmProfileSpec,
-        *,
-        project_max_tier: int,
-        requires_vision: bool = False,
-        estimated_context_tokens: int = 0,
+        self, session: Session, profile: LlmProfileSpec, *, project_max_tier: int,
+        requires_vision: bool = False, estimated_context_tokens: int = 0,
+        goal_id: int | None = None, worker_id: str | None = None,
     ) -> RouteDecision:
         """Acquire a ready local `LlamaServerClient` or safely fall back to Tier 2 cloud."""
         if profile.tier != TierLevel.LOCAL:
@@ -372,61 +365,48 @@ class ModelRouter:
                 ok=True, profile_id=profile.profile_id, tier=profile.tier, client=adapter,
                 runtime_state=self._runtime.state(), reason="cloud_profile",
             )
-
-        if (
-            self._settings.usable_vram_mb > 0
-            and profile.vram_estimate_mb > self._settings.usable_vram_mb
-        ):
+        if self._settings.usable_vram_mb > 0 and profile.vram_estimate_mb > self._settings.usable_vram_mb:  # noqa: E501
             return self._fallback_to_cloud(
-                session,
-                project_max_tier=project_max_tier,
-                reason=(
-                    f"VRAM estimate {profile.vram_estimate_mb}MB exceeds "
-                    f"usable {self._settings.usable_vram_mb}MB"
-                ),
-                preferred_profile_id=profile.profile_id,
+                session, project_max_tier=project_max_tier, preferred_profile_id=profile.profile_id,
+                reason=f"VRAM estimate {profile.vram_estimate_mb}MB exceeds usable {self._settings.usable_vram_mb}MB",  # noqa: E501
             )
-
         has_mmproj = bool(profile.local_runtime and profile.local_runtime.mmproj_path)
         if requires_vision and not (profile.requires_vision or has_mmproj):
             return self._fallback_to_cloud(
-                session,
-                project_max_tier=project_max_tier,
+                session, project_max_tier=project_max_tier, preferred_profile_id=profile.profile_id,
                 reason=f"Local profile '{profile.profile_id}' lacks vision/mmproj support",
-                preferred_profile_id=profile.profile_id,
             )
-
         max_safe_ctx = int(profile.context_window * 0.85)
         if estimated_context_tokens > max_safe_ctx:
             return self._fallback_to_cloud(
-                session,
-                project_max_tier=project_max_tier,
-                reason=(
-                    f"Estimated context {estimated_context_tokens} exceeds "
-                    f"safe local limit {max_safe_ctx}"
-                ),
-                preferred_profile_id=profile.profile_id,
+                session, project_max_tier=project_max_tier, preferred_profile_id=profile.profile_id,
+                reason=f"Estimated context {estimated_context_tokens} exceeds safe local limit {max_safe_ctx}",  # noqa: E501
             )
-
+        eff_worker = worker_id or "router"
+        lease_res = acquire_gpu_lease_in_session(
+            session, "default", profile_id=profile.profile_id,
+            worker_id=eff_worker, goal_id=goal_id,
+        )
+        if not lease_res.acquired:
+            return RouteDecision(
+                ok=False, profile_id=profile.profile_id, tier=TierLevel.LOCAL, client=None,
+                runtime_state=self._runtime.state(), reason=lease_res.reason,
+            )
+        session.commit()
         res = self._runtime.ensure_loaded(profile)
         if not res.ok:
+            if lease_res.reason == "acquired":
+                release_gpu_lease_in_session(session, worker_id=eff_worker, goal_id=goal_id)
+                session.commit()
             return self._fallback_to_cloud(
-                session,
-                project_max_tier=project_max_tier,
+                session, project_max_tier=project_max_tier, preferred_profile_id=profile.profile_id,
                 reason=res.error or "Local runtime failed to load model",
-                preferred_profile_id=profile.profile_id,
             )
-
         client = LlamaServerClient(
             base_url=profile.base_url or "http://127.0.0.1:8080/v1",
-            model=profile.model,
-            default_temperature=profile.default_temperature,
+            model=profile.model, default_temperature=profile.default_temperature,
         )
         return RouteDecision(
-            ok=True,
-            profile_id=profile.profile_id,
-            tier=TierLevel.LOCAL,
-            client=client,
-            runtime_state=res.state,
-            reason="local_ready",
+            ok=True, profile_id=profile.profile_id, tier=TierLevel.LOCAL,
+            client=client, runtime_state=res.state, reason="local_ready",
         )

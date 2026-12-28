@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .cosmic_names import CosmicScale
 from .llm_stacks import LlmProfileSpec
+from .models import TierLevel
 
 VALID_ROLE_ACTIONS: tuple[str, ...] = (
     "read_repo",
@@ -139,7 +140,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_READ_ONLY_ACTIONS,
         allowed_task_types=("context", "docs-draft"),
         suggested_skills=("wave-planning", "dependency-tracking"),
-        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        default_llm_chain=("tier:local", "gemini-t2-lite"),
         max_tier=2,
     ),
     "product_manager": PersonaProfile(
@@ -178,7 +179,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_CODE_MUTATE_ACTIONS,
         allowed_task_types=("lint-fix", "docstrings", "bugfix", "refactor"),
         suggested_skills=("python-clean-code", "safe-refactor"),
-        default_llm_chain=("local-llama", "gemini-t2-lite", "gemini-t2-flash"),
+        default_llm_chain=("tier:local", "gemini-t2-lite", "gemini-t2-flash"),
         max_tier=2,
     ),
     "doc_specialist": PersonaProfile(
@@ -190,7 +191,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_CODE_MUTATE_ACTIONS,
         allowed_task_types=("context", "lint-fix", "docstrings", "docs-draft"),
         suggested_skills=("python-docstrings-fim", "lint-hygiene"),
-        default_llm_chain=("local-llama",),
+        default_llm_chain=("tier:local",),
         max_tier=1,
     ),
     "tester": PersonaProfile(
@@ -202,7 +203,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_VERIFY_ACTIONS,
         allowed_task_types=("coverage-tests", "ui-audit", "qa-verify"),
         suggested_skills=("pytest-edge-cases", "regression-repro"),
-        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        default_llm_chain=("tier:local", "gemini-t2-lite"),
         max_tier=2,
     ),
     "qa": PersonaProfile(
@@ -214,7 +215,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_VERIFY_ACTIONS,
         allowed_task_types=("context", "coverage-tests", "ui-discovery", "ui-audit", "qa-verify"),
         suggested_skills=("qa-gate-audit", "release-readiness"),
-        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        default_llm_chain=("tier:local", "gemini-t2-lite"),
         max_tier=2,
         council_seat="MAINTAINER",
         veto_rules=("missing_test_evidence",),
@@ -231,7 +232,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_READ_ONLY_ACTIONS,
         allowed_task_types=("context", "ui-discovery", "ui-audit", "docs-draft"),
         suggested_skills=("ui-visual-audit-playwright", "ux-acceptance"),
-        default_llm_chain=("local-vlm", "gemini-t2-flash"),
+        default_llm_chain=("tier:local-vision", "gemini-t2-flash"),
         max_tier=2,
         council_seat="PROPOSER",
     ),
@@ -244,7 +245,7 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         allowed_actions=_READ_ONLY_ACTIONS,
         allowed_task_types=("context", "ui-audit"),
         suggested_skills=("ux-acceptance",),
-        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        default_llm_chain=("tier:local", "gemini-t2-lite"),
         max_tier=2,
         council_seat="CONSUMER",
     ),
@@ -258,9 +259,11 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
             "and verify health/fingerprints."
         ),
         allowed_actions=("read_repo", "manage_runtime_env", "run_gates", "council_vote"),
-        allowed_task_types=("context", "env-discover", "env-up", "env-down", "ui-discovery"),
+        allowed_task_types=(
+            "context", "env-discover", "env-up", "env-down", "llm-up", "llm-down", "ui-discovery",
+        ),
         suggested_skills=("env-lifecycle-ops",),
-        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        default_llm_chain=("tier:local", "gemini-t2-lite"),
         max_tier=2,
         council_seat="MAINTAINER",
     ),
@@ -293,6 +296,12 @@ def _infer_profile_tier(
     key = profile_ref.strip().lower()
     if key in tier_by_id:
         return tier_by_id[key]
+    if key in ("tier:local", "tier:local-vision"):
+        return 1
+    if key == "tier:t2":
+        return 2
+    if key == "tier:t3":
+        return 3
     if key.startswith(("tier0", "t0", "deterministic")):
         return 0
     if "t3" in key or "frontier" in key or "pro" in key:
@@ -300,6 +309,38 @@ def _infer_profile_tier(
     if "t2" in key or "gemini" in key or "openrouter" in key or "groq" in key:
         return 2
     return 1
+
+
+def match_profile_selector(
+    selector: str,
+    profiles: Sequence[LlmProfileSpec],
+) -> LlmProfileSpec | None:
+    """Match an exact `profile_id` or semantic tier selector against enabled profiles."""
+    key = (selector or "").strip().lower()
+    if not key:
+        return None
+    enabled = [p for p in profiles if p.enabled]
+    for profile in enabled:
+        if profile.profile_id.strip().lower() == key:
+            return profile
+    if key == "tier:local":
+        cands = [p for p in enabled if p.tier == TierLevel.LOCAL]
+    elif key == "tier:local-vision":
+        cands = [
+            p
+            for p in enabled
+            if p.tier == TierLevel.LOCAL
+            and (p.requires_vision or bool(p.local_runtime and p.local_runtime.mmproj_path))
+        ]
+    elif key == "tier:t2":
+        cands = [p for p in enabled if p.tier == TierLevel.CLOUD_FREE]
+    elif key == "tier:t3":
+        cands = [p for p in enabled if p.tier == TierLevel.FRONTIER]
+    else:
+        return None
+    if not cands:
+        return None
+    return min(cands, key=lambda p: (int(p.priority), p.profile_id.lower()))
 
 
 def resolve_effective_llm_chain(

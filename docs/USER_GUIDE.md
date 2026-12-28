@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.32.1`)
+# agentdev User Guide (`v0.33.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic 0001-0013)")]
+        DB[("state.db (SQLite WAL + Alembic 0001-0014)")]
         LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
         WTS["worktrees/ (isolated per goal_id)"]
         GSK["skills/ (global read-only SKILL.md)"]
@@ -219,6 +219,8 @@ agentdev llm runtime status --hw-preset gpu-6gb --llama-device Vulkan0
 agentdev llm doctor --project my-app   # verifies .env, llama-server /health, CF Gateway, keys & ui-audit
 agentdev llm runtime load local-qwen35-4b --runtime-mode managed --hw-preset gpu-6gb --llama-device Vulkan0
 agentdev llm runtime unload --runtime-mode managed
+agentdev llm locks
+agentdev llm unlock --slot default --force   # guarded against live local PIDs without --force
 ```
 
 ### 3.4 Worker Roles, Portable `SKILL.md` & Advisor (`agentdev persona`, `v0.14.0`)
