@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 import httpx
 
 from agentdev.domain.policies import ProtectedPathPolicy
-from agentdev.domain.runtime_env import verify_server_fingerprint
+from agentdev.domain.runtime_env import AuditManifest, verify_server_fingerprint
 from agentdev.domain.visual_audit import (
     ProjectRuntimeEnv,
     VisualAuditReport,
@@ -32,6 +32,8 @@ from agentdev.infrastructure.llm import (
     invoke_vision_chat,
 )
 from agentdev.infrastructure.toolchains import ToolchainOutcome, detect_project_venv_python
+
+from .actor_auth import authenticated_playwright_capture, build_route_spec_context
 
 CaptureFn = Callable[
     [str, tuple[str, ...], tuple[tuple[int, int], ...], Path],
@@ -252,6 +254,7 @@ class PlaywrightVisualAuditAdapter:
         server_boot_timeout_seconds: float = 15.0,
     ) -> None:
         self._capture_fn = capture_fn or default_playwright_capture
+        self._custom_capture_fn = capture_fn is not None
         self._vision_fn = vision_fn or invoke_vision_chat
         self._popen_fn = popen_fn or subprocess.Popen
         self._health_fn = health_fn or _default_health_check
@@ -285,6 +288,8 @@ class PlaywrightVisualAuditAdapter:
         self, worktree: Path, *, runtime_env: ProjectRuntimeEnv, artifacts_dir: Path,
         llm: Any, output_rel: str = "docs/audits/ui-audit.md", instruction: str = "",
         rules_context: str = "", dry_run: bool = False,
+        audit_manifest: AuditManifest | None = None,
+        playbook_paths: Sequence[str] = (),
     ) -> ToolchainOutcome:
         """Run Playwright capture, Tier 0 fail-fast, VLM inspection, and write report."""
         try:
@@ -332,7 +337,20 @@ class PlaywrightVisualAuditAdapter:
                         ),
                     )
             try:
-                captures = tuple(self._capture_fn(target_url, routes, viewports, artifacts_dir))
+                if (
+                    not self._custom_capture_fn
+                    and audit_manifest is not None
+                    and audit_manifest.scenarios
+                ):
+                    captures = tuple(
+                        authenticated_playwright_capture(
+                            target_url, routes, viewports, artifacts_dir, manifest=audit_manifest
+                        )
+                    )
+                else:
+                    captures = tuple(
+                        self._capture_fn(target_url, routes, viewports, artifacts_dir)
+                    )
             except ImportError as exc:
                 return ToolchainOutcome(ok=False, detail=str(exc))
             except Exception as exc:
@@ -362,8 +380,13 @@ class PlaywrightVisualAuditAdapter:
                 if rules_context.strip()
                 else ""
             )
+            spec_ctx = build_route_spec_context(
+                worktree, audit_manifest, playbook_paths=playbook_paths
+            )
+            spec_block = f"\n\nRoute & Spec Context:\n{spec_ctx}" if spec_ctx else ""
             user_prompt = (
-                f"Audit screenshots for {target_url} ({vp_desc}).\n{instruction}{rules_block}"
+                f"Audit screenshots for {target_url} ({vp_desc}).\n"
+                f"{instruction}{rules_block}{spec_block}"
             ).strip()
             vision_kwargs: dict[str, Any] = {}
             if extra_headers:

@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.28.0` (Wave 28: Ephemeral Runtime Environment Lifecycle `env-up` / `env-down`, Orphan GC, CLI & UI)
+- **Version:** `0.29.0` (Wave 29: Actor-Authenticated Playwright, Hydration Wait, Route Spec Context & Boot-Failure Handoff)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -76,6 +76,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 26.4 (`v0.26.4`) — Live `ui-to-pr` E2E Fixes (`ui-audit` Discovery Handoff, Output Path Bug, `preferred_profile_id` Routing & Vision Flag):** Fixed `execute_task()` `ui-audit` output path to only treat `target_symbol` ending in `.md` as `output_rel` (defaulting to `docs/audits/ui-audit.md` and forwarding non-`.md` `target_symbol` + `retry_feedback` into `instruction`), converted discovery `ui-audit` `CRITICAL DEFECTS` (with `defects.json` and `not is_reaudit`) to `ok=True` so `runner.py` commits the audit report and spawns `arch-plan` -> `developer` handoffs without wasted retries, added `preferred_profile_id` sorting in `build_gateway_for_tier()` + `ModelRouter.acquire_client()` forwarding, and marked `_GEMINI_T2_FLASH` as `requires_vision=True`.
 - [x] **Wave 27 (`v0.27.0`) — Persona `devops`, Fail-Closed `ui-audit` & Operational Discovery (`env-discover`):** Added pure `domain/runtime_env.py` (`AuthStepSpec`, `AuditScenarioSpec`, `AuditManifest`, `RuntimeEnvPlan`, `extract_fastapi_routes_from_source`, `verify_server_fingerprint`, `detect_env_example_keys`), `"manage_runtime_env"` action + `"devops"` (`ops-*`) persona preset, `ProjectRuntimeEnv` `expected_fingerprint`/`audit_manifest_path`, Tier 0 `application/env_discovery.py` (`discover_project_runtime_env`, never reading `.env`), fail-closed `PlaywrightVisualAuditAdapter` (no `127.0.0.1:8501` fallback + `fingerprint_fn` pre-capture verification), and `"env-discover"` Tier 0 dispatch in `task_dispatch.py`/`runner.py`. Spec: [`027`](../specs/027-devops-persona-and-env-discovery-spec.md).
 - [x] **Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`):** Added `RuntimeEnvironmentORM` + Alembic `0012_runtime_environments`, `application/env_lifecycle.py` (`allocate_free_port`, `EnvActionResult`, `EnvLifecycleService` with reuse, isolated SQLite, migration/seed secret-stripping & ephemeral password, fingerprint check, `IN_USE` ref-count guard, Windows process-tree kill, and `cleanup_orphaned_envs()`), Tier 0 `env-up`/`env-down` dispatch + `ui-audit` auto-URL resolution, `runner.py`/`model_router.py`/`worker/daemon.py` wiring, `cli/commands_env.py` (`agentdev env list/up/down/cleanup`), and `ui/tabs_workers.py` Active Ephemeral Environments controls. Spec: [`028`](../specs/028-ephemeral-runtime-environments-spec.md).
+- [x] **Wave 29 (`v0.29.0`) — Actor-Authenticated Playwright, Hydration Wait, Route Spec Context & Boot-Failure Handoff:** Added `infrastructure/visual/actor_auth.py` (`resolve_auth_credentials`, `perform_playwright_actor_auth` for `form_login`/`pin_entry`/`header_token` using env var names only, `wait_for_hydration`, `build_route_spec_context` with `ProtectedPathPolicy` + `docs/vault/` blocking, and `authenticated_playwright_capture` with per-actor isolated contexts), wired `audit_manifest`/`playbook_paths` through `VisualAuditPort`, `PlaywrightVisualAuditAdapter`, and `task_dispatch.py`, and added `spawn_boot_failure_handoff()` + `apply_task_failure_handoff()` in `task_dag.py` / `runner.py` to route `env-up` boot failures to `arch-plan`. Spec: [`029`](../specs/029-authenticated-playwright-and-boot-handoff-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
@@ -83,4 +84,4 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 123 source files).
 - `pytest -n auto --cov=agentdev --cov-fail-under=80` — 240 passed in `41.01s` (`86.43%` coverage).
-- `python -m agentdev --version` — `agentdev 0.28.0`.
+- `python -m agentdev --version` — `agentdev 0.29.0`.

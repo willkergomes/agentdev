@@ -10,6 +10,7 @@ from typing import cast
 from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.domain.ports import ToolchainPort, VisualAuditPort
+from agentdev.domain.runtime_env import AuditManifest
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.db.models import TaskORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
@@ -18,7 +19,7 @@ from agentdev.infrastructure.toolchains import PythonToolchainAdapter, Toolchain
 from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
 from .architect_planner import execute_arch_plan, execute_pr_diff_audit
-from .env_discovery import discover_project_runtime_env
+from .env_discovery import _load_audit_manifest, discover_project_runtime_env
 from .env_lifecycle import EnvLifecycleService
 from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
@@ -115,6 +116,18 @@ def execute_task(
         instruction = "\n".join(instr_parts)
         payload = parse_handoff_payload(task.handoff_payload_json)
         is_reaudit = bool(payload.get("is_reaudit"))
+        raw_manifest = payload.get("manifest")
+        audit_manifest = (
+            AuditManifest.from_dict(raw_manifest)
+            if isinstance(raw_manifest, dict)
+            else _load_audit_manifest(worktree, env.audit_manifest_path)
+        )
+        raw_pbs = payload.get("playbook_paths")
+        playbook_paths = (
+            tuple(str(p).strip() for p in raw_pbs if str(p).strip())
+            if isinstance(raw_pbs, list)
+            else ()
+        )
         eff_artifacts = artifacts_dir or (worktree / ".agentdev_ui_artifacts")
         auditor = visual_audit or PlaywrightVisualAuditAdapter()
         outcome = cast(
@@ -128,6 +141,8 @@ def execute_task(
                 instruction=instruction,
                 rules_context=rules_context,
                 dry_run=dry_run,
+                audit_manifest=audit_manifest,
+                playbook_paths=playbook_paths,
             ),
         )
         defects_file = eff_artifacts / "defects.json"
@@ -193,6 +208,7 @@ def execute_task(
         payload.update({
             "env_id": res_up.env_id, "base_url": res_up.base_url, "health_url": res_up.health_url,
             "port": res_up.port, "env_status": res_up.status,
+            **({"log_excerpt": res_up.log_excerpt[:1000]} if res_up.log_excerpt else {}),
         })
         task.handoff_payload_json = json.dumps(payload)
         return ToolchainOutcome(ok=res_up.ok, detail=res_up.detail), 0, "env_up"

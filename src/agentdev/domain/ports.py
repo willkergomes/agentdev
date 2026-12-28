@@ -114,5 +114,7 @@ class VisualAuditPort(Protocol):
         instruction: str = "",
         rules_context: str = "",
         dry_run: bool = False,
+        audit_manifest: Any = None,
+        playbook_paths: Sequence[str] = (),
     ) -> Any:
         """Capture UI viewports, run deterministic & VLM checks, and write report."""

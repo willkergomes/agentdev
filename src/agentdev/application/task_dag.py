@@ -300,6 +300,65 @@ def apply_qa_failure_loopback(
     return halted, msg
 
 
+def spawn_boot_failure_handoff(
+    session: Session, *, task: TaskORM, goal: GoalORM,
+) -> list[int]:
+    """Spawn one deduplicated `architect` `arch-plan` task for an `env-up` boot failure."""
+    existing = list(session.scalars(select(TaskORM).where(TaskORM.goal_id == goal.id)).all())
+    if any(
+        r.task_type.strip().lower() == "arch-plan"
+        and task.id in parse_depends_on(r.depends_on_json)
+        for r in existing
+    ):
+        return []
+    payload = parse_handoff_payload(task.handoff_payload_json)
+    err_detail = _clean(task.blocked_reason or payload.get("detail") or "env-up boot failed", 400)
+    log_excerpt = _clean(payload.get("log_excerpt"), 800)
+    ho = {
+        "source_task_id": task.id, "source_type": "env-up",
+        "error": err_detail, "log_excerpt": log_excerpt, "summary": err_detail,
+    }
+    child_id = _add_child(
+        session, task, goal, "arch-plan", task.target_path or ".",
+        f"Plan fix for env-up boot failure: {err_detail}"[:250], 10, "architect",
+        ho, state=TaskState.READY.value, depends_on=[task.id],
+    )
+    return [child_id]
+
+
+def apply_task_failure_handoff(
+    session: Session, *, task: TaskORM, goal: GoalORM,
+    failure_detail: str = "", tier: int = 0,
+    config: fg.FactoryGuardrailConfig | None = None,
+) -> tuple[bool, str, list[int]]:
+    """Route `qa-verify` and `env-up` task failures to their DAG handoff handlers."""
+    t_type = task.task_type.strip().lower()
+    eff_detail = failure_detail or task.blocked_reason or ""
+    if t_type == "qa-verify":
+        pre_ids = {
+            r.id for r in session.scalars(select(TaskORM).where(TaskORM.goal_id == goal.id)).all()
+        }
+        halted, msg = apply_qa_failure_loopback(
+            session, task=task, goal=goal, failure_detail=eff_detail, tier=tier, config=config
+        )
+        new_ids = [
+            r.id for r in session.scalars(select(TaskORM).where(TaskORM.goal_id == goal.id)).all()
+            if r.id not in pre_ids
+        ]
+        return halted, msg, new_ids
+    if t_type == "env-up":
+        task.state, task.current_tier = TaskState.FAILED.value, tier
+        task.blocked_reason = (eff_detail or "env-up boot failed.")[:2000]
+        task.finished_at = datetime.now(UTC)
+        ids = spawn_boot_failure_handoff(session, task=task, goal=goal)
+        msg = (
+            f"Spawned architect arch-plan #{ids[0]} for env-up boot failure." if ids
+            else "env-up boot failure recorded (arch-plan handoff already present)."
+        )
+        return False, msg, ids
+    return False, "", []
+
+
 def run_post_task_handoffs(
     session: Session, *, task: TaskORM, goal: GoalORM,
     config: fg.FactoryGuardrailConfig | None = None,
@@ -331,14 +390,8 @@ def run_post_task_handoffs(
         )
         if not has_diff_audit:
             affected.append(_add_child(
-                session,
-                task,
-                goal,
-                "pr-diff-audit",
-                task.target_path or ".",
-                "Audit PR diff against base branch",
-                20,
-                "architect",
+                session, task, goal, "pr-diff-audit", task.target_path or ".",
+                "Audit PR diff against base branch", 20, "architect",
                 {"source_task_id": task.id, "source_type": "qa-verify"},
             ))
         has_prior_ui_audit = any(
@@ -353,19 +406,9 @@ def run_post_task_handoffs(
         )
         if has_prior_ui_audit and not has_reaudit_child:
             affected.append(_add_child(
-                session,
-                task,
-                goal,
-                "ui-audit",
-                "/",
-                "Post-fix UI visual re-audit",
-                25,
+                session, task, goal, "ui-audit", "/", "Post-fix UI visual re-audit", 25,
                 "designer",
-                {
-                    "is_reaudit": True,
-                    "auto_split": False,
-                    "source_task_id": task.id,
-                    "source_type": "qa-verify",
-                },
+                {"is_reaudit": True, "auto_split": False,
+                 "source_task_id": task.id, "source_type": "qa-verify"},
             ))
     return affected

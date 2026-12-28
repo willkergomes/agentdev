@@ -52,7 +52,7 @@ from .reflection_runner import (
 )
 from .task_dag import (
     apply_goal_budget_guard,
-    apply_qa_failure_loopback,
+    apply_task_failure_handoff,
     evaluate_post_exec_guardrails,
     run_post_task_handoffs,
 )
@@ -365,15 +365,15 @@ class SingleWorkerRunner:
                         if spawned:
                             self._log_task(task.id, f"DAG handoff/promoted: {spawned}")
                 else:
-                    if t_type == "qa-verify":
-                        halted, qa_msg = apply_qa_failure_loopback(
+                    if t_type in ("qa-verify", "env-up"):
+                        halted, ho_msg, _ = apply_task_failure_handoff(
                             session, task=task, goal=goal,
                             failure_detail=final_outcome.detail, tier=final_tier,
                         )
                         status_label = "BLOCKED_HUMAN" if halted else "FAILED"
                         tasks_failed += 1
                         consecutive_failures = (consecutive_failures + 1) if halted else 0
-                        self._log_task(task.id, qa_msg, level="WARNING" if halted else "INFO")
+                        self._log_task(task.id, ho_msg, level="WARNING" if halted else "INFO")
                     else:
                         split_ok, split_msg = try_split_failed_task(
                             session, task=task, worktree=worktree,

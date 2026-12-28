@@ -169,7 +169,8 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Alembic `0012_runtime_environments` tracking active ephemeral app instances, ref-counts, PIDs, ports (`18000-18999`), and isolated temp DBs.
 - `env-up` (dynamic free port, ephemeral SQLite + `alembic upgrade head` + seed, health/fingerprint check) and `env-down` (ref-count guard, Windows process-tree kill, temp cleanup) + `WorkerDaemon` orphan GC, `agentdev env` CLI, and UI panel.
 
-## Wave 29 (`v0.29.0`) — Actor-Authenticated Playwright & Spec-Aware VLM Context *(Planned)*
+## Wave 29 (`v0.29.0`) — Actor-Authenticated Playwright & Spec-Aware VLM Context *(Completed)*
+- Spec: [`specs/029-authenticated-playwright-and-boot-handoff-spec.md`](../specs/029-authenticated-playwright-and-boot-handoff-spec.md).
 - Support `form_login` (with CSRF), `pin_entry`, and `header_token` actors in Playwright using env-var-referenced credentials only.
 - Hydration `wait_for_selector`, route-level spec/playbook excerpts in VLM prompts, and automatic boot-failure handoff to `arch-plan`.
 
