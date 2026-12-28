@@ -90,6 +90,7 @@ ROLE_COSMIC_DEFAULTS: dict[str, tuple[str, CosmicScale]] = {
     "doc_specialist": ("doc", CosmicScale.MOON),
     "tester": ("tst", CosmicScale.COMET),
     "qa": ("qa", CosmicScale.BLACK_HOLE),
+    "devops": ("ops", CosmicScale.PLANET),
     "project_user_persona": ("usr", CosmicScale.COMET),
 }
 

@@ -258,7 +258,7 @@ def test_playwright_audit_adapter_offline_paths_and_missing_playwright(
     adapter_missing = PlaywrightVisualAuditAdapter()
     out_missing = adapter_missing.run_audit(
         worktree,
-        runtime_env=ProjectRuntimeEnv(),
+        runtime_env=ProjectRuntimeEnv(health_url="http://127.0.0.1:18001"),
         artifacts_dir=tmp_path / "arts",
         llm=llm,
     )
@@ -325,7 +325,7 @@ def test_playwright_audit_adapter_offline_paths_and_missing_playwright(
     )
     out_crit = adapter_crit.run_audit(
         worktree,
-        runtime_env=ProjectRuntimeEnv(),
+        runtime_env=ProjectRuntimeEnv(health_url="http://127.0.0.1:18001"),
         artifacts_dir=tmp_path / "arts",
         llm=llm,
     )
@@ -352,7 +352,7 @@ def test_playwright_audit_adapter_offline_paths_and_missing_playwright(
     )
     out_js = adapter_js.run_audit(
         worktree,
-        runtime_env=ProjectRuntimeEnv(),
+        runtime_env=ProjectRuntimeEnv(health_url="http://127.0.0.1:18001"),
         artifacts_dir=tmp_path / "arts",
         llm=llm,
     )

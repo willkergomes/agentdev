@@ -18,6 +18,7 @@ from agentdev.infrastructure.toolchains import PythonToolchainAdapter, Toolchain
 from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
 from .architect_planner import execute_arch_plan, execute_pr_diff_audit
+from .env_discovery import discover_project_runtime_env
 from .qa_verifier import execute_qa_verify
 from .task_dag import parse_handoff_payload
 
@@ -55,7 +56,7 @@ def execute_task(
 ) -> tuple[ToolchainOutcome, int, str]:
     """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
-    tier = max(0, int(task.current_tier))
+    tier = max(0, int(task.current_tier or 0))
     if t_type == "ui-audit":
         env = ProjectRuntimeEnv.from_json(runtime_env_json)
         if task.target_path.strip().startswith(("http://", "https://")) and not env.health_url:
@@ -68,6 +69,8 @@ def execute_task(
                 audit_routes=env.audit_routes,
                 viewports=env.viewports,
                 branch_pattern=env.branch_pattern,
+                expected_fingerprint=env.expected_fingerprint,
+                audit_manifest_path=env.audit_manifest_path,
             )
         sym = (task.target_symbol or "").strip()
         sym_is_md = sym.lower().endswith(".md")
@@ -121,6 +124,14 @@ def execute_task(
                 llm_results=outcome.llm_results,
             )
         return outcome, max(1, tier), "visual_audit"
+
+    if t_type == "env-discover":
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        outcome, plan_dict = discover_project_runtime_env(
+            worktree, runtime_env_json=runtime_env_json
+        )
+        task.handoff_payload_json = json.dumps({**payload, **plan_dict})
+        return outcome, 0, "env_discover"
 
     if t_type == "arch-plan":
         payload = parse_handoff_payload(task.handoff_payload_json)

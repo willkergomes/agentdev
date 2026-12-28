@@ -17,6 +17,7 @@ VALID_ROLE_ACTIONS: tuple[str, ...] = (
     "write_tests",
     "run_gates",
     "commit_worktree",
+    "manage_runtime_env",
 )
 VALID_SKILL_SOURCES: tuple[str, ...] = ("project", "global", "builtin")
 _READ_ONLY_ACTIONS: tuple[str, ...] = ("read_repo", "plan_goals", "draft_spec", "council_vote")
@@ -246,6 +247,22 @@ BUILTIN_PERSONA_PRESETS: dict[str, PersonaProfile] = {
         default_llm_chain=("local-llama", "gemini-t2-lite"),
         max_tier=2,
         council_seat="CONSUMER",
+    ),
+    "devops": PersonaProfile(
+        role_id="devops",
+        short_prefix="ops",
+        display_name="DevOps & Runtime Engineer",
+        cosmic_scale=CosmicScale.PLANET,
+        mission=(
+            "Discover project runtime topology, manage ephemeral environments, "
+            "and verify health/fingerprints."
+        ),
+        allowed_actions=("read_repo", "manage_runtime_env", "run_gates", "council_vote"),
+        allowed_task_types=("context", "env-discover", "env-up", "env-down"),
+        suggested_skills=("env-lifecycle-ops",),
+        default_llm_chain=("local-llama", "gemini-t2-lite"),
+        max_tier=2,
+        council_seat="MAINTAINER",
     ),
 }
 

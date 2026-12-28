@@ -158,6 +158,24 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Idempotent `GhCliPullRequestAdapter.post_pr_comment()` with HTML marker (`APPROVED_READY_FOR_MERGE` awaits human merge; bounded loopback on `REQUEST_CHANGES`).
 - CLI (`agentdev pr review`, `agentdev pr pipeline`) and UI trigger card in `Deliberate -> Sessions`.
 
+## Wave 27 (`v0.27.0`) — Persona `devops`, Fail-Closed `ui-audit` & Operational Discovery *(Completed)*
+- Spec: [`specs/027-devops-persona-and-env-discovery-spec.md`](../specs/027-devops-persona-and-env-discovery-spec.md).
+- New `devops` (`ops-*`) persona with `manage_runtime_env` Least-Privilege action (`env-discover`, `env-up`, `env-down`, `context`).
+- Fail-closed `ui-audit`: removes hardcoded `127.0.0.1:8501` fallback and enforces `expected_fingerprint` server-identity verification before screenshot capture.
+- Pure `domain/runtime_env.py` + Tier 0 `application/env_discovery.py` discovering framework, entrypoint, migrations, seeds, routes, `.env.example` keys, playbooks, and optional `.agents/audit_manifest.json` (never reads `.env`).
+
+## Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`) *(Planned)*
+- Alembic `0012_runtime_environments` tracking active ephemeral app instances, ref-counts, PIDs, ports (`18000-18999`), and isolated temp DBs.
+- `env-up` (dynamic free port, ephemeral SQLite + `alembic upgrade head` + seed, health/fingerprint check) and `env-down` (ref-count guard, Windows process-tree kill, temp cleanup) + `WorkerDaemon` orphan GC, `agentdev env` CLI, and UI panel.
+
+## Wave 29 (`v0.29.0`) — Actor-Authenticated Playwright & Spec-Aware VLM Context *(Planned)*
+- Support `form_login` (with CSRF), `pin_entry`, and `header_token` actors in Playwright using env-var-referenced credentials only.
+- Hydration `wait_for_selector`, route-level spec/playbook excerpts in VLM prompts, and automatic boot-failure handoff to `arch-plan`.
+
+## Wave 30 (`v0.30.0`) — Full `ui-to-pr` Factory Pipeline with `env-up`/`env-down` & `wenna-web` E2E *(Planned)*
+- Complete pipeline: `env-discover -> env-up -> ui-audit -> arch-plan -> dev -> qa-verify -> designer re-audit -> pr-council -> env-down`.
+- `devops` council seat and verified end-to-end run against `wenna-web`.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

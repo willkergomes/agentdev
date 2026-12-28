@@ -56,8 +56,8 @@ def test_cosmic_worker_id_scale_and_collision_avoidance() -> None:
 def test_personas_validation_and_effective_llm_chain() -> None:
     ids = list_persona_preset_ids()
     assert "ceo" in ids and "architect" in ids and "doc_specialist" in ids
-    assert "designer" in ids
-    assert len(BUILTIN_PERSONA_PRESETS) == 12
+    assert "designer" in ids and "devops" in ids
+    assert len(BUILTIN_PERSONA_PRESETS) == 13
 
     arch = get_persona_preset("architect")
     dev = get_persona_preset("developer")
@@ -181,7 +181,7 @@ def test_persona_repository_cache_and_advisor(tmp_path: Path) -> None:
             repo = PersonaProfileRepository(session)
             seeded = repo.seed_builtin_presets()
             session.commit()
-            assert len(seeded) == 12
+            assert len(seeded) == 13
 
             first = PersonaProfileCache.get_profiles(session)
             second = PersonaProfileCache.get_profiles(session)

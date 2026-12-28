@@ -23,6 +23,8 @@ class ProjectRuntimeEnv:
     audit_routes: tuple[str, ...] = DEFAULT_AUDIT_ROUTES
     viewports: tuple[tuple[int, int], ...] = DEFAULT_AUDIT_VIEWPORTS
     branch_pattern: str = ""
+    expected_fingerprint: str = ""
+    audit_manifest_path: str = ""
 
     def __post_init__(self) -> None:
         runner = self.command_runner.strip().lower()
@@ -38,6 +40,8 @@ class ProjectRuntimeEnv:
             "test_cmd": self.test_cmd, "audit_routes": list(self.audit_routes),
             "viewports": [[w, h] for w, h in self.viewports],
             "branch_pattern": self.branch_pattern,
+            "expected_fingerprint": self.expected_fingerprint,
+            "audit_manifest_path": self.audit_manifest_path,
         }
 
     def to_json(self) -> str:
@@ -60,7 +64,7 @@ class ProjectRuntimeEnv:
             return str(data.get(k) or "").strip()
         return cls(str(data.get("command_runner") or "local"), _s("docker_image"),
                    _s("dev_server_cmd"), _s("health_url"), _s("test_cmd"), routes, vps,
-                   _s("branch_pattern"))
+                   _s("branch_pattern"), _s("expected_fingerprint"), _s("audit_manifest_path"))
 
     @classmethod
     def from_json(cls, raw: str | None) -> ProjectRuntimeEnv:

@@ -260,7 +260,7 @@ def resolve_attempt_llm_client(
 ) -> tuple[LlamaServerClient | None, int | None, str | None]:
     """Acquire a routed LLM client for a non-Tier0 task when a profile resolves."""
     t_type = task.task_type.strip().lower()
-    if model_router is None or t_type in ("lint-fix", "context"):
+    if model_router is None or t_type in ("lint-fix", "context", "env-discover"):
         return None, None, None
     profile = resolve_task_profile(
         session, task, goal, worker_role_id=worker_role_id, project_max_tier=project_max_tier,

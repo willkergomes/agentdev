@@ -155,6 +155,8 @@ def cmd_project_set_env(args: argparse.Namespace) -> int:
                 health_url=args.health_url if args.health_url is not None else cur.health_url,
                 test_cmd=args.test_cmd if args.test_cmd is not None else cur.test_cmd,
                 audit_routes=routes, viewports=cur.viewports, branch_pattern=b_pat,
+                expected_fingerprint=cur.expected_fingerprint,
+                audit_manifest_path=cur.audit_manifest_path,
             )
             repo.update_runtime_env(args.slug, env)
             session.commit()

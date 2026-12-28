@@ -17,6 +17,7 @@ from urllib.parse import urljoin
 import httpx
 
 from agentdev.domain.policies import ProtectedPathPolicy
+from agentdev.domain.runtime_env import verify_server_fingerprint
 from agentdev.domain.visual_audit import (
     ProjectRuntimeEnv,
     VisualAuditReport,
@@ -39,6 +40,7 @@ CaptureFn = Callable[
 VisionFn = Callable[..., VisionInvocationResult]
 PopenFn = Callable[..., Any]
 HealthFn = Callable[[str], bool]
+FingerprintFn = Callable[[str], tuple[str, dict[str, str]]]
 
 _SYSTEM_VISION_PROMPT = (
     "You are a senior QA & UI/UX engineer auditing live web screenshots. "
@@ -161,6 +163,11 @@ def _default_health_check(url: str) -> bool:
         return False
 
 
+def _default_fingerprint_fetch(url: str) -> tuple[str, dict[str, str]]:
+    resp = httpx.get(url, timeout=5.0, follow_redirects=True)
+    return resp.text, dict(resp.headers)
+
+
 def _stop_process(proc: Any) -> None:
     if proc is None:
         return
@@ -240,6 +247,7 @@ class PlaywrightVisualAuditAdapter:
         vision_fn: VisionFn | None = None,
         popen_fn: PopenFn | None = None,
         health_fn: HealthFn | None = None,
+        fingerprint_fn: FingerprintFn | None = None,
         path_policy: ProtectedPathPolicy | None = None,
         server_boot_timeout_seconds: float = 15.0,
     ) -> None:
@@ -247,6 +255,7 @@ class PlaywrightVisualAuditAdapter:
         self._vision_fn = vision_fn or invoke_vision_chat
         self._popen_fn = popen_fn or subprocess.Popen
         self._health_fn = health_fn or _default_health_check
+        self._fingerprint_fn = fingerprint_fn or _default_fingerprint_fetch
         self._policy = path_policy or ProtectedPathPolicy()
         self._boot_timeout = max(0.5, server_boot_timeout_seconds)
 
@@ -283,7 +292,16 @@ class PlaywrightVisualAuditAdapter:
         except ValueError as exc:
             return ToolchainOutcome(ok=False, detail=str(exc))
 
-        target_url = runtime_env.health_url.strip() or "http://127.0.0.1:8501"
+        target_url = runtime_env.health_url.strip()
+        if not target_url:
+            return ToolchainOutcome(
+                ok=False,
+                detail=(
+                    "ui-audit blocked: missing health_url in ProjectRuntimeEnv "
+                    "(refusing to fall back to port 8501). Run env-discover/env-up "
+                    "or configure `agentdev project set-env --health-url ...`."
+                ),
+            )
         routes, viewports = runtime_env.audit_routes, runtime_env.viewports
         if dry_run:
             msg = f"Dry-run validated ui-audit for {target_url} ({len(routes)}x{len(viewports)})."
@@ -296,6 +314,23 @@ class PlaywrightVisualAuditAdapter:
                 proc, boot_err = self._boot_dev_server(worktree, runtime_env, target_url)
                 if boot_err:
                     return ToolchainOutcome(ok=False, detail=boot_err)
+            expected_fp = runtime_env.expected_fingerprint.strip()
+            if expected_fp:
+                try:
+                    fp_body, fp_headers = self._fingerprint_fn(target_url)
+                except Exception as exc:
+                    return ToolchainOutcome(
+                        ok=False,
+                        detail=f"Server fingerprint check failed at {target_url}: {exc}",
+                    )
+                if not verify_server_fingerprint(fp_body, fp_headers, expected_fp):
+                    return ToolchainOutcome(
+                        ok=False,
+                        detail=(
+                            f"Server fingerprint mismatch at {target_url}: "
+                            f"expected '{expected_fp}' (wrong app running?)."
+                        ),
+                    )
             try:
                 captures = tuple(self._capture_fn(target_url, routes, viewports, artifacts_dir))
             except ImportError as exc:

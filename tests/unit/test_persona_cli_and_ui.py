@@ -34,7 +34,7 @@ def test_persona_cli_lifecycle(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "no persona profiles configured" in capsys.readouterr().out
 
     assert main(["persona", "seed", "--home", str(home)]) == 0
-    assert "Seeded 12" in capsys.readouterr().out
+    assert "Seeded 13" in capsys.readouterr().out
 
     assert main(["persona", "show", "architect", "--home", str(home)]) == 0
     show_out = capsys.readouterr().out
