@@ -20,6 +20,7 @@ class TaskState(StrEnum):
     """Explicit lifecycle states for a task or subtask."""
 
     PLANNED = "PLANNED"
+    WAITING_DEPS = "WAITING_DEPS"
     READY = "READY"
     CLAIMED = "CLAIMED"
     TIER0_DETERMINISTIC = "TIER0_DETERMINISTIC"

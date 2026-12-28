@@ -141,10 +141,11 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - New `designer` (`ui_ux_designer`) persona preset, `ProjectRuntimeEnv.branch_pattern` support (falling back to `agentdev/...` while blocking protected branches), and `CF_AI_GATEWAY_TOKEN` env sanitization.
 - Hybrid worker role routing (dedicated `--role X` filter or polymorphic `--role auto` adopting task role/skill/LLM chain).
 
-## Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails *(Planned)*
-- Alembic migration adding `depends_on_json` and `handoff_payload_json` on `TaskORM` (`WAITING_DEPS` -> `READY` release on dependency completion inside the shared Goal branch).
+## Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails *(Completed)*
+- Spec: [`specs/024-task-dag-arch-plan-and-guardrails-spec.md`](../specs/024-task-dag-arch-plan-and-guardrails-spec.md).
+- Alembic `0011_task_dag_and_guardrails` adding `depends_on_json`, `handoff_payload_json`, and `review_cycle` on `tasks` plus `max_review_cycles` on `goals` (`WAITING_DEPS` -> `READY` release on dependency completion inside the shared Goal branch).
 - Post-`ui-audit` defect auto-split creating `arch-plan` subtasks for `architect`, which emits bounded `bugfix`/`refactor`/`coverage-tests` tasks for `developer`.
-- Hard factory guardrails (`max_review_cycles=2`, loop/repeat-error detection, per-goal token/cost caps).
+- Hard pure-domain factory guardrails (`domain/factory_guardrails.py`: `max_review_cycles=2`, defect fingerprint dedup/cap, blast radius, no-op code task, persona write guard, per-goal budget guard).
 
 ## Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit *(Planned)*
 - New `qa-verify` executor syncing/checking out the exact PR branch with clean-tree & divergence guards, running project gates (`ruff`, `pytest`, `ProjectRuntimeEnv.test_cmd`), and writing `GateRunORM` + handoff payload.

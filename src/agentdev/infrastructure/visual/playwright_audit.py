@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import subprocess
 import time
@@ -146,6 +147,24 @@ def _write_report(report_path: Path, report: VisualAuditReport) -> None:
     report_path.write_text(render_visual_audit_markdown(report), encoding="utf-8", newline="\n")
 
 
+def _write_defects_json(artifacts_dir: Path, report: VisualAuditReport) -> None:
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "target_url": report.target_url,
+        "passed": report.passed,
+        "defects": [
+            {
+                "severity": d.severity, "title": d.title, "detail": d.detail,
+                "route": d.route, "viewport": d.viewport, "selector": d.selector,
+            }
+            for d in report.defects
+        ],
+    }
+    (artifacts_dir / "defects.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n"
+    )
+
+
 class PlaywrightVisualAuditAdapter:
     """Executes `ui-audit` tasks with deterministic runtime gates + VLM visual inspection."""
 
@@ -225,6 +244,7 @@ class PlaywrightVisualAuditAdapter:
                     report_path, False,
                 )
                 _write_report(report_path, report)
+                _write_defects_json(artifacts_dir, report)
                 return ToolchainOutcome(
                     ok=False,
                     detail=f"Tier 0 visual gate critical failure ({len(det_defects)} finding(s)).",
@@ -269,6 +289,7 @@ class PlaywrightVisualAuditAdapter:
                 f"Audited {len(captures)} viewport(s) with {vres.model}.", report_path, passed,
             )
             _write_report(report_path, report)
+            _write_defects_json(artifacts_dir, report)
             status = "PASS" if passed else "CRITICAL DEFECTS"
             msg = f"Visual audit {status}: wrote {output_rel} ({len(all_defects)} finding(s))."
             return ToolchainOutcome(

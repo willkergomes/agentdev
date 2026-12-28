@@ -108,6 +108,16 @@ _AFFINITY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("affinity_profile_id", "VARCHAR(128)"),
 )
 
+_GOAL_GUARDRAIL_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("max_review_cycles", "INTEGER NOT NULL DEFAULT 2"),
+)
+
+_TASK_DAG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("depends_on_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("handoff_payload_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("review_cycle", "INTEGER NOT NULL DEFAULT 0"),
+)
+
 
 def _ensure_table_columns(
     engine: Engine,
@@ -140,5 +150,7 @@ def init_database(db_path: Path) -> Engine:
     _ensure_table_columns(engine, "workers", _WORKER_ROLE_COLUMNS)
     _ensure_table_columns(engine, "llm_profiles", _LLM_PROFILE_RUNTIME_COLUMNS)
     _ensure_table_columns(engine, "goals", _AFFINITY_COLUMNS)
+    _ensure_table_columns(engine, "goals", _GOAL_GUARDRAIL_COLUMNS)
     _ensure_table_columns(engine, "tasks", _AFFINITY_COLUMNS)
+    _ensure_table_columns(engine, "tasks", _TASK_DAG_COLUMNS)
     return engine

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import cast
 
@@ -11,6 +12,9 @@ from agentdev.infrastructure.db.models import TaskORM
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
 from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
+
+from .architect_planner import execute_arch_plan
+from .task_dag import parse_handoff_payload
 
 
 def execute_task(
@@ -62,7 +66,33 @@ def execute_task(
                 dry_run=dry_run,
             ),
         )
+        defects_file = eff_artifacts / "defects.json"
+        if defects_file.is_file():
+            try:
+                loaded = json.loads(defects_file.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("defects"), list):
+                    payload = parse_handoff_payload(task.handoff_payload_json)
+                    payload["defects"] = loaded["defects"]
+                    task.handoff_payload_json = json.dumps(payload)
+            except (OSError, json.JSONDecodeError):
+                pass
         return outcome, max(1, tier), "visual_audit"
+
+    if t_type == "arch-plan":
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        base_instr = task.target_symbol or f"Plan fix for {task.target_path}"
+        instr = f"{base_instr}\n{retry_feedback.strip()}" if retry_feedback.strip() else base_instr
+        outcome, plan = execute_arch_plan(
+            worktree,
+            task_instruction=instr,
+            handoff_payload=payload,
+            llm=llm,
+            rules_context=rules_context,
+            dry_run=dry_run,
+        )
+        merged = {**payload, **plan}
+        task.handoff_payload_json = json.dumps(merged)
+        return outcome, max(1, tier), "arch_plan"
 
     if not isinstance(toolchain, PythonToolchainAdapter) and not hasattr(toolchain, "run_context"):
         return (

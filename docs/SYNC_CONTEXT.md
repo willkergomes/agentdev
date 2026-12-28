@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.23.0` (Project Rules Injection, Persona `designer`, Role Routing & Branch Naming)
+- **Version:** `0.24.0` (Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -65,11 +65,14 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 21 (`v0.21.0`) — Cloudflare AI Gateway & Expanded LLM Presets:** Transparent per-provider Cloudflare AI Gateway routing (`gemini` text/vision, `groq`, `openrouter`, `openai`) + unified `/compat` BYOK endpoint (`cf-gateway://compat`), anti-SSRF `cf-aig-authorization` guard (`gateway.ai.cloudflare.com` only), Vision `extra_headers` forwarding, 3 new presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`, 6 total), zero DB migrations, and CLI/UI routing status observability. Spec: [`021`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
 - [x] **Wave 22 (`v0.22.0`) — Branch & Worktree Lease Locks + Prompt Governance:** Pure `domain/locks.py`, `BranchLockORM` + Alembic `0010_branch_locks`, hybrid `BranchLockService` (SQLite WAL + `.locks/<slug>.lock.json` sidecar), `SingleWorkerRunner` acquire/renew/release, `DeliveryLifecycleService` `LOCKED_BY_WORKER` guards & short push lease, affinity scheduler skip, `unlock_worker` lock cleanup, CLI (`agentdev pr locks/unlock` + `cmd_pr`), UI Active Branch & Worktree Locks table + guarded `Release Lock`, and `.agents/prompts/wave-21/22` archiving. Spec: [`022`](../specs/022-branch-worktree-locks-spec.md).
 - [x] **Wave 23 (`v0.23.0`) — Project Rules Injection, Persona `designer`, Hybrid Role Routing & Project Branch Naming:** Read-only `ProjectRulesLoader` (`AGENTS.md` `utf-8-sig` + `SkillLoader`), `designer` (`ux-*`) persona preset, `ProjectRuntimeEnv.branch_pattern` + `--branch-pattern` CLI + `build_branch_name()` template/protected-branch fallback, `CF_AI_GATEWAY_TOKEN` env sanitization, `rules_context` forwarding across toolchains/planner/visual audit/runner, and polymorphic (`auto`) vs dedicated `worker_role_id` routing + `resolve_effective_llm_chain()` fallback in `ModelRouter`/`WorkerDaemon`. Spec: [`023`](../specs/023-project-rules-designer-and-role-routing-spec.md).
+- [x] **Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails:** Pure `domain/factory_guardrails.py` (`99%` cov), `TaskState.WAITING_DEPS`, `"arch-plan"` on `architect`, Alembic `0011_task_dag_and_guardrails` (`depends_on_json`, `handoff_payload_json`, `review_cycle`, `max_review_cycles`), `application/task_dag.py` (`promote_ready_dependent_tasks`, `spawn_visual_defect_handoffs` with fingerprint dedup/cap, `spawn_arch_plan_dev_tasks`, `evaluate_post_exec_guardrails`, `run_post_task_handoffs`), `application/architect_planner.py`, and `task_dispatch.py`/`runner.py` integration. Spec: [`024`](../specs/024-task-dag-arch-plan-and-guardrails-spec.md).
+- [ ] **Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit *(Planned)*:** Execute project gates on the exact PR branch with clean-tree/divergence guards, loopback to `developer` on failure (within `max_review_cycles`), and release post-QA `designer`/`architect` review tasks.
+- [ ] **Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments *(Planned)*:** `PR Review Council` persisted to `council_messages`, `GhCliPullRequestAdapter.post_pr_comment()`, and `ui-to-pr` factory pipeline preset.
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 110 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 189 passed (`85.11%` coverage).
-- `python -m agentdev --version` — `agentdev 0.22.0`.
+- `mypy src` — passed (strict mode, 0 issues in 114 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 202 passed in `41.21s` (`85.54%` coverage).
+- `python -m agentdev --version` — `agentdev 0.24.0`.

@@ -50,6 +50,11 @@ from .reflection_runner import (
     try_split_failed_task,
     update_worker_heartbeat,
 )
+from .task_dag import (
+    apply_goal_budget_guard,
+    evaluate_post_exec_guardrails,
+    run_post_task_handoffs,
+)
 from .task_dispatch import execute_task as _execute_task
 
 
@@ -93,30 +98,21 @@ class SingleWorkerRunner:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
         self._locks = BranchLockService(session_factory, worktrees_root=worktrees_root)
-        self._llm = llm_client or LlamaServerClient()
-        self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
-        self._limits = limits or RunLimits()
-        self._python_executable = python_executable
+        self._llm, self._pr_adapter = llm_client or LlamaServerClient(), pr_adapter or GhCliPullRequestAdapter()  # noqa: E501
+        self._limits, self._python_executable = limits or RunLimits(), python_executable
         self._logger = logger or (ExecutionLogger(logs_dir) if logs_dir is not None else None)
-        self._worker_id = worker_id
-        self._cooldown_seconds = max(0.0, cooldown_seconds)
+        self._worker_id, self._cooldown_seconds = worker_id, max(0.0, cooldown_seconds)
         self._model_router = model_router
         self._max_batch_per_model = max(1, max_batch_per_model)
-        self._starvation_minutes = max(1, starvation_minutes)
-        self._role_id = role_id
+        self._starvation_minutes, self._role_id = max(1, starvation_minutes), role_id
 
     def _next_task(
-        self,
-        session: Session,
-        goal_id: int,
-        *,
-        last_profile_id: str | None,
-        consecutive_same_profile: int,
+        self, session: Session, goal_id: int, *,
+        last_profile_id: str | None, consecutive_same_profile: int,
     ) -> TaskORM | None:
         resident = (
             self._model_router.runtime_manager.current_profile_id()
-            if self._model_router is not None
-            else None
+            if self._model_router is not None else None
         ) or last_profile_id
         return select_next_ready_task_with_affinity(
             session, goal_id, resident_profile_id=resident,
@@ -205,11 +201,7 @@ class SingleWorkerRunner:
             max_minutes = min(goal.max_wall_minutes, self._limits.max_wall_minutes)
             start_mono = time.monotonic()
 
-            executed_count = 0
-            tasks_ok = 0
-            tasks_failed = 0
-            commits_count = 0
-            consecutive_failures = 0
+            executed_count = tasks_ok = tasks_failed = commits_count = consecutive_failures = 0
             stop_reason: str | None = None
             task_rows: list[dict[str, Any]] = []
             last_profile_id: str | None = None
@@ -217,9 +209,7 @@ class SingleWorkerRunner:
 
             while True:
                 task = self._next_task(
-                    session,
-                    goal.id,
-                    last_profile_id=last_profile_id,
+                    session, goal.id, last_profile_id=last_profile_id,
                     consecutive_same_profile=consecutive_same_profile,
                 )
                 if task is None:
@@ -230,6 +220,15 @@ class SingleWorkerRunner:
                 elapsed_min = (time.monotonic() - start_mono) / 60.0
                 if elapsed_min >= max_minutes:
                     stop_reason = f"Reached max_wall_minutes limit ({max_minutes}m)."
+                    break
+                b_err = apply_goal_budget_guard(
+                    session, goal=goal, task=task,
+                    runner_cap_micro_usd=self._limits.max_cost_micro_usd,
+                )
+                if b_err:
+                    stop_reason = b_err
+                    self._log_task(task.id, b_err, level="WARNING")
+                    session.commit()
                     break
                 if executed_count > 0 and self._cooldown_seconds > 0:
                     time.sleep(self._cooldown_seconds)
@@ -328,32 +327,48 @@ class SingleWorkerRunner:
                         break
                     retry_feedback = f"\nPrevious verifier error to fix:\n{outcome.detail[:1000]}"
 
-                detail = final_outcome.detail
+                detail, status_label = final_outcome.detail, "FAILED"
                 if final_outcome.ok:
-                    if not dry_run and final_outcome.changed_paths:
-                        msg = build_conventional_commit(
-                            task.task_type,
-                            project.slug,
-                            f"{task.task_type} on {task.target_path}",
+                    guard_v = evaluate_post_exec_guardrails(
+                        task=task, goal=goal, changed_paths=final_outcome.changed_paths,
+                        diff_lines=diff_lines, dry_run=dry_run, worker_role_id=self._role_id,
+                    )
+                    if guard_v is not None:
+                        is_blk = guard_v.action == "BLOCK_HUMAN"
+                        task.state = (
+                            TaskState.BLOCKED_HUMAN.value if is_blk else TaskState.FAILED.value
                         )
-                        sha = self._worktrees.commit_changes(
-                            worktree, final_outcome.changed_paths, msg
+                        task.current_tier, task.blocked_reason = final_tier, guard_v.detail[:2000]
+                        task.finished_at, detail = datetime.now(UTC), guard_v.detail
+                        status_label = "BLOCKED_HUMAN" if is_blk else "FAILED"
+                        tasks_failed += 1
+                        if not is_blk:
+                            consecutive_failures += 1
+                        self._log_task(
+                            task.id, f"{guard_v.code}: {guard_v.detail}", level="WARNING"
                         )
-                        if sha is not None:
-                            task.commit_sha = sha
-                            commits_count += 1
-                            detail = f"{sha} — {final_outcome.detail}"
-                            self._log_task(task.id, f"Committed {sha} ({msg})")
-                    task.state = TaskState.SUCCEEDED.value
-                    task.current_tier = final_tier
-                    task.finished_at = datetime.now(UTC)
-                    tasks_ok += 1
-                    consecutive_failures = 0
+                    else:
+                        if not dry_run and final_outcome.changed_paths:
+                            msg = build_conventional_commit(
+                                task.task_type, project.slug,
+                                f"{task.task_type} on {task.target_path}",
+                            )
+                            sha = self._worktrees.commit_changes(
+                                worktree, final_outcome.changed_paths, msg
+                            )
+                            if sha is not None:
+                                task.commit_sha, commits_count = sha, commits_count + 1
+                                detail = f"{sha} — {final_outcome.detail}"
+                                self._log_task(task.id, f"Committed {sha} ({msg})")
+                        task.state, task.current_tier = TaskState.SUCCEEDED.value, final_tier
+                        task.finished_at, status_label = datetime.now(UTC), "OK"
+                        tasks_ok, consecutive_failures = tasks_ok + 1, 0
+                        spawned = run_post_task_handoffs(session, task=task, goal=goal)
+                        if spawned:
+                            self._log_task(task.id, f"DAG handoff/promoted: {spawned}")
                 else:
                     split_ok, split_msg = try_split_failed_task(
-                        session,
-                        task=task,
-                        worktree=worktree,
+                        session, task=task, worktree=worktree,
                         max_subtask_depth=self._limits.max_subtask_depth,
                     )
                     if split_ok:
@@ -361,18 +376,16 @@ class SingleWorkerRunner:
                         update_worker_heartbeat(session, self._worker_id, active_task_id=None)
                         session.commit()
                         continue
-                    task.state = TaskState.FAILED.value
-                    task.current_tier = final_tier
+                    task.state, task.current_tier = TaskState.FAILED.value, final_tier
                     task.blocked_reason = final_outcome.detail[:2000]
                     task.finished_at = datetime.now(UTC)
-                    tasks_failed += 1
-                    consecutive_failures += 1
+                    tasks_failed, consecutive_failures = tasks_failed + 1, consecutive_failures + 1
 
                 rollup_parent_subtasks(session, task.parent_task_id)
                 update_worker_heartbeat(session, self._worker_id, active_task_id=None)
                 task_rows.append({
                     "id": f"T-{task.id}", "type": task.task_type, "target": task.target_path,
-                    "status": "OK" if final_outcome.ok else "FAILED", "detail": detail,
+                    "status": status_label, "detail": detail,
                 })
                 session.commit()
 
@@ -402,23 +415,15 @@ class SingleWorkerRunner:
                         self._worktrees.push_branch(worktree, branch)
                         pushed = True
                         pr_body = build_draft_pr_body(
-                            group_slug=goal.branch_group_slug,
-                            branch=branch,
-                            base_branch=goal.base_branch,
-                            commits_count=ahead,
-                            task_rows=task_rows,
+                            group_slug=goal.branch_group_slug, branch=branch,
+                            base_branch=goal.base_branch, commits_count=ahead, task_rows=task_rows,
                         )
                         pr_url, pr_mode = self._pr_adapter.create_or_get_draft_pr(
-                            worktree,
-                            branch=branch,
-                            base_branch=goal.base_branch,
-                            title=f"chore(agentdev): {goal.title}",
-                            body=pr_body,
+                            worktree, branch=branch, base_branch=goal.base_branch,
+                            title=f"chore(agentdev): {goal.title}", body=pr_body,
                         )
-                        delivery.pushed = True
-                        delivery.pr_url = pr_url
-                        delivery.pr_mode = pr_mode
-                        delivery.status = "PR_OPEN"
+                        delivery.pushed, delivery.pr_url = True, pr_url
+                        delivery.pr_mode, delivery.status = pr_mode, "PR_OPEN"
                     except Exception as exc:
                         delivery.status = "PUSH_FAILED"
                         self._log_task(0, f"Push/PR failed for {branch}: {exc}")
@@ -427,11 +432,7 @@ class SingleWorkerRunner:
             all_tasks = task_repo.list_by_goal(goal.id)
             if any(t.state == TaskState.BLOCKED_HUMAN.value for t in all_tasks):
                 goal.status = "BLOCKED_HUMAN"
-            elif (
-                all_tasks
-                and all(t.state == TaskState.SUCCEEDED.value for t in all_tasks)
-                and stop_reason is None
-            ):
+            elif all_tasks and all(t.state == TaskState.SUCCEEDED.value for t in all_tasks) and stop_reason is None:  # noqa: E501
                 goal.status = "SUCCEEDED"
             else:
                 goal.status = "FAILED"
