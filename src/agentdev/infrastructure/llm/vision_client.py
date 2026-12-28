@@ -107,9 +107,12 @@ def invoke_vision_chat(
         resp = client.post(endpoint, json=payload, headers=headers, timeout=timeout_seconds)
         latency_ms = int((time.monotonic() - t0) * 1000)
         if resp.status_code >= 400:
+            err = (
+                f"Vision HTTP {resp.status_code} "
+                f"(model={model}, url={endpoint}): {resp.text[:250]}"
+            )
             return VisionInvocationResult(
-                False, "", model, latency_ms=latency_ms, redactions_count=redactions,
-                error=f"HTTP {resp.status_code}: {resp.text[:300]}",
+                False, "", model, latency_ms=latency_ms, redactions_count=redactions, error=err,
             )
         data = resp.json()
         choices = data.get("choices") or []
@@ -123,7 +126,8 @@ def invoke_vision_chat(
     except Exception as exc:
         return VisionInvocationResult(
             False, "", model, latency_ms=int((time.monotonic() - t0) * 1000),
-            redactions_count=redactions, error=str(exc),
+            redactions_count=redactions,
+            error=f"Vision LLM error (model={model}, url={endpoint}): {exc}",
         )
     finally:
         if owns_client:

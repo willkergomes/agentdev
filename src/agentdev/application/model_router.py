@@ -110,16 +110,11 @@ def select_ready_goal_ids_with_affinity(
         )
         if (goal.project_id, branch) in locked_branches:
             continue
-        ready_tasks = list(
-            session.scalars(
-                select(TaskORM)
-                .where(
-                    TaskORM.goal_id == goal.id,
-                    TaskORM.state == TaskState.READY.value,
-                )
-                .order_by(TaskORM.priority.asc(), TaskORM.id.asc())
-            ).all()
-        )
+        ready_tasks = list(session.scalars(
+            select(TaskORM)
+            .where(TaskORM.goal_id == goal.id, TaskORM.state == TaskState.READY.value)
+            .order_by(TaskORM.priority.asc(), TaskORM.id.asc())
+        ).all())
         ready_task = next(
             (t for t in ready_tasks if _is_task_eligible_for_role(t, worker_role_id)),
             None,
@@ -131,16 +126,11 @@ def select_ready_goal_ids_with_affinity(
             created = created.replace(tzinfo=UTC)
         age_min = max(0.0, (current_time - created).total_seconds() / 60.0)
         affinity = ready_task.affinity_profile_id or goal.affinity_profile_id
-        candidates.append(
-            AffinityCandidate(
-                item_id=goal.id,
-                project_id=goal.project_id,
-                effective_tier=_effective_goal_tier(ready_task),
-                affinity_profile_id=affinity,
-                priority=int(ready_task.priority),
-                age_minutes=age_min,
-            )
-        )
+        candidates.append(AffinityCandidate(
+            item_id=goal.id, project_id=goal.project_id,
+            effective_tier=_effective_goal_tier(ready_task),
+            affinity_profile_id=affinity, priority=int(ready_task.priority), age_minutes=age_min,
+        ))
 
     ordered = order_by_model_affinity(
         candidates,
@@ -195,16 +185,12 @@ def select_next_ready_task_with_affinity(
         if created.tzinfo is None:
             created = created.replace(tzinfo=UTC)
         age_min = max(0.0, (current_time - created).total_seconds() / 60.0)
-        candidates.append(
-            AffinityCandidate(
-                item_id=task.id,
-                project_id=task.project_id,
-                effective_tier=int(task.current_tier),
-                affinity_profile_id=task.affinity_profile_id or goal_affinity,
-                priority=int(task.priority),
-                age_minutes=age_min,
-            )
-        )
+        candidates.append(AffinityCandidate(
+            item_id=task.id, project_id=task.project_id,
+            effective_tier=int(task.current_tier),
+            affinity_profile_id=task.affinity_profile_id or goal_affinity,
+            priority=int(task.priority), age_minutes=age_min,
+        ))
     ordered = order_by_model_affinity(
         candidates,
         resident_profile_id=resident_profile_id,
@@ -215,6 +201,13 @@ def select_next_ready_task_with_affinity(
     return tasks_by_id[ordered[0].item_id]
 
 
+def _effective_role(task: TaskORM, goal: GoalORM, worker_role_id: str | None) -> str:
+    role_raw = task.role_id or goal.role_id or (
+        None if (worker_role_id or "").strip().lower() in ("", "auto") else worker_role_id
+    )
+    return (role_raw or "").strip().lower()
+
+
 def resolve_task_profile(
     session: Session,
     task: TaskORM,
@@ -223,30 +216,37 @@ def resolve_task_profile(
     worker_role_id: str | None = None,
     project_max_tier: int = 3,
 ) -> LlmProfileSpec | None:
-    """Resolve explicit affinity profile or role/skill LLM chain fallback."""
+    """Resolve explicit affinity profile, role chain, or capability-based fallback."""
     profiles = LlmProfileCache.get_profiles(session)
     enabled_by_id = {p.profile_id.strip().lower(): p for p in profiles if p.enabled}
     profile_id = (task.affinity_profile_id or goal.affinity_profile_id or "").strip()
     if profile_id:
         return enabled_by_id.get(profile_id.lower())
-    role_raw = task.role_id or goal.role_id or (
-        None if (worker_role_id or "").strip().lower() in ("", "auto") else worker_role_id
-    )
-    eff_role = (role_raw or "").strip().lower()
+    eff_role = _effective_role(task, goal, worker_role_id)
     if not eff_role:
         return None
     try:
         persona = get_persona_preset(eff_role)
     except ValueError:
         return None
-    chain = resolve_effective_llm_chain(
-        project_max_tier, persona, available_profiles=profiles
-    )
+    chain = resolve_effective_llm_chain(project_max_tier, persona, available_profiles=profiles)
     for ref in chain:
         matched = enabled_by_id.get(ref.strip().lower())
         if matched is not None:
             return matched
-    return None
+    eff_max_tier = min(int(project_max_tier), int(persona.max_tier))
+    is_ui_audit = task.task_type.strip().lower() == "ui-audit"
+    candidates = [p for p in profiles if p.enabled and int(p.tier) <= eff_max_tier]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda p: (
+            not p.requires_vision if is_ui_audit else False,
+            int(p.tier),
+            int(p.priority),
+        ),
+    )
 
 
 def resolve_attempt_llm_client(
@@ -263,31 +263,36 @@ def resolve_attempt_llm_client(
     if model_router is None or t_type in ("lint-fix", "context"):
         return None, None, None
     profile = resolve_task_profile(
-        session,
-        task,
-        goal,
-        worker_role_id=worker_role_id,
-        project_max_tier=project_max_tier,
+        session, task, goal, worker_role_id=worker_role_id, project_max_tier=project_max_tier,
     )
     if profile is None:
-        return None, None, None
+        eff_role = _effective_role(task, goal, worker_role_id)
+        return (
+            None,
+            None,
+            f"ModelRouter: no enabled profile matched role={eff_role or '-'} "
+            f"within max_tier={project_max_tier}; using default local client.",
+        )
     requires_vision = profile.requires_vision or (t_type == "ui-audit")
     decision = model_router.acquire_client(
-        session,
-        profile,
-        project_max_tier=project_max_tier,
-        requires_vision=requires_vision,
-        estimated_context_tokens=max(0, task.line_count * 12),
+        session, profile, project_max_tier=project_max_tier,
+        requires_vision=requires_vision, estimated_context_tokens=max(0, task.line_count * 12),
     )
     if not decision.ok or decision.client is None:
-        return None, None, None
-    warn = (
+        return (
+            None,
+            None,
+            f"ModelRouter rejected ({profile.profile_id}): {decision.reason}; "
+            "using default local client.",
+        )
+    msg = (
         f"ModelRouter fallback to {decision.profile_id} "
-        f"(tier {int(decision.tier)}): {decision.reason}"
+        f"(T{int(decision.tier)}): {decision.reason}"
         if decision.fallback_used
-        else None
+        else f"ModelRouter -> profile={decision.profile_id} T{int(decision.tier)} "
+        f"state={decision.runtime_state.value} ({decision.reason})"
     )
-    return decision.client, int(decision.tier), warn
+    return decision.client, int(decision.tier), msg
 
 
 class ModelRouter:
@@ -320,38 +325,22 @@ class ModelRouter:
     ) -> RouteDecision:
         if project_max_tier < int(TierLevel.CLOUD_FREE):
             return RouteDecision(
-                ok=False,
-                profile_id="",
-                tier=TierLevel.LOCAL,
-                client=None,
-                runtime_state=self._runtime.state(),
-                fallback_used=False,
+                ok=False, profile_id="", tier=TierLevel.LOCAL, client=None,
+                runtime_state=self._runtime.state(), fallback_used=False,
                 reason=f"{reason}; cloud fallback blocked by max_tier_allowed={project_max_tier}.",
             )
         adapter = build_gateway_for_tier(
-            session,
-            TierLevel.CLOUD_FREE,
-            ledger_path=self._ledger_path,
-            env=self._env,
+            session, TierLevel.CLOUD_FREE, ledger_path=self._ledger_path, env=self._env,
         )
         if adapter is None:
             return RouteDecision(
-                ok=False,
-                profile_id="",
-                tier=TierLevel.CLOUD_FREE,
-                client=None,
-                runtime_state=self._runtime.state(),
-                fallback_used=False,
+                ok=False, profile_id="", tier=TierLevel.CLOUD_FREE, client=None,
+                runtime_state=self._runtime.state(), fallback_used=False,
                 reason=f"{reason}; no enabled Tier 2 cloud profile available.",
             )
         return RouteDecision(
-            ok=True,
-            profile_id=adapter.model,
-            tier=TierLevel.CLOUD_FREE,
-            client=adapter,
-            runtime_state=self._runtime.state(),
-            fallback_used=True,
-            reason=reason,
+            ok=True, profile_id=adapter.model, tier=TierLevel.CLOUD_FREE, client=adapter,
+            runtime_state=self._runtime.state(), fallback_used=True, reason=reason,
         )
 
     def acquire_client(
@@ -366,27 +355,17 @@ class ModelRouter:
         """Acquire a ready local `LlamaServerClient` or safely fall back to Tier 2 cloud."""
         if profile.tier != TierLevel.LOCAL:
             adapter = build_gateway_for_tier(
-                session,
-                profile.tier,
-                ledger_path=self._ledger_path,
-                env=self._env,
+                session, profile.tier, ledger_path=self._ledger_path, env=self._env,
             )
             if adapter is None:
                 return RouteDecision(
-                    ok=False,
-                    profile_id=profile.profile_id,
-                    tier=profile.tier,
-                    client=None,
+                    ok=False, profile_id=profile.profile_id, tier=profile.tier, client=None,
                     runtime_state=self._runtime.state(),
                     reason=f"No enabled profile available for tier {profile.tier.name}.",
                 )
             return RouteDecision(
-                ok=True,
-                profile_id=profile.profile_id,
-                tier=profile.tier,
-                client=adapter,
-                runtime_state=self._runtime.state(),
-                reason="cloud_profile",
+                ok=True, profile_id=profile.profile_id, tier=profile.tier, client=adapter,
+                runtime_state=self._runtime.state(), reason="cloud_profile",
             )
 
         if (

@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.26.2` (`.env` Auto-Load, UI DB/Telemetry Caching, Live `llama-server` Status & `ui-audit` Doctor)
+- **Version:** `0.26.3` (`ModelRouter` Capability Fallback, Explicit LLM Route/Rejection Logging & Vision Error Context)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -70,11 +70,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments:** Pure `domain/factory_pipeline.py` (`evaluate_pr_review_verdict`, `ui-to-pr` / `code-to-pr` presets), `"pr-council"` on `cto`/`ceo`, idempotent `GhCliPullRequestAdapter.post_pr_comment()` (`gh` + REST `POST`/`PATCH` with HTML marker), `PrReviewCouncilService` (`council_messages` + `APPROVED_READY_FOR_MERGE` / `CHANGES_REQUESTED` + bounded loopback) & `enqueue_factory_pipeline()`, `task_dispatch`/`runner` wiring, `agentdev pr review/pipeline` CLI, and `Deliberate -> Sessions` trigger card. Spec: [`026`](../specs/026-pr-review-council-and-factory-pipeline-spec.md).
 - [x] **Wave 26.1 (`v0.26.1`) — `llama-server` Device/HF/Alias/Sampling Flags, Strict Flag Omission & Hardware Probe:** Extended `HardwarePreset`/`LocalRuntimeSpec`/`ResolvedRuntimeSettings` (`--llama-device` > `AGENTDEV_LLAMA_DEVICE`), pure `parse_llama_list_devices()` & `recommend_hardware_from_devices()`, extracted `hardware_probe.py` (`probe_host_hardware()` + `build_llama_server_args()` with strict empty-param omission, re-exported in `runtime_manager.py`), added `"local-qwen35-4b"` preset, CLI `agentdev llm probe` & `--llama-device` on `worker`/`llm runtime`, and UI Device/HF Repo/Alias form fields + `Detect Host Hardware` button.
 - [x] **Wave 26.2 (`v0.26.2`) — `.env` Auto-Load, Instant UI Caching, Live `llama-server` Status & `ui-audit` Doctor:** Added pure-Python `load_dotenv_if_present()` (`utf-8-sig`, `cwd` + `AGENTDEV_HOME`, pytest/no-dotenv guards, zero secret logging) wired into `cli/main.py` and `ui/app.py`, replaced nested `st.cache_resource` with module-level `_SESSION_FACTORY_CACHE`, added 10s `_LIVE_TELEMETRY_CACHE` (`timeout_seconds=0.35`, `clear_telemetry_cache()`, `bypass_cache`) in `ui/telemetry.py`, added `VisualAuditReadiness` / `check_visual_audit_readiness()` and `.venv` Python resolution in `_boot_dev_server()`, added `infrastructure/llm/doctor.py` (`probe_llama_health`, `inspect_llama_runtime_files`, `build_doctor_report`), enriched `agentdev llm runtime status`, and added `agentdev llm doctor [--project SLUG] [--home PATH]`.
+- [x] **Wave 26.3 (`v0.26.3`) — `ModelRouter` Capability Fallback, Explicit LLM Route/Rejection Logging & Vision Error Context:** Added capability-based enabled profile fallback in `resolve_task_profile()` (`requires_vision` priority for `ui-audit`, bounded by `min(project_max_tier, persona.max_tier)`), explicit route/fallback/rejection messages in `resolve_attempt_llm_client()`, `INFO`/`WARNING` route logging + non-Tier0 `LLM target` logging in `SingleWorkerRunner`, `model`/`url` error context in `invoke_vision_chat()`, and `runtime_mode`/`hw_preset` startup logging in `WorkerDaemon`.
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 119 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 223 passed in `41.91s` (`86.19%` coverage).
-- `python -m agentdev --version` — `agentdev 0.26.2`.
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 226 passed in `43.57s` (`86.25%` coverage).
+- `python -m agentdev --version` — `agentdev 0.26.3`.

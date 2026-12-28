@@ -223,9 +223,7 @@ class SingleWorkerRunner:
                     stop_reason = f"Reached max_wall_minutes limit ({max_minutes}m)."
                     break
                 b_err = apply_goal_budget_guard(
-                    session,
-                    goal=goal,
-                    task=task,
+                    session, goal=goal, task=task,
                     runner_cap_micro_usd=self._limits.max_cost_micro_usd,
                 )
                 if b_err:
@@ -252,8 +250,7 @@ class SingleWorkerRunner:
                 executed_count += 1
                 task.started_at = datetime.now(UTC)
                 task.state = (
-                    TaskState.TIER0_DETERMINISTIC.value
-                    if t_type in _TIER0_TASK_TYPES
+                    TaskState.TIER0_DETERMINISTIC.value if t_type in _TIER0_TASK_TYPES
                     else TaskState.EXECUTING_LLM.value
                 )
                 self._log_task(task.id, f"Starting {t_type} on {task.target_path}")
@@ -266,7 +263,6 @@ class SingleWorkerRunner:
                 retry_feedback, final_tier, diff_lines = "", 0, 0
                 final_outcome = ToolchainOutcome(ok=False, detail="No attempt executed.")
                 diff_unified: str | None = None
-
                 home_root = self._worktrees._worktrees_root.parent
                 ledger_path = home_root / "quota_ledger.db"
                 rules = load_project_rules(
@@ -279,7 +275,8 @@ class SingleWorkerRunner:
                         project_max_tier=project.max_tier_allowed, worker_role_id=self._role_id,
                     )
                     if warn_msg:
-                        self._log_task(task.id, warn_msg, level="WARNING")
+                        is_warn = routed_client is None or "fallback" in warn_msg.lower()
+                        self._log_task(task.id, warn_msg, level="WARNING" if is_warn else "INFO")
                     try:
                         base_llm = routed_client or (
                             build_escalation_llm_client(
@@ -287,6 +284,10 @@ class SingleWorkerRunner:
                                 session=session, ledger_path=ledger_path,
                             ) or self._llm
                         )
+                        if t_type not in _TIER0_TASK_TYPES:
+                            m_name = getattr(base_llm, "model", "-")
+                            m_url = getattr(base_llm, "base_url", "-")
+                            self._log_task(task.id, f"LLM target: model={m_name} url={m_url}")
                         active_llm = build_retry_llm_client(base_llm, attempt_no)
                         t0 = time.monotonic()
                         outcome, tier, strategy = _execute_task(
@@ -308,8 +309,10 @@ class SingleWorkerRunner:
                     diff_unified, diff_lines = capture_worktree_diff(worktree)
 
                     will_retry = not outcome.ok and attempt_no < max_attempts
-                    fail_label = "RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP"
-                    decision_label = "NONE" if outcome.ok else fail_label
+                    decision_label = (
+                        "NONE" if outcome.ok
+                        else ("RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP")
+                    )
                     record_attempt_and_telemetry(
                         session, project_id=project.id, task=task, attempt_no=attempt_no,
                         tier=tier, strategy=strategy, outcome=outcome, duration_ms=duration_ms,
@@ -322,9 +325,7 @@ class SingleWorkerRunner:
                         f"{outcome.detail[:300]}",
                     )
                     session.commit()
-
-                    final_outcome = outcome
-                    final_tier = tier
+                    final_outcome, final_tier = outcome, tier
                     if outcome.ok:
                         break
                     retry_feedback = f"\nPrevious verifier error to fix:\n{outcome.detail[:1000]}"
@@ -406,9 +407,7 @@ class SingleWorkerRunner:
                     stop_reason = f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."  # noqa: E501
                     break
 
-            pushed = False
-            pr_url: str | None = None
-            pr_mode: str | None = None
+            pushed, pr_url, pr_mode = False, None, None
             if goal.push_and_pr and not dry_run:
                 ahead = commits_count or self._worktrees.count_commits_ahead(
                     worktree, goal.base_branch

@@ -399,6 +399,7 @@ class WorkerDaemon:
         self._log(
             f"Worker started (parallel={self._config.parallel_slots}, "
             f"cooldown={self._config.cooldown_seconds}s, "
+            f"runtime_mode={self._config.runtime_mode}, hw_preset={self._config.hw_preset}, "
             f"console_log={self._config.console_log}, log_level={self._config.log_level})"
         )
         try:
