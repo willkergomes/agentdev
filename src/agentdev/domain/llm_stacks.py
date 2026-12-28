@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import TierLevel
+from .runtime import LocalRuntimeSpec
 
 VALID_LLM_PROVIDERS: tuple[str, ...] = ("llama_server", "gemini", "openai_compat")
 DEFAULT_LLM_PRESET = "gemini-efficiency"
@@ -29,6 +30,11 @@ class LlmProfileSpec:
     rpd_limit: int = 0
     priority: int = 10
     enabled: bool = True
+    requires_vision: bool = False
+    vram_estimate_mb: int = 0
+    default_temperature: float = 0.1
+    cache_prompt: bool = True
+    local_runtime: LocalRuntimeSpec | None = None
 
     def __post_init__(self) -> None:
         if not self.profile_id.strip():
@@ -44,6 +50,8 @@ class LlmProfileSpec:
             raise ValueError("context_window must be >= 512.")
         if self.rpm_limit < 0 or self.rpd_limit < 0:
             raise ValueError("rpm_limit and rpd_limit must be >= 0.")
+        if self.vram_estimate_mb < 0:
+            raise ValueError("vram_estimate_mb must be >= 0.")
 
 
 _LOCAL_LLAMA = LlmProfileSpec(

@@ -105,9 +105,9 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) through public stabili
 - Opt-in AutoGen-style `free_chat` orchestration (`@mentions`, anti-monologue, keyword affinity, `[CONSENSUS]`/`[DONE]` convergence, `max_turns` cap) in domain, `playbook_orchestration.py`, CLI (`--orchestration`/`--max-turns`), `RUN_PLAYBOOK` IPC, and `Playbook Studio` dialogue feed.
 - Game-grade **Hybrid `Virtual Office 3D (Demo)`** (`ui/office_3d.py` + `ui/assets/office_3d.html`): Three.js WebGL when online + automatic 100% offline 3D-projected Canvas fallback, cosmic ringed avatars, walking animations, volumetric speaker spotlight, camera presets, Replay Director, 1-click Live Free-Chat Demo button, toggle `2D / 3D Demo`, and standalone `UIPluginPage`.
 
-## Wave 18 (`v0.18.0`) — Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduling *(Specs Ready)*
+## Wave 18 (`v0.18.0`) — Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduling *(Completed)*
 - Spec: [`specs/018-model-lifecycle-and-affinity-scheduler-spec.md`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
-- Pure `domain/runtime.py` (`BUILTIN_HARDWARE_PRESETS` from `gpu-6gb-vulkan` to `workstation-48gb`/`cpu-only`, `CLI > ENV > Preset` resolver) & `domain/scheduling.py` (`score_task_affinity` batching + anti-starvation).
+- Pure `domain/runtime.py` (`BUILTIN_HARDWARE_PRESETS` from `gpu-6gb` to `workstation-48gb`/`cpu-only`, `CLI > ENV > Preset` resolver) & `domain/scheduling.py` (`score_task_affinity` batching + anti-starvation).
 - Alembic `0008_model_runtime_and_task_affinity`, hybrid `LocalModelRuntimePort` (`External`, `SubprocessLifecycleManager`, `LlamaRouterAdapter`), `ModelRouter` with sanitized cloud fallback, `agentdev worker --runtime-mode/--hw-preset`, `agentdev llm hw-presets/runtime`, and sidebar VRAM status.
 
 ## Wave 19 (`v1.0.0`) — Public Stability & Multi-Language Validation *(Planned)*

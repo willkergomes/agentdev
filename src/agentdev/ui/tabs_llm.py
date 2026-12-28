@@ -13,6 +13,11 @@ from agentdev.domain.llm_stacks import (
     list_llm_preset_names,
 )
 from agentdev.domain.models import TierLevel
+from agentdev.domain.runtime import (
+    DEFAULT_HARDWARE_PRESET,
+    get_hardware_preset,
+    list_hardware_preset_ids,
+)
 from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
@@ -84,6 +89,8 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
                 "provider": s.provider,
                 "model": s.model,
                 "context_window": s.context_window,
+                "vram_mb": s.vram_estimate_mb,
+                "vision": s.requires_vision,
                 "api_key_env": s.api_key_env or "-",
                 "key_status": _key_status(s),
                 "enabled": s.enabled,
@@ -141,6 +148,26 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
             st.rerun()
     else:
         st.info("No LLM profiles configured yet. Apply a preset above or add a custom profile.")
+
+    with st.expander("Hardware Presets (`gpu-6gb` default)"):
+        hw_rows = [
+            {
+                "preset_id": (
+                    f"{p.preset_id} *"
+                    if p.preset_id == DEFAULT_HARDWARE_PRESET
+                    else p.preset_id
+                ),
+                "display_name": p.display_name,
+                "usable_vram_mb": p.usable_vram_mb,
+                "settle_s": p.vram_settle_seconds,
+                "max_resident": p.max_resident_models,
+                "parallel": p.parallel_slots,
+                "kv_cache": p.kv_cache_type,
+                "max_ctx": p.recommended_max_ctx,
+            }
+            for p in (get_hardware_preset(pid) for pid in list_hardware_preset_ids())
+        ]
+        st.dataframe(hw_rows, use_container_width=True, hide_index=True)
 
     with st.expander("Add or Update LLM Profile"), st.form("llm_profile_form"):
         c1, c2, c3 = st.columns(3)

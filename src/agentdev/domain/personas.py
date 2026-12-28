@@ -43,6 +43,9 @@ class SkillMetadata:
     override_llm_chain: tuple[str, ...] = ()
     max_context_tokens: int = 4_096
     body_excerpt: str = ""
+    requires_vision: bool = False
+    min_context_tokens: int = 0
+    temperature: float | None = None
 
     def __post_init__(self) -> None:
         if not self.skill_id.strip():

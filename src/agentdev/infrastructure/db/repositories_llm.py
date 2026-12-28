@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import UTC, datetime
 
@@ -14,11 +15,20 @@ from agentdev.domain.llm_stacks import (
     get_llm_preset,
 )
 from agentdev.domain.models import TierLevel
+from agentdev.domain.runtime import LocalRuntimeSpec
 
 from .models import LlmProfileORM
 
 
 def _to_spec(row: LlmProfileORM) -> LlmProfileSpec:
+    local_rt: LocalRuntimeSpec | None = None
+    raw_cfg = getattr(row, "runtime_config_json", "{}") or "{}"
+    try:
+        parsed = json.loads(raw_cfg)
+        if isinstance(parsed, dict) and parsed:
+            local_rt = LocalRuntimeSpec.from_dict(parsed)
+    except ValueError:
+        local_rt = None
     return LlmProfileSpec(
         profile_id=row.profile_id,
         tier=TierLevel(row.tier),
@@ -31,6 +41,10 @@ def _to_spec(row: LlmProfileORM) -> LlmProfileSpec:
         rpd_limit=int(row.rpd_limit),
         priority=int(row.priority),
         enabled=bool(row.enabled),
+        requires_vision=bool(getattr(row, "requires_vision", False)),
+        vram_estimate_mb=int(getattr(row, "vram_estimate_mb", 0) or 0),
+        default_temperature=float(getattr(row, "default_temperature", 0.1) or 0.1),
+        local_runtime=local_rt,
     )
 
 
@@ -72,6 +86,9 @@ class LlmProfileRepository:
         stmt = select(LlmProfileORM).where(LlmProfileORM.profile_id == spec.profile_id)
         row = self._session.scalar(stmt)
         now = datetime.now(UTC)
+        runtime_json = (
+            json.dumps(spec.local_runtime.to_dict()) if spec.local_runtime is not None else "{}"
+        )
         if row is None:
             row = LlmProfileORM(
                 profile_id=spec.profile_id,
@@ -85,6 +102,10 @@ class LlmProfileRepository:
                 rpd_limit=spec.rpd_limit,
                 priority=spec.priority,
                 enabled=spec.enabled,
+                requires_vision=spec.requires_vision,
+                vram_estimate_mb=spec.vram_estimate_mb,
+                default_temperature=spec.default_temperature,
+                runtime_config_json=runtime_json,
                 updated_at=now,
             )
             self._session.add(row)
@@ -99,6 +120,10 @@ class LlmProfileRepository:
             row.rpd_limit = spec.rpd_limit
             row.priority = spec.priority
             row.enabled = spec.enabled
+            row.requires_vision = spec.requires_vision
+            row.vram_estimate_mb = spec.vram_estimate_mb
+            row.default_temperature = spec.default_temperature
+            row.runtime_config_json = runtime_json
             row.updated_at = now
         self._session.flush()
         return row

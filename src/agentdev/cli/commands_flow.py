@@ -10,11 +10,17 @@ from agentdev.application import FlowPlannerService, unlock_worker
 from agentdev.application.flows import FlowRunner
 from agentdev.domain.cosmic_names import generate_cosmic_worker_id
 from agentdev.domain.flows import flow_definition_to_dict
+from agentdev.domain.runtime import (
+    RuntimeMode,
+    list_hardware_preset_ids,
+    resolve_runtime_settings,
+)
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import WorkerORM
 from agentdev.infrastructure.db.repositories_council import FlowRunRepository
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
+from agentdev.infrastructure.llm.runtime_manager import build_local_runtime_manager
 from agentdev.worker import WorkerConfig, WorkerDaemon, parse_active_window
 
 
@@ -197,6 +203,33 @@ def register_worker_parser(sub: argparse._SubParsersAction[argparse.ArgumentPars
     worker_p.add_argument("--window", default=None, help="Active window hours (e.g., 22-6).")
     worker_p.add_argument("--base-url", default=DEFAULT_LLAMA_BASE_URL)
     worker_p.add_argument("--model", default="local-model")
+    worker_p.add_argument(
+        "--runtime-mode",
+        default=None,
+        choices=tuple(m.value for m in RuntimeMode),
+        help="Local LLM runtime mode (precedence: CLI > ENV > external).",
+    )
+    worker_p.add_argument(
+        "--hw-preset",
+        default=None,
+        choices=list_hardware_preset_ids(),
+        help="Hardware preset envelope (default: gpu-6gb).",
+    )
+    worker_p.add_argument("--vram-mb", type=int, default=None, help="Override usable VRAM (MB).")
+    worker_p.add_argument(
+        "--vram-settle-sec",
+        type=float,
+        default=None,
+        help="Override VRAM settle delay after stopping subprocess (seconds).",
+    )
+    worker_p.add_argument("--llama-bin", default=None, help="Path to llama-server binary.")
+    worker_p.add_argument("--max-batch", type=int, default=None, help="Max batch per model.")
+    worker_p.add_argument(
+        "--starvation-min",
+        type=int,
+        default=None,
+        help="Minutes before aged tasks receive anti-starvation boost.",
+    )
     worker_p.add_argument("--once", action="store_true")
     worker_p.add_argument("--no-low-priority", action="store_true")
     worker_p.add_argument(
@@ -255,10 +288,29 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 existing_ids=existing,
             )
             print(f"Auto-assigned cosmic worker ID: {worker_id} (role={args.role or 'developer'})")
+        try:
+            rt_settings = resolve_runtime_settings(
+                runtime_mode=args.runtime_mode,
+                hw_preset=args.hw_preset,
+                vram_mb=args.vram_mb,
+                vram_settle_sec=args.vram_settle_sec,
+                llama_bin=args.llama_bin,
+                max_batch=args.max_batch,
+                starvation_min=args.starvation_min,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        runtime_manager = build_local_runtime_manager(
+            paths.home_dir / "runtime",
+            rt_settings,
+            base_url=args.base_url,
+        )
         daemon = WorkerDaemon(
             factory,
             worktrees_root=paths.worktrees_dir,
             logs_dir=paths.logs_dir,
+            runtime_manager=runtime_manager,
             config=WorkerConfig(
                 worker_id=worker_id,
                 role_id=args.role.strip().lower() if args.role else None,
@@ -271,6 +323,10 @@ def cmd_worker(args: argparse.Namespace) -> int:
                 model=args.model,
                 console_log=bool(args.console_log),
                 log_level=args.log_level,
+                runtime_mode=rt_settings.runtime_mode.value,
+                hw_preset=rt_settings.hw_preset_id,
+                max_batch_per_model=rt_settings.max_batch_per_model,
+                starvation_minutes=rt_settings.starvation_minutes,
             ),
         )
         if args.once:

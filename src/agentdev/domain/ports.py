@@ -6,7 +6,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from .llm_stacks import LlmProfileSpec
 from .models import TierLevel
+from .runtime import RuntimeState
 
 
 class ToolchainPort(Protocol):
@@ -79,3 +81,19 @@ class CommandRunnerPort(Protocol):
         timeout_seconds: float,
     ) -> Mapping[str, Any]:
         """Execute `args` inside `cwd` and return exit code and captured output."""
+
+
+class LocalModelRuntimePort(Protocol):
+    """Lifecycle boundary for external, subprocess-managed, or router local LLM servers."""
+
+    def current_profile_id(self) -> str | None:
+        """Return the profile ID currently resident on the local GPU/runtime, if any."""
+
+    def state(self) -> RuntimeState:
+        """Return the current lifecycle state of the local runtime."""
+
+    def ensure_loaded(self, profile: LlmProfileSpec) -> Any:
+        """Ensure `profile` is loaded and healthy, returning a transition result."""
+
+    def unload(self) -> Any:
+        """Unload any resident model and release local VRAM if managed."""

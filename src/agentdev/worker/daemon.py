@@ -18,11 +18,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
 from agentdev.application.delivery import DeliveryLifecycleService
+from agentdev.application.model_router import select_ready_goal_ids_with_affinity
 from agentdev.application.playbook_report import execute_playbook_control_command
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
+from agentdev.domain.ports import LocalModelRuntimePort
+from agentdev.domain.runtime import DEFAULT_HARDWARE_PRESET, RuntimeMode, RuntimeState
 from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sqlite_retry
-from agentdev.infrastructure.db.models import ControlCommandORM, GoalORM, TaskORM, WorkerORM
+from agentdev.infrastructure.db.models import ControlCommandORM, TaskORM, WorkerORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
 from agentdev.infrastructure.llm import DEFAULT_LLAMA_BASE_URL, LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger, normalize_log_level
@@ -47,6 +50,10 @@ class WorkerConfig:
     model: str = "local-model"
     console_log: bool = False
     log_level: str = "INFO"
+    runtime_mode: str = RuntimeMode.EXTERNAL.value
+    hw_preset: str = DEFAULT_HARDWARE_PRESET
+    max_batch_per_model: int = 10
+    starvation_minutes: int = 30
 
     def __post_init__(self) -> None:
         if self.parallel_slots < 1:
@@ -79,6 +86,7 @@ class WorkerDaemon:
         pr_adapter: GhCliPullRequestAdapter | None = None,
         python_executable: str | None = None,
         logs_dir: Path | None = None,
+        runtime_manager: LocalModelRuntimePort | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees_root = worktrees_root
@@ -87,6 +95,7 @@ class WorkerDaemon:
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._python_executable = python_executable
         self._logs_dir = logs_dir
+        self._runtime = runtime_manager
         self._logger = (
             ExecutionLogger(
                 logs_dir,
@@ -113,6 +122,12 @@ class WorkerDaemon:
 
     def _upsert_heartbeat(self, status: str, *, llm_healthy: bool) -> None:
         now = datetime.now(UTC)
+        rt_state = (
+            self._runtime.state().value
+            if self._runtime is not None
+            else RuntimeState.EXTERNAL.value
+        )
+        active_profile = self._runtime.current_profile_id() if self._runtime is not None else None
 
         def _write() -> None:
             with self._session_factory() as session:
@@ -125,6 +140,8 @@ class WorkerDaemon:
                         status=status,
                         role_id=self._config.role_id,
                         persona_slug=self._config.persona_slug,
+                        active_model_profile_id=active_profile,
+                        runtime_state=rt_state,
                         parallel_slots=self._config.parallel_slots,
                         cooldown_seconds=int(self._config.cooldown_seconds),
                         last_heartbeat_at=now,
@@ -137,6 +154,8 @@ class WorkerDaemon:
                     worker.status = status
                     worker.role_id = self._config.role_id
                     worker.persona_slug = self._config.persona_slug
+                    worker.active_model_profile_id = active_profile
+                    worker.runtime_state = rt_state
                     worker.parallel_slots = self._config.parallel_slots
                     worker.cooldown_seconds = int(self._config.cooldown_seconds)
                     worker.last_heartbeat_at = now
@@ -244,33 +263,16 @@ class WorkerDaemon:
         return count
 
     def _select_ready_goal_ids(self) -> list[int]:
-        """Select up to `parallel_slots` active goals belonging to distinct projects."""
+        """Select up to `parallel_slots` active goals ordered by model affinity."""
+        resident = self._runtime.current_profile_id() if self._runtime is not None else None
         with self._session_factory() as session:
-            stmt = (
-                select(GoalORM)
-                .where(GoalORM.status.in_(("PLANNED", "READY", "RUNNING")))
-                .order_by(GoalORM.created_at.asc(), GoalORM.id.asc())
+            return select_ready_goal_ids_with_affinity(
+                session,
+                parallel_slots=self._config.parallel_slots,
+                resident_profile_id=resident,
+                max_batch=self._config.max_batch_per_model,
+                starvation_minutes=self._config.starvation_minutes,
             )
-            goals = list(session.scalars(stmt).all())
-            selected: list[int] = []
-            locked_projects: set[int] = set()
-            for goal in goals:
-                if goal.project_id in locked_projects:
-                    continue
-                has_ready = session.scalar(
-                    select(TaskORM.id)
-                    .where(
-                        TaskORM.goal_id == goal.id,
-                        TaskORM.state == TaskState.READY.value,
-                    )
-                    .limit(1)
-                )
-                if has_ready is not None:
-                    selected.append(goal.id)
-                    locked_projects.add(goal.project_id)
-                if len(selected) >= self._config.parallel_slots:
-                    break
-            return selected
 
     def _run_one_goal(self, goal_id: int, *, dry_run: bool) -> None:
         self._log(f"Running goal #{goal_id}")

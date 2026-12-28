@@ -177,6 +177,20 @@ def parse_skill_markdown(
         max_ctx = max(512, int(raw_ctx))
     except ValueError:
         max_ctx = 4_096
+    raw_min_ctx = meta.get("min_context_tokens", "0")
+    try:
+        min_ctx = max(0, int(raw_min_ctx))
+    except ValueError:
+        min_ctx = 0
+    raw_vision = meta.get("requires_vision", "false").strip().lower()
+    requires_vision = raw_vision in ("true", "1", "yes")
+    raw_temp = meta.get("temperature", "").strip()
+    temp: float | None = None
+    if raw_temp:
+        try:
+            temp = float(raw_temp)
+        except ValueError:
+            temp = None
     return SkillMetadata(
         skill_id=skill_id.strip(),
         title=title.strip(),
@@ -188,6 +202,9 @@ def parse_skill_markdown(
         override_llm_chain=_split_list(meta.get("override_llm_chain", "")),
         max_context_tokens=max_ctx,
         body_excerpt=body[:800],
+        requires_vision=requires_vision,
+        min_context_tokens=min_ctx,
+        temperature=temp,
     )
 
 

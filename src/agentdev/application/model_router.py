@@ -1,0 +1,257 @@
+"""Model-affinity goal selection and VRAM/vision/context-aware routing with cloud fallback."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from agentdev.domain.llm_stacks import LlmProfileSpec
+from agentdev.domain.models import TaskState, TierLevel
+from agentdev.domain.ports import LocalModelRuntimePort
+from agentdev.domain.runtime import (
+    DEFAULT_MAX_BATCH_PER_MODEL,
+    DEFAULT_STARVATION_MINUTES,
+    ResolvedRuntimeSettings,
+    RuntimeState,
+)
+from agentdev.domain.scheduling import AffinityCandidate, order_by_model_affinity
+from agentdev.infrastructure.db.models import GoalORM, TaskORM
+from agentdev.infrastructure.llm.llama_server import LlamaServerClient
+from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
+
+
+@dataclass(frozen=True)
+class RouteDecision:
+    """Outcome of `ModelRouter.acquire_client()`."""
+
+    ok: bool
+    profile_id: str
+    tier: TierLevel
+    client: LlamaServerClient | None
+    runtime_state: RuntimeState
+    fallback_used: bool = False
+    reason: str = ""
+
+
+def _effective_goal_tier(task: TaskORM) -> int:
+    return int(task.current_tier)
+
+
+def select_ready_goal_ids_with_affinity(
+    session: Session,
+    *,
+    parallel_slots: int,
+    resident_profile_id: str | None = None,
+    consecutive_same_profile: int = 0,
+    max_batch: int = DEFAULT_MAX_BATCH_PER_MODEL,
+    starvation_minutes: int = DEFAULT_STARVATION_MINUTES,
+    now: datetime | None = None,
+) -> list[int]:
+    """Select up to `parallel_slots` distinct-project goals ordered by model affinity."""
+    current_time = now or datetime.now(UTC)
+    stmt = (
+        select(GoalORM)
+        .where(GoalORM.status.in_(("PLANNED", "READY", "RUNNING")))
+        .order_by(GoalORM.created_at.asc(), GoalORM.id.asc())
+    )
+    goals = list(session.scalars(stmt).all())
+    candidates: list[AffinityCandidate] = []
+    for goal in goals:
+        ready_task = session.scalar(
+            select(TaskORM)
+            .where(
+                TaskORM.goal_id == goal.id,
+                TaskORM.state == TaskState.READY.value,
+            )
+            .order_by(TaskORM.priority.asc(), TaskORM.id.asc())
+            .limit(1)
+        )
+        if ready_task is None:
+            continue
+        created = ready_task.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        age_min = max(0.0, (current_time - created).total_seconds() / 60.0)
+        affinity = ready_task.affinity_profile_id or goal.affinity_profile_id
+        candidates.append(
+            AffinityCandidate(
+                item_id=goal.id,
+                project_id=goal.project_id,
+                effective_tier=_effective_goal_tier(ready_task),
+                affinity_profile_id=affinity,
+                priority=int(ready_task.priority),
+                age_minutes=age_min,
+            )
+        )
+
+    ordered = order_by_model_affinity(
+        candidates,
+        resident_profile_id=resident_profile_id,
+        consecutive_same_profile=consecutive_same_profile,
+        max_batch=max_batch,
+        starvation_minutes=starvation_minutes,
+    )
+    selected: list[int] = []
+    locked_projects: set[int] = set()
+    for cand in ordered:
+        if cand.project_id in locked_projects:
+            continue
+        selected.append(cand.item_id)
+        locked_projects.add(cand.project_id)
+        if len(selected) >= max(1, parallel_slots):
+            break
+    return selected
+
+
+class ModelRouter:
+    """Checks VRAM, vision (`mmproj`), and context budget; falls back to sanitized Tier 2."""
+
+    def __init__(
+        self,
+        runtime_manager: LocalModelRuntimePort,
+        settings: ResolvedRuntimeSettings,
+        *,
+        ledger_path: Path,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
+        self._runtime = runtime_manager
+        self._settings = settings
+        self._ledger_path = ledger_path
+        self._env = env
+
+    def _fallback_to_cloud(
+        self,
+        session: Session,
+        *,
+        project_max_tier: int,
+        reason: str,
+    ) -> RouteDecision:
+        if project_max_tier < int(TierLevel.CLOUD_FREE):
+            return RouteDecision(
+                ok=False,
+                profile_id="",
+                tier=TierLevel.LOCAL,
+                client=None,
+                runtime_state=self._runtime.state(),
+                fallback_used=False,
+                reason=f"{reason}; cloud fallback blocked by max_tier_allowed={project_max_tier}.",
+            )
+        adapter = build_gateway_for_tier(
+            session,
+            TierLevel.CLOUD_FREE,
+            ledger_path=self._ledger_path,
+            env=self._env,
+        )
+        if adapter is None:
+            return RouteDecision(
+                ok=False,
+                profile_id="",
+                tier=TierLevel.CLOUD_FREE,
+                client=None,
+                runtime_state=self._runtime.state(),
+                fallback_used=False,
+                reason=f"{reason}; no enabled Tier 2 cloud profile available.",
+            )
+        return RouteDecision(
+            ok=True,
+            profile_id=adapter.model,
+            tier=TierLevel.CLOUD_FREE,
+            client=adapter,
+            runtime_state=self._runtime.state(),
+            fallback_used=True,
+            reason=reason,
+        )
+
+    def acquire_client(
+        self,
+        session: Session,
+        profile: LlmProfileSpec,
+        *,
+        project_max_tier: int,
+        requires_vision: bool = False,
+        estimated_context_tokens: int = 0,
+    ) -> RouteDecision:
+        """Acquire a ready local `LlamaServerClient` or safely fall back to Tier 2 cloud."""
+        if profile.tier != TierLevel.LOCAL:
+            adapter = build_gateway_for_tier(
+                session,
+                profile.tier,
+                ledger_path=self._ledger_path,
+                env=self._env,
+            )
+            if adapter is None:
+                return RouteDecision(
+                    ok=False,
+                    profile_id=profile.profile_id,
+                    tier=profile.tier,
+                    client=None,
+                    runtime_state=self._runtime.state(),
+                    reason=f"No enabled profile available for tier {profile.tier.name}.",
+                )
+            return RouteDecision(
+                ok=True,
+                profile_id=profile.profile_id,
+                tier=profile.tier,
+                client=adapter,
+                runtime_state=self._runtime.state(),
+                reason="cloud_profile",
+            )
+
+        if (
+            self._settings.usable_vram_mb > 0
+            and profile.vram_estimate_mb > self._settings.usable_vram_mb
+        ):
+            return self._fallback_to_cloud(
+                session,
+                project_max_tier=project_max_tier,
+                reason=(
+                    f"VRAM estimate {profile.vram_estimate_mb}MB exceeds "
+                    f"usable {self._settings.usable_vram_mb}MB"
+                ),
+            )
+
+        has_mmproj = bool(profile.local_runtime and profile.local_runtime.mmproj_path)
+        if requires_vision and not (profile.requires_vision or has_mmproj):
+            return self._fallback_to_cloud(
+                session,
+                project_max_tier=project_max_tier,
+                reason=f"Local profile '{profile.profile_id}' lacks vision/mmproj support",
+            )
+
+        max_safe_ctx = int(profile.context_window * 0.85)
+        if estimated_context_tokens > max_safe_ctx:
+            return self._fallback_to_cloud(
+                session,
+                project_max_tier=project_max_tier,
+                reason=(
+                    f"Estimated context {estimated_context_tokens} exceeds "
+                    f"safe local limit {max_safe_ctx}"
+                ),
+            )
+
+        res = self._runtime.ensure_loaded(profile)
+        if not res.ok:
+            return self._fallback_to_cloud(
+                session,
+                project_max_tier=project_max_tier,
+                reason=res.error or "Local runtime failed to load model",
+            )
+
+        client = LlamaServerClient(
+            base_url=profile.base_url or "http://127.0.0.1:8080/v1",
+            model=profile.model,
+            default_temperature=profile.default_temperature,
+        )
+        return RouteDecision(
+            ok=True,
+            profile_id=profile.profile_id,
+            tier=TierLevel.LOCAL,
+            client=client,
+            runtime_state=res.state,
+            reason="local_ready",
+        )

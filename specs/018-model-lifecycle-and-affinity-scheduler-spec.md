@@ -1,6 +1,6 @@
 # Spec 018 — Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduling
 
-**Status:** Planned (`Wave 18`, target `v0.18.0`)
+**Status:** Implemented (`Wave 18B`, `v0.18.0`)
 
 ## 1. Purpose & Design Invariants
 
@@ -21,7 +21,7 @@ Manage single-GPU local VRAM constraints (e.g., AMD Radeon RX 580 6 GB via Vulka
 ### 2.2 Built-In Hardware Presets (`BUILTIN_HARDWARE_PRESETS`)
 | `preset_id` | Display Name | Usable VRAM | Settle (s) | Max Resident | Parallel | KV Cache | GPU Layers | Rec. Max Ctx |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `gpu-6gb-vulkan` *(default)* | AMD/NVIDIA 6 GB (Vulkan) | `5600 MB` | `1.5` | `1` | `1` | `q8_0` | `99` | `16384` |
+| `gpu-6gb` *(default)* | AMD/NVIDIA 6 GB (Vulkan) | `5600 MB` | `1.5` | `1` | `1` | `q8_0` | `99` | `16384` |
 | `gpu-8gb` | Desktop GPU 8 GB | `7200 MB` | `1.0` | `1` | `1` | `q8_0` | `99` | `16384` |
 | `gpu-12gb` | Enthusiast GPU 12 GB | `11000 MB` | `0.8` | `1` | `2` | `q8_0` | `99` | `32768` |
 | `gpu-24gb` | Pro GPU 24 GB | `22000 MB` | `0.5` | `2` | `2` | `f16` | `99` | `32768` |
@@ -32,7 +32,7 @@ Manage single-GPU local VRAM constraints (e.g., AMD Radeon RX 580 6 GB via Vulka
 | Setting | CLI Flag | Env Var | Fallback |
 | --- | --- | --- | --- |
 | Runtime mode | `--runtime-mode` | `AGENTDEV_RUNTIME_MODE` | `external` |
-| Hardware preset | `--hw-preset` | `AGENTDEV_HW_PRESET` | `gpu-6gb-vulkan` |
+| Hardware preset | `--hw-preset` | `AGENTDEV_HW_PRESET` | `gpu-6gb` |
 | Usable VRAM (MB) | `--vram-mb` | `AGENTDEV_VRAM_MB` | `preset.usable_vram_mb` |
 | Settle delay (s) | `--vram-settle-sec` | `AGENTDEV_VRAM_SETTLE_SECONDS` | `preset.vram_settle_seconds` |
 | `llama-server` binary | `--llama-bin` | `AGENTDEV_LLAMA_BIN` | `llama-server` in `PATH` |

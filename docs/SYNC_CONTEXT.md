@@ -3,9 +3,9 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.17.0` (Spec `018` & `ADR-014` ready for Local Model Lifecycle & Affinity Scheduler)
+- **Version:** `0.18.0` (Local Model Lifecycle, `gpu-6gb` Hardware Presets & Model-Affinity Scheduler)
 - **Branch:** `main` (public repo)
-- **Next Milestone:** **Wave 18B (`agentdev v0.18.0`)** — Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduler.
+- **Next Milestone:** **Wave 19 (`agentdev v1.0.0`)** — Public Stability & Multi-Language Validation.
 
 ## Locked Architecture Decisions
 - **`ADR-001`:** Pragmatic Clean Architecture (`domain/` 100% pure), `<= 450` lines per `.py` module, multi-language `ToolchainPort` (Python first).
@@ -54,12 +54,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 16 (`v0.16.0`) — Playbook Studio UI, Cosmic Virtual Office & A/B Telemetry:** Cosmic role badges & Playbook status pill in pure-SVG `Virtual Office (2D)`, `RUN_PLAYBOOK` background IPC command, pure `ui/playbook_state.py` (SQL pagination, exact integer `micro_usd` A/B comparator, HITL materialize-to-`PLANNED`), and `Ecosystem -> Playbook Studio` UI tab. Spec: [`016`](../specs/016-playbook-studio-ui-and-ab-telemetry-spec.md).
 - [x] **Wave 17 (`v0.17.0`) — Free-Chat Playbook Orchestration & Hybrid 3D Demo Virtual Office:** `PlaybookOrchestrationMode` (`structured` | `free_chat`), `@mention`/affinity/anti-monologue speaker selector, `playbook_orchestration.py`, CLI `--orchestration`/`--max-turns`, `Playbook Studio` dialogue feed, and game-grade Hybrid `Virtual Office 3D (Demo)` (`office_3d.py` + `ui/assets/office_3d.html`, Three.js WebGL + automatic offline 3D Canvas fallback, `2D / 3D Demo` toggle + standalone `UIPluginPage`). Spec: [`017`](../specs/017-free-chat-orchestration-and-3d-demo-office-spec.md).
 - [x] **Wave 18A (`v0.18.0` Spec & ADR):** Created executable [`specs/018-model-lifecycle-and-affinity-scheduler-spec.md`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md), recorded `ADR-014`, re-sequenced `v1.0.0` to `Wave 19`.
-- [ ] **Wave 18B (`v0.18.0`) — Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduler:** Spec [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
+- [x] **Wave 18B (`v0.18.0`) — Local Model Lifecycle, Hardware Presets (`gpu-6gb`) & Model-Affinity Scheduler:** Pure `domain/runtime.py` & `domain/scheduling.py`, Alembic `0008_model_runtime_and_task_affinity`, `ExternalLlamaAdapter` / `SubprocessLlamaLifecycleManager` / `LlamaRouterAdapter`, `ModelRouter` with sanitized Tier 2 fallback, `worker`/`llm` CLI flags, and hardware preset summary in `LLM Tiers & Providers` UI. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
 - [ ] **Wave 19 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 96 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 152 passed (`83.47%` coverage).
-- `python -m agentdev --version` — `agentdev 0.17.0`.
+- `mypy src` — passed (strict mode, 0 issues in 100 source files).
+- `pytest --cov=agentdev --cov-fail-under=80` — 160 passed (`83.34%` coverage).
+- `python -m agentdev --version` — `agentdev 0.18.0`.

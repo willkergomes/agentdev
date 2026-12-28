@@ -12,10 +12,17 @@ from agentdev.domain.llm_stacks import (
     list_llm_preset_names,
 )
 from agentdev.domain.models import TierLevel
+from agentdev.domain.runtime import (
+    DEFAULT_HARDWARE_PRESET,
+    get_hardware_preset,
+    list_hardware_preset_ids,
+    resolve_runtime_settings,
+)
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
+from agentdev.infrastructure.llm.runtime_manager import build_local_runtime_manager
 
 
 def _add_home_arg(parser: argparse.ArgumentParser) -> None:
@@ -74,6 +81,15 @@ def register_llm_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Check API key env var availability for enabled profiles (never prints secrets).",
     )
     _add_home_arg(p_chk)
+
+    llm_sub.add_parser("hw-presets", help="List built-in local GPU/CPU hardware presets.")
+
+    p_rt = llm_sub.add_parser("runtime", help="Inspect or control local llama-server runtime.")
+    p_rt.add_argument("runtime_action", choices=("status", "load", "unload"))
+    p_rt.add_argument("profile_id", nargs="?", default=None, help="Profile ID for `load`.")
+    p_rt.add_argument("--runtime-mode", default=None)
+    p_rt.add_argument("--hw-preset", default=None)
+    _add_home_arg(p_rt)
 
 
 def _key_status_label(spec: LlmProfileSpec) -> str:
@@ -235,6 +251,69 @@ def _cmd_check(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _cmd_hw_presets() -> int:
+    for pid in list_hardware_preset_ids():
+        p = get_hardware_preset(pid)
+        default_tag = " (default)" if pid == DEFAULT_HARDWARE_PRESET else ""
+        print(
+            f"{p.preset_id}{default_tag} | {p.display_name} | "
+            f"vram={p.usable_vram_mb}MB | settle={p.vram_settle_seconds}s | "
+            f"resident={p.max_resident_models} | parallel={p.parallel_slots} | "
+            f"kv={p.kv_cache_type} | ngl={p.gpu_layers} | max_ctx={p.recommended_max_ctx}"
+        )
+    return 0
+
+
+def _cmd_runtime(args: argparse.Namespace) -> int:
+    try:
+        settings = resolve_runtime_settings(
+            runtime_mode=args.runtime_mode,
+            hw_preset=args.hw_preset,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    paths = resolve_agentdev_home(home_override=args.home)
+    mgr = build_local_runtime_manager(paths.home_dir / "runtime", settings)
+    action = args.runtime_action
+    if action == "status":
+        print(
+            f"mode={settings.runtime_mode.value} | preset={settings.hw_preset_id} | "
+            f"vram={settings.usable_vram_mb}MB | settle={settings.vram_settle_seconds}s | "
+            f"state={mgr.state().value} | resident={mgr.current_profile_id() or '-'}"
+        )
+        return 0
+    if action == "unload":
+        res = mgr.unload()
+        print(f"unload ok={res.ok} state={res.state.value}")
+        return 0 if res.ok else 1
+    if not args.profile_id:
+        print("Error: profile_id is required for `agentdev llm runtime load`.")
+        return 1
+    db_path = _require_db(args.home)
+    if db_path is None:
+        return 1
+    engine = init_database(db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            matches = [
+                s
+                for s in LlmProfileRepository(session).list_all(enabled_only=False)
+                if s.profile_id == args.profile_id
+            ]
+        if not matches:
+            print(f"Error: unknown LLM profile '{args.profile_id}'.")
+            return 1
+        res = mgr.ensure_loaded(matches[0])
+        if not res.ok:
+            print(f"Error: {res.error}")
+            return 1
+        print(f"loaded profile={res.profile_id} state={res.state.value}")
+        return 0
+    finally:
+        engine.dispose()
+
+
 def cmd_llm(args: argparse.Namespace) -> int:
     """Dispatch `agentdev llm` subcommands."""
     if args.llm_command == "presets":
@@ -249,4 +328,8 @@ def cmd_llm(args: argparse.Namespace) -> int:
         return _cmd_remove(args)
     if args.llm_command == "check":
         return _cmd_check(args)
+    if args.llm_command == "hw-presets":
+        return _cmd_hw_presets()
+    if args.llm_command == "runtime":
+        return _cmd_runtime(args)
     return 1

@@ -284,7 +284,7 @@ def test_render_llm_profiles_tab_smoke(tmp_path: Path, monkeypatch: pytest.Monke
         st_pop = _FakeSt()
         st_pop.session_state["llm_profiles_feedback"] = "Applied!"
         render_llm_profiles_tab(st_pop, factory)
-        assert len(st_pop.dataframes) == 1
+        assert len(st_pop.dataframes) == 2
         rows = st_pop.dataframes[0]
         assert any(
             r["profile_id"] == "local-llama" and r["key_status"] == "NO_KEY_NEEDED" for r in rows
