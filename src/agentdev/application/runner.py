@@ -35,6 +35,7 @@ from agentdev.infrastructure.toolchains import (
 )
 
 from .branch_locks import BranchLockService
+from .deferred_scheduler import apply_transient_defer_if_eligible
 from .env_lifecycle import teardown_goal_env_if_idle
 from .model_router import (
     ModelRouter,
@@ -84,20 +85,12 @@ class SingleWorkerRunner:
     def __init__(
         self,
         session_factory: sessionmaker[Session],
-        *,
-        worktrees_root: Path,
-        llm_client: LlamaServerClient | None = None,
-        pr_adapter: GhCliPullRequestAdapter | None = None,
-        limits: RunLimits | None = None,
-        python_executable: str | None = None,
-        logs_dir: Path | None = None,
-        logger: ExecutionLogger | None = None,
-        worker_id: str | None = None,
-        cooldown_seconds: float = 0.0,
-        model_router: ModelRouter | None = None,
-        max_batch_per_model: int = 10,
-        starvation_minutes: int = 30,
-        role_id: str | None = None,
+        *, worktrees_root: Path, llm_client: LlamaServerClient | None = None,
+        pr_adapter: GhCliPullRequestAdapter | None = None, limits: RunLimits | None = None,
+        python_executable: str | None = None, logs_dir: Path | None = None,
+        logger: ExecutionLogger | None = None, worker_id: str | None = None,
+        cooldown_seconds: float = 0.0, model_router: ModelRouter | None = None,
+        max_batch_per_model: int = 10, starvation_minutes: int = 30, role_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
@@ -114,15 +107,12 @@ class SingleWorkerRunner:
         self, session: Session, goal_id: int, *,
         last_profile_id: str | None, consecutive_same_profile: int,
     ) -> TaskORM | None:
-        resident = (
-            self._model_router.runtime_manager.current_profile_id()
-            if self._model_router is not None else None
-        ) or last_profile_id
+        mgr = self._model_router.runtime_manager if self._model_router is not None else None
+        resident = (mgr.current_profile_id() if mgr is not None else None) or last_profile_id
         return select_next_ready_task_with_affinity(
             session, goal_id, resident_profile_id=resident,
-            consecutive_same_profile=consecutive_same_profile,
-            max_batch=self._max_batch_per_model, starvation_minutes=self._starvation_minutes,
-            worker_role_id=self._role_id,
+            consecutive_same_profile=consecutive_same_profile, max_batch=self._max_batch_per_model,
+            starvation_minutes=self._starvation_minutes, worker_role_id=self._role_id,
         )
 
     def _log_task(self, task_id: int, message: str, *, level: str = "INFO") -> None:
@@ -376,6 +366,15 @@ class SingleWorkerRunner:
                         consecutive_failures = (consecutive_failures + 1) if halted else 0
                         self._log_task(task.id, ho_msg, level="WARNING" if halted else "INFO")
                     else:
+                        defer_ok, defer_msg = apply_transient_defer_if_eligible(
+                            session, task=task, goal=goal,
+                            error_text=final_outcome.detail, tier=final_tier,
+                        )
+                        if defer_ok:
+                            self._log_task(task.id, defer_msg, level="WARNING")
+                            update_worker_heartbeat(session, self._worker_id, active_task_id=None)
+                            session.commit()
+                            continue
                         split_ok, split_msg = try_split_failed_task(
                             session, task=task, worktree=worktree,
                             max_subtask_depth=self._limits.max_subtask_depth,
@@ -435,11 +434,13 @@ class SingleWorkerRunner:
             all_tasks = task_repo.list_by_goal(goal.id)
             if any(t.state == TaskState.BLOCKED_HUMAN.value for t in all_tasks):
                 goal.status = "BLOCKED_HUMAN"
+            elif any(t.state == TaskState.DEFERRED.value for t in all_tasks):
+                goal.status = "DEFERRED"
             elif all_tasks and all(t.state == TaskState.SUCCEEDED.value for t in all_tasks) and stop_reason is None:  # noqa: E501
                 goal.status = "SUCCEEDED"
             else:
                 goal.status = "FAILED"
-            goal.finished_at = datetime.now(UTC)
+            goal.finished_at = None if goal.status == "DEFERRED" else datetime.now(UTC)
             session.commit()
             summary = GoalRunSummary(goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count, pushed, pr_url, pr_mode, stop_reason)  # noqa: E501
         teardown_goal_env_if_idle(self._session_factory, goal_id, runtime_root=self._worktrees._worktrees_root.parent / "runtime")  # noqa: E501

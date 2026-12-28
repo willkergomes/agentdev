@@ -118,6 +118,13 @@ _TASK_DAG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("review_cycle", "INTEGER NOT NULL DEFAULT 0"),
 )
 
+_TASK_DEFERRED_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("next_attempt_at", "DATETIME"),
+    ("defer_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("max_defers", "INTEGER NOT NULL DEFAULT 4"),
+    ("defer_reason", "TEXT"),
+)
+
 
 def _ensure_table_columns(
     engine: Engine,
@@ -153,4 +160,12 @@ def init_database(db_path: Path) -> Engine:
     _ensure_table_columns(engine, "goals", _GOAL_GUARDRAIL_COLUMNS)
     _ensure_table_columns(engine, "tasks", _AFFINITY_COLUMNS)
     _ensure_table_columns(engine, "tasks", _TASK_DAG_COLUMNS)
+    _ensure_table_columns(engine, "tasks", _TASK_DEFERRED_COLUMNS)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_tasks_deferred_due "
+                "ON tasks (state, next_attempt_at)"
+            )
+        )
     return engine

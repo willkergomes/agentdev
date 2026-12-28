@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.30.0`)
+# agentdev User Guide (`v0.31.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, **Task DAG handoffs (`WAITING_DEPS`), `arch-plan` visual defect auto-split, and pure-domain factory guardrails**, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic 0001-0012)")]
+        DB[("state.db (SQLite WAL + Alembic 0001-0013)")]
         LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
         WTS["worktrees/ (isolated per goal_id)"]
         GSK["skills/ (global read-only SKILL.md)"]
@@ -103,6 +103,13 @@ stateDiagram-v2
 Tasks inside the same Goal branch can declare dependencies (`depends_on_json`) starting in `WAITING_DEPS`; once all dependency task IDs reach `SUCCEEDED`, `promote_ready_dependent_tasks()` promotes them to `READY`. Completed `ui-audit` tasks store structured defects in `handoff_payload_json` (via `artifacts_dir/defects.json`) and automatically spawn deduplicated, capped `arch-plan` subtasks for `architect`, which emit up to 5 validated `bugfix`/`refactor`/`coverage-tests` tasks for `developer`.
 
 Pure-domain guardrails (`domain/factory_guardrails.py`) enforce `max_review_cycles` (default `2`), `max_defects_per_audit` (`5`), diff blast radius (`max_changed_files=10`, `max_diff_lines=500`), no-op `bugfix`/`refactor` failure detection, least-privilege persona write guards, and per-goal integer `micro_usd` budget caps.
+
+### 2.4 Deferred Scheduling & Smart Backoff (`v0.31.0+`)
+
+When transient infrastructure or quota errors hit non-`qa-verify`/non-`env-up` tasks (cloud HTTP `502`/`503`/`504`, `429` rate limits, daily quota exhaustion, local `llama-server` loading, branch lock contention, or transient network timeouts), `agentdev` parks the task in `TaskState.DEFERRED` with exponential backoff (`domain/backoff.py`, honoring `Retry-After` hints clamped to `[1, 86400]`s) instead of burning straight to `FAILED` or auto-splitting.
+
+- **Auto-wake:** `SqliteDeferredScheduler.promote_due_tasks()` (behind pluggable `TaskSchedulerPort`) promotes due tasks back to `READY` when `next_attempt_at <= now` before goal selection. After `max_defers` (default `4`), the task transitions to `BLOCKED_HUMAN`.
+- **Manual wake:** Run `agentdev goal wake <goal_id>` or click **`Wake Deferred Goal`** under **`Work` → `Live Queue & Subtasks` → `Cancel / Resume a Goal`**.
 
 ### Supported Task Types
 
@@ -485,7 +492,7 @@ agentdev ui --port 8501 --refresh 10
    - **`2D (SVG)`** *(auto-refreshed)*: Clip-free 2D Virtual Office floorplan with **cosmic role badges** (`ARCH`, `DEV`, `QA`, etc.), hover tooltips, latest Playbook status pill, **`Fullscreen` / `Minimize`**, **Latest Council Speech Log**, and paginated **Recent Declarative Flow Runs** with `Resume Selected Flow`.
    - **`3D (Demo)`** *(outside auto-refresh — camera never resets)*: Game-grade **Hybrid 3D Orbital Studio** — Three.js WebGL when online with automatic **100% offline 3D-projected Isometric HTML5 Canvas fallback**. Includes camera presets (`Iso`, `Arena`, `Orbit`, `Top`), **`Reset`** (and double-click reset), strict above-floor camera clamping, `sessionStorage` camera/replay persistence, volumetric speaker spotlight, cosmic ringed avatars, floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, and 1-click **`Run Live Free-Chat Demo`**.
 2. **`Work`**:
-   - **`Live Queue & Subtasks`** *(auto-refreshed)*: SQL-paginated tasks with Project/State filters and `Cancel Goal`.
+   - **`Live Queue & Subtasks`** *(auto-refreshed)*: SQL-paginated tasks with Project/State filters and **`Cancel Goal`**, **`Resume Failed Goal`**, and **`Wake Deferred Goal`** controls.
    - **`Plan & Queue`:** `Manual Goal` (single file or directory expansion) and `AI Queue Planner` (deterministic or LLM-assisted).
    - **`Registered Projects`:** Portfolio table, **`Re-profile Selected` / `Re-profile All`**, **`Project Escalation Policy (max_tier_allowed)`** card, and **`Register New Repository`** form.
    - **`Deliveries & PRs`:** Paginated `git_deliveries` table with **`Reconcile Open PRs & Cleanup`**, **`Push & Open PR`**, and **`Clean Worktree & Branch`**.

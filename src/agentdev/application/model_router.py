@@ -29,6 +29,7 @@ from agentdev.infrastructure.llm.llama_server import LlamaServerClient
 from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
 from agentdev.infrastructure.project_rules import resolve_branch_pattern
 
+from .deferred_scheduler import SqliteDeferredScheduler
 from .worker_recovery import is_local_pid_alive
 
 
@@ -88,6 +89,7 @@ def select_ready_goal_ids_with_affinity(
 ) -> list[int]:
     """Select up to `parallel_slots` distinct-project goals ordered by model affinity."""
     current_time = now or datetime.now(UTC)
+    SqliteDeferredScheduler().promote_due_tasks(session, now=current_time)
     locked_branches = _active_locked_branches(session, current_time)
     stmt = (
         select(GoalORM)

@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from agentdev.application import ProjectProfilerService, expand_target_paths, import_json_queue
 from agentdev.application.control import cancel_goal_now, resume_goal_now
+from agentdev.application.deferred_scheduler import wake_goal_now
 from agentdev.domain.models import TaskState
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
@@ -406,7 +407,7 @@ def cmd_goal_list(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
-def _goal_control_cli(args: argparse.Namespace, *, resume: bool) -> int:
+def _goal_control_cli(args: argparse.Namespace, *, action: str) -> int:
     paths = resolve_agentdev_home(home_override=args.home)
     if not paths.db_path.is_file():
         print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
@@ -414,8 +415,10 @@ def _goal_control_cli(args: argparse.Namespace, *, resume: bool) -> int:
     engine = init_database(paths.db_path)
     try:
         factory = create_session_factory(engine)
-        if resume:
+        if action == "resume":
             ok, detail, _ = resume_goal_now(factory, args.goal_id)
+        elif action == "wake":
+            ok, detail, _ = wake_goal_now(factory, args.goal_id)
         else:
             ok, detail = cancel_goal_now(
                 factory, args.goal_id, runtime_root=paths.home_dir / "runtime"
@@ -428,9 +431,14 @@ def _goal_control_cli(args: argparse.Namespace, *, resume: bool) -> int:
 
 def cmd_goal_resume(args: argparse.Namespace) -> int:
     """Resume a goal by resetting FAILED/BLOCKED_HUMAN tasks to READY."""
-    return _goal_control_cli(args, resume=True)
+    return _goal_control_cli(args, action="resume")
 
 
 def cmd_goal_cancel(args: argparse.Namespace) -> int:
     """Cancel a goal, mark pending/blocked tasks FAILED, and tear down any active env."""
-    return _goal_control_cli(args, resume=False)
+    return _goal_control_cli(args, action="cancel")
+
+
+def cmd_goal_wake(args: argparse.Namespace) -> int:
+    """Wake all DEFERRED tasks in a goal immediately back to READY."""
+    return _goal_control_cli(args, action="wake")

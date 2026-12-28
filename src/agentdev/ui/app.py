@@ -14,6 +14,7 @@ from agentdev.application.control import (
     cancel_goal_now,
     resume_goal_now,
 )
+from agentdev.application.deferred_scheduler import wake_goal_now
 from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import load_dotenv_if_present, resolve_agentdev_home
@@ -362,7 +363,7 @@ def render_app() -> None:
             )
             with st.expander("Cancel / Resume a Goal"):
                 cancel_id = st.number_input("Goal ID", min_value=1, step=1, value=1)
-                c_can, c_res = st.columns(2)
+                c_can, c_res, c_wake = st.columns(3)
                 if c_can.button("Cancel Goal", disabled=button_disabled(st)):
                     with ui_loading_guard(st, f"Cancelling goal #{int(cancel_id)}..."):
                         ok, detail = cancel_goal_now(
@@ -375,6 +376,13 @@ def render_app() -> None:
                 if c_res.button("Resume Failed Goal", disabled=button_disabled(st)):
                     with ui_loading_guard(st, f"Resuming goal #{int(cancel_id)}..."):
                         ok, detail, _ = resume_goal_now(factory, int(cancel_id))
+                    if ok:
+                        st.success(detail)
+                        st.rerun()
+                    st.error(detail)
+                if c_wake.button("Wake Deferred Goal", disabled=button_disabled(st)):
+                    with ui_loading_guard(st, f"Waking deferred goal #{int(cancel_id)}..."):
+                        ok, detail, _ = wake_goal_now(factory, int(cancel_id))
                     if ok:
                         st.success(detail)
                         st.rerun()

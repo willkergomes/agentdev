@@ -88,6 +88,7 @@ class TaskORM(Base):
     __table_args__ = (
         Index("ix_tasks_claimable", "state", "priority", "created_at"),
         Index("ix_tasks_parent", "parent_task_id"),
+        Index("ix_tasks_deferred_due", "state", "next_attempt_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -116,6 +117,12 @@ class TaskORM(Base):
     depends_on_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     handoff_payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     review_cycle: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    defer_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_defers: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    defer_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     commit_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)

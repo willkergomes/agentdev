@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.30.2` (Wave 30.2: Route Cloud Vision via `agentkit` `TieredBudgetRouter` for Automatic `503`/`429` Failover + Accurate Gate Naming)
+- **Version:** `0.31.0` (Wave 31: Deferred Scheduling `TaskState.DEFERRED`, Smart Backoff, Auto-Wake & Pluggable `TaskSchedulerPort`)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -80,11 +80,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 30 (`v0.30.0`) — Full `full-ui-to-pr` Factory Pipeline, `devops` Council Seat & Automatic Env Teardown:** Added `"full-ui-to-pr"` 6-stage preset (`env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`) and `devops_passed` verdict gate in `domain/factory_pipeline.py`, `devops` role mappings + `ui-audit` target preservation + `devops` council seat turn in `pr_review_council.py`, cross-stage `_latest_env_discover_payload()` inheritance into `env-up`/`ui-audit` in `task_dispatch.py`, `teardown_goal_env_if_idle()` in `env_lifecycle.py` wired into `SingleWorkerRunner` goal completion, and `docs/examples/wenna-web.audit_manifest.json`. Spec: [`030`](../specs/030-full-factory-pipeline-and-devops-council-spec.md).
 - [x] **Wave 30.1 (`v0.30.1`) — Factory Hardening & Field Fixes + `goal resume`/`cancel`:** Guarded `rollup_parent_subtasks()` to `WAITING_SUBTASKS` only (setting `WAITING_SUBTASKS` in `apply_qa_failure_loopback()` when spawning loopback subtasks so `FAILED`/`BLOCKED_HUMAN` parents like `env-up` are never promoted), failed `execute_arch_plan()` on LLM/JSON errors, resolved venv tools (`alembic`/`uvicorn`/`pytest`) + `PYTHONPATH` + sanitized failure tails in `env_lifecycle.py`, added `cancel_goal_now()` / `resume_goal_now()` with `ui/app.py` + `agentdev goal resume`/`cancel` CLI, and handled `KeyboardInterrupt` cleanly with `STOPPED` heartbeat in `WorkerDaemon.run_forever()`.
 - [x] **Wave 30.2 (`v0.30.2`) — Cloud Vision Failover via `agentkit` & Accurate Gate Naming:** Extended `TieredModelGateway.invoke()` with `media_items`/`requires_vision` and automatic same-tier failover on `503`/`429`/network errors (`failure_threshold=1` for multi-profile tiers), propagated `supports_vision` and `preferred_profile_id` `priority=-1` override in `provider_factory.py`, added `GatewayLlmAdapter.chat_vision()` wired into `PlaywrightVisualAuditAdapter` (instead of bypassing `agentkit` via raw `httpx`), enabled `requires_vision=True` on `_GEMINI_T2_LITE` and `_GEMINI_T3_PRO`, and recorded accurate strategy-matched `gate_name` labels in `reflection_runner.py`.
+- [x] **Wave 31 (`v0.31.0`) — Deferred Scheduling (`TaskState.DEFERRED`), Smart Backoff, Auto-Wake & `TaskSchedulerPort`:** Added `TaskState.DEFERRED`, `TaskSchedulerPort`, pure `domain/backoff.py` (`BackoffCategory`, `BackoffDecision`, `parse_retry_after_seconds`, `classify_deferrable_error`, `compute_backoff_decision`), Alembic `0013_task_deferred_scheduling` (+ `engine.py` guards & `ix_tasks_deferred_due`), `application/deferred_scheduler.py` (`SqliteDeferredScheduler`, `wake_goal_now`, `apply_transient_defer_if_eligible`), auto-promotion in `model_router.py`, transient defer hook & `DEFERRED` goal-status preservation in `runner.py` (plus `DEFERRED` in `reflection_runner._ACTIVE_STATES`), `agentdev goal wake <goal_id>` CLI, and `Wake Deferred Goal` button in `ui/app.py`. Spec: [`031`](../specs/031-deferred-scheduling-and-smart-backoff-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 124 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 251 passed in `41.78s` (`86.54%` coverage).
-- `python -m agentdev --version` — `agentdev 0.30.2`.
+- `mypy src` — passed (strict mode, 0 issues in 126 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 302 passed in `38.69s` (`86.72%` coverage).
+- `python -m agentdev --version` — `agentdev 0.31.0`.

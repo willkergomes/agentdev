@@ -46,7 +46,7 @@ _ACTIVE_STATES = frozenset({
     TaskState.PLANNED.value, TaskState.READY.value, TaskState.CLAIMED.value,
     TaskState.TIER0_DETERMINISTIC.value, TaskState.EXECUTING_LLM.value,
     TaskState.VERIFYING.value, TaskState.REFLECTING.value, TaskState.SPLITTING.value,
-    TaskState.WAITING_SUBTASKS.value, TaskState.ESCALATING.value,
+    TaskState.WAITING_SUBTASKS.value, TaskState.ESCALATING.value, TaskState.DEFERRED.value,
 })
 
 

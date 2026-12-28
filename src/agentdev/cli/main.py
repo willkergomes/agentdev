@@ -47,6 +47,7 @@ from .commands_goal import (
     cmd_goal_import_queue,
     cmd_goal_list,
     cmd_goal_resume,
+    cmd_goal_wake,
     cmd_project_add,
     cmd_project_list,
     cmd_project_profile,
@@ -226,6 +227,10 @@ def build_parser() -> argparse.ArgumentParser:
     g_can = goal_sub.add_parser("cancel", help="Cancel a goal and stop pending tasks.")
     g_can.add_argument("goal_id", type=int, help="Goal ID to cancel.")
     _add_home_arg(g_can)
+
+    g_wake = goal_sub.add_parser("wake", help="Wake DEFERRED tasks in a goal immediately.")
+    g_wake.add_argument("goal_id", type=int, help="Goal ID to wake.")
+    _add_home_arg(g_wake)
 
     logs_p = sub.add_parser("logs", help="View execution logs for workers or tasks.")
     logs_p.add_argument("--task", type=int, default=None, help="Task ID log to read.")
@@ -415,6 +420,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_goal_resume(args)
         if args.goal_command == "cancel":
             return cmd_goal_cancel(args)
+        if args.goal_command == "wake":
+            return cmd_goal_wake(args)
     if args.command == "logs":
         return cmd_logs(args)
     if args.command == "run-once":

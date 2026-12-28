@@ -118,3 +118,23 @@ class VisualAuditPort(Protocol):
         playbook_paths: Sequence[str] = (),
     ) -> Any:
         """Capture UI viewports, run deterministic & VLM checks, and write report."""
+
+
+class TaskSchedulerPort(Protocol):
+    """Pluggable scheduling boundary for deferred retries and wake promotion."""
+
+    def defer_task(
+        self,
+        session: Any,
+        *,
+        task_id: int,
+        run_after: Any,
+        reason: str,
+    ) -> None:
+        """Park `task_id` in `DEFERRED` until `run_after` (UTC)."""
+
+    def promote_due_tasks(self, session: Any, *, now: Any = None) -> list[int]:
+        """Promote due `DEFERRED` tasks back to `READY`, returning promoted task IDs."""
+
+    def wake_goal(self, session: Any, *, goal_id: int) -> list[int]:
+        """Immediately promote all `DEFERRED` tasks in `goal_id` to `READY`."""

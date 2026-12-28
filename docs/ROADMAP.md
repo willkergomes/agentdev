@@ -179,6 +179,21 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Complete 6-stage preset `full-ui-to-pr`: `env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`.
 - Cross-stage `env-discover` plan/manifest inheritance, `devops` council seat, automatic idle env teardown on goal finish, and `docs/examples/wenna-web.audit_manifest.json`.
 
+## Wave 31 (`v0.31.0`) — Deferred Scheduling (`TaskState.DEFERRED`), Smart Backoff & `TaskSchedulerPort` *(Completed)*
+- Spec: [`specs/031-deferred-scheduling-and-smart-backoff-spec.md`](../specs/031-deferred-scheduling-and-smart-backoff-spec.md).
+- Pure `domain/backoff.py` (`BackoffCategory`, `BackoffDecision`, `parse_retry_after_seconds`, `classify_deferrable_error`, `compute_backoff_decision`) and `TaskState.DEFERRED`.
+- Pluggable `TaskSchedulerPort` in `domain/ports.py` with `SqliteDeferredScheduler` default (`next_attempt_at`, `defer_count`, `max_defers`, `defer_reason`, auto-wake promotion on scheduler tick, and manual `agentdev goal wake` / UI wake button).
+- Alembic `0013_task_deferred_scheduling` + mirror in `infrastructure/db/engine.py`.
+
+## Wave 32 (`v0.32.0`) — `ui-discovery` Tier 0 Live Route & Auth Form Crawler *(Planned)*
+- Tier 0 Playwright/HTTP crawler discovering live routes, auth forms, CSRF tokens, and hydration selectors before `ui-audit` Vision runs.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
+
+## Post-`v1.0.0` Architecture Radar — Event-Driven Architecture & Pluggable External Message Broker
+- Evaluate optional **Celery / Redis / NATS** broker adapters behind `TaskSchedulerPort` (keeping `SqliteDeferredScheduler` as the zero-infra default) for multi-host workers, durable delayed retries, pub/sub wake events, and dead-letter queues.
+- **Pros:** True horizontal scaling across machines, native delayed queues (`ETA`/TTL), lower SQLite write contention, event-driven wakeups without polling loops.
+- **Cons:** Operational overhead (external broker daemon, auth/TLS, Windows local-dev friction), harder atomic consistency with SQLite WAL task state (requires outbox/idempotency), higher failure surface for single-machine setups.
+- **Readiness:** `TaskSchedulerPort` (introduced in Wave 31) isolates `defer_task`, `promote_due_tasks`, and `wake_goal` so future broker adapters can plug in without touching `domain/` or runner logic.
