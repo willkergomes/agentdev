@@ -4,7 +4,7 @@
 
 ## 1. Purpose & Invariants
 
-Manage isolated, ephemeral local application environments (`env-up` / `env-down`) for any target repository (e.g., `wenna-web`) with dynamic free port allocation (`18000-18999`), isolated temporary SQLite databases + migrations + seed, server-fingerprint verification, ref-count teardown protection, orphan garbage collection in `WorkerDaemon`, CLI (`agentdev env`), and UI observability.
+Manage isolated, ephemeral local application environments (`env-up` / `env-down`) for any target repository (e.g., `sample-web`) with dynamic free port allocation (`18000-18999`), isolated temporary SQLite databases + migrations + seed, server-fingerprint verification, ref-count teardown protection, orphan garbage collection in `WorkerDaemon`, CLI (`agentdev env`), and UI observability.
 
 - **Zero hardcoded ports:** Allocates free loopback ports in `18000-18999` (`allocate_free_port()`).
 - **Zero `.env` / secret leakage:** `seed_context_json` stores non-secret identifiers only (e.g., `cooler_slug`, `event_slug`), NEVER passwords or tokens. Subprocess env strips `_SENSITIVE_ENV_KEYS`.

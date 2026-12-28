@@ -210,12 +210,6 @@ def _to_task_rows(session: Session, tasks: list[TaskORM]) -> list[TaskRow]:
     ]
 
 
-def load_task_queue(session: Session, *, limit: int = 100) -> list[TaskRow]:
-    """Load the most recent tasks and subtasks."""
-    stmt = select(TaskORM).order_by(TaskORM.id.desc()).limit(limit)
-    return _to_task_rows(session, list(session.scalars(stmt).all()))
-
-
 def load_blocked_tasks(session: Session) -> list[TaskRow]:
     """Load all tasks currently awaiting human review (`BLOCKED_HUMAN`)."""
     stmt = (
@@ -254,17 +248,6 @@ class AttemptInspectRow:
     error_summary: str | None
     duration_ms: int
     gates: tuple[GateRunRow, ...]
-
-
-def load_recent_attempts(
-    session: Session,
-    *,
-    task_id: int | None = None,
-    limit: int = 30,
-) -> list[AttemptInspectRow]:
-    """Load recent attempts with diffs and deterministic gate outputs."""
-    rows, _ = load_recent_attempts_page(session, page=1, page_size=limit, task_id=task_id)
-    return rows
 
 
 def load_workers(session: Session, *, stale_after_seconds: int = 600) -> list[WorkerSnapshot]:

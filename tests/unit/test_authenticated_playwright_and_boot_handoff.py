@@ -106,19 +106,19 @@ def test_resolve_auth_credentials_no_secret_leak() -> None:
         kind="form_login", url="/login", username_env="APP_USER", password_env="APP_PASS"
     )
     ok, creds, err = resolve_auth_credentials(
-        form, env={"APP_USER": "host@wenna.dev", "APP_PASS": "s3cr3t-val"}
+        form, env={"APP_USER": "host@sample.dev", "APP_PASS": "s3cr3t-val"}
     )
     assert ok is True
-    assert creds == {"username": "host@wenna.dev", "password": "s3cr3t-val"}
+    assert creds == {"username": "host@sample.dev", "password": "s3cr3t-val"}
     assert err == ""
 
     ok_miss, creds_miss, err_miss = resolve_auth_credentials(
-        form, env={"APP_USER": "host@wenna.dev"}
+        form, env={"APP_USER": "host@sample.dev"}
     )
     assert ok_miss is False
     assert creds_miss == {}
     assert "APP_PASS" in err_miss
-    assert "host@wenna.dev" not in err_miss
+    assert "host@sample.dev" not in err_miss
 
     pin = AuthStepSpec(kind="pin_entry", url="/pin", pin_env="GUEST_PIN")
     assert resolve_auth_credentials(pin, env={"GUEST_PIN": "9876"})[1] == {"pin": "9876"}
@@ -134,11 +134,11 @@ def test_perform_playwright_actor_auth_and_hydration() -> None:
     ok1, _ = perform_playwright_actor_auth(
         p1, "http://127.0.0.1:18000",
         AuthStepSpec(kind="form_login", url="/login", username_env="U", password_env="P"),
-        env={"U": "op@wenna.dev", "P": "pass-123"},
+        env={"U": "op@sample.dev", "P": "pass-123"},
     )
     assert ok1 is True
     assert p1.visited == ["http://127.0.0.1:18000/login"]
-    assert [val for _, val in p1.filled] == ["op@wenna.dev", "pass-123"]
+    assert [val for _, val in p1.filled] == ["op@sample.dev", "pass-123"]
     assert len(p1.clicked) == 1
     assert p1.load_waits == 1
 
@@ -182,7 +182,7 @@ def test_build_route_spec_context_blocks_vault_and_env(tmp_path: Path) -> None:
     (tmp_path / "docs" / "PLAYBOOK.md").write_text("Check operator CTA contrast.", encoding="utf-8")
 
     manifest = AuditManifest(
-        app_name="wenna",
+        app_name="sample",
         scenarios=(
             AuditScenarioSpec(
                 name="Orders", route="/orders", actor="operator",
@@ -286,8 +286,8 @@ def test_adapter_and_dispatch_forward_manifest_and_route_context(tmp_path: Path)
         "Verify mobile nav drawer.", encoding="utf-8"
     )
     manifest_dict = {
-        "app_name": "wenna",
-        "expected_fingerprint": "Wenna",
+        "app_name": "sample",
+        "expected_fingerprint": "Sample",
         "scenarios": [
             {
                 "name": "Dashboard", "route": "/host", "actor": "public",
@@ -309,7 +309,7 @@ def test_adapter_and_dispatch_forward_manifest_and_route_context(tmp_path: Path)
     auditor = PlaywrightVisualAuditAdapter(
         capture_fn=lambda *_a: [VisualViewportCapture("/host", (1280, 720), shot)],
         vision_fn=_vision,
-        fingerprint_fn=lambda _u: ("<html>Wenna</html>", {}),
+        fingerprint_fn=lambda _u: ("<html>Sample</html>", {}),
     )
     task = TaskORM(
         id=9, goal_id=1, project_id=1, task_type="ui-audit",
@@ -322,7 +322,7 @@ def test_adapter_and_dispatch_forward_manifest_and_route_context(tmp_path: Path)
         task,
         LlamaServerClient(base_url="http://127.0.0.1:8080/v1", model="qwen-vl"),
         dry_run=False,
-        runtime_env_json=ProjectRuntimeEnv(expected_fingerprint="Wenna").to_json(),
+        runtime_env_json=ProjectRuntimeEnv(expected_fingerprint="Sample").to_json(),
         artifacts_dir=tmp_path / "arts",
         visual_audit=auditor,
     )

@@ -75,7 +75,6 @@ Zero third-party or I/O imports:
   - `ProjectContextPack(project_slug, package_name, version, dependencies, sync_summary, roadmap_summary, public_symbols, consumer_imports)`
   - `ProposedRepoAction(project_slug, action_type, target_path, title, rationale, recommended_tier)` (`action_type` in `roadmap_update`, `spec_draft`, `goal_task`)
   - `CouncilTurnPayload(role, project_slug, position, summary, impacts, breaking_changes, proposed_actions, confidence)`
-  - `CouncilDecision(status, synthesis_markdown, proposed_actions, blocked_reason)`
 - **Pure policy function:**
   - `evaluate_council_outcome(turns: Sequence[CouncilTurnPayload], *, delivery_mode: CouncilDeliveryMode) -> CouncilStatus`:
     - Returns `BLOCKED_HUMAN` if **any** turn has `position == BLOCK` or non-empty `breaking_changes`.
@@ -87,7 +86,7 @@ Deterministic, 0-token extractor producing a compact `ProjectContextPack` (`~6,0
 - `pyproject.toml`: package `name`, `version`, and direct `dependencies` (parsed via stdlib `tomllib`).
 - `docs/SYNC_CONTEXT.md` and `docs/ROADMAP.md`: cleanly truncated extracts.
 - Top-level AST public symbols (reusing existing `context_digest` helper).
-- **Consumer import scan:** scans Python files under `src/` (and `scripts/` when present) for imports of a target package name (e.g., `wenna-web` importing `agentkit`) and records matching relative file paths.
+- **Consumer import scan:** scans Python files under `src/` (and `scripts/` when present) for imports of a target package name (e.g., `sample-web` importing `agentkit`) and records matching relative file paths.
 
 ## 5. Structured Persona Council Service (`src/agentdev/application/council.py`)
 
@@ -96,7 +95,7 @@ Deterministic, 0-token extractor producing a compact `ProjectContextPack` (`~6,0
   - Runs bounded turns (`<= max_turns`, default `4`):
     1. **Turn 1 (`PROPOSER`, initiator repo):** raises the concrete gap or desired improvement using its `ProjectContextPack`.
     2. **Turn 2 (`MAINTAINER`, subject repo):** evaluates API fit, scope, and potential breaking changes.
-    3. **Turn 3+ (`CONSUMER`, peer repo(s)):** evaluates compatibility and shared value (e.g., `wenna-web`).
+    3. **Turn 3+ (`CONSUMER`, peer repo(s)):** evaluates compatibility and shared value (e.g., `sample-web`).
     4. **Final Turn (`ARBITER`, subject repo):** synthesizes `synthesis_markdown` and structured `ProposedRepoAction` items.
   - Parses JSON strictly with safe deterministic fallback when a local 7B model emits malformed output.
   - When `cloud_sanitize=True`, passes every prompt through `CodeAndEnvRedactor` + `InputGuard` before invoking the LLM client.

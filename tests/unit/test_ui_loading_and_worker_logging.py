@@ -114,7 +114,6 @@ def test_execution_logger_console_levels_redaction_and_no_dup(tmp_path: Path) ->
         log_level="WARNING",
         console_stream=buf,
     )
-    assert logger.console_enabled is True
     assert logger.log_level == "WARNING"
     logger.log_worker("w1", "debug msg", level="DEBUG")
     logger.log_worker("w1", "info msg", level="INFO")

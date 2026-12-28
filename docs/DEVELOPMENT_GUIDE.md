@@ -26,7 +26,7 @@ python3.11 -m venv .venv
 ```
 
 ## 2. Linking `agentkit` Locally (Wave 2+)
-Until `wenna-agentkit` is published on PyPI, link your sibling checkout in editable mode during local development:
+Until `agentkit` is published on PyPI, link your sibling checkout in editable mode during local development:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ..\agentkit

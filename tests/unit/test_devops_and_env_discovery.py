@@ -54,7 +54,7 @@ def test_runtime_env_pure_helpers_and_backward_compatibility() -> None:
 
     full = ProjectRuntimeEnv(
         health_url="http://127.0.0.1:18000",
-        expected_fingerprint="WENNA",
+        expected_fingerprint="SAMPLE_APP",
         audit_manifest_path=".agents/audit_manifest.json",
     )
     assert ProjectRuntimeEnv.from_json(full.to_json()) == full
@@ -83,37 +83,37 @@ def duplicate_ignored():
 # Database settings
 export DATABASE_URL=sqlite:///./app.db
 APP_SECRET_KEY=changeme
-WENNA_ADMIN_PIN=1234
+SAMPLE_ADMIN_PIN=1234
 APP_SECRET_KEY=duplicate
 BAD-KEY=ignored
 """
     assert detect_env_example_keys(env_text) == [
         "DATABASE_URL",
         "APP_SECRET_KEY",
-        "WENNA_ADMIN_PIN",
+        "SAMPLE_ADMIN_PIN",
     ]
 
     assert verify_server_fingerprint("any", {}, "") is True
-    assert verify_server_fingerprint("<html>Wenna Web</html>", {}, "wenna") is True
-    assert verify_server_fingerprint("<html>ok</html>", {"X-App": "Wenna-API"}, "wenna") is True
+    assert verify_server_fingerprint("<html>Sample Web</html>", {}, "sample") is True
+    assert verify_server_fingerprint("<html>ok</html>", {"X-App": "Sample-API"}, "sample") is True
     assert (
         verify_server_fingerprint(
             "<title>agentdev Control Plane</title>",
             {"Server": "Tornado"},
-            "WENNA",
+            "SAMPLE_APP",
         )
         is False
     )
 
     manifest = AuditManifest.from_dict({
-        "app_name": "wenna-web",
-        "expected_fingerprint": "WENNA",
-        "actors": [{"kind": "pin_entry", "url": "/login", "pin_env": "WENNA_PIN"}],
+        "app_name": "sample-web",
+        "expected_fingerprint": "SAMPLE_APP",
+        "actors": [{"kind": "pin_entry", "url": "/login", "pin_env": "SAMPLE_PIN"}],
         "scenarios": [{"name": "home", "route": "/", "actor": "public"}],
     })
-    assert manifest.app_name == "wenna-web"
+    assert manifest.app_name == "sample-web"
     assert len(manifest.actors) == 1
-    assert manifest.actors[0].pin_env == "WENNA_PIN"
+    assert manifest.actors[0].pin_env == "SAMPLE_PIN"
     assert manifest.scenarios[0].route == "/"
 
 
@@ -169,7 +169,7 @@ def test_ui_audit_fail_closed_and_fingerprint_guard(tmp_path: Path) -> None:
         worktree,
         runtime_env=ProjectRuntimeEnv(
             health_url="http://127.0.0.1:18000",
-            expected_fingerprint="WENNA",
+            expected_fingerprint="SAMPLE_APP",
         ),
         artifacts_dir=tmp_path / "arts",
         llm=llm,
@@ -182,15 +182,15 @@ def test_ui_audit_fail_closed_and_fingerprint_guard(tmp_path: Path) -> None:
     adapter_match = PlaywrightVisualAuditAdapter(
         capture_fn=_capture,
         vision_fn=lambda **_: VisionInvocationResult(
-            ok=True, text='{"verified_ok": ["Wenna dashboard clean"]}', model="qwen-vl"
+            ok=True, text='{"verified_ok": ["Sample dashboard clean"]}', model="qwen-vl"
         ),
-        fingerprint_fn=lambda _url: ("<html><h1>Wenna Portal</h1></html>", {}),
+        fingerprint_fn=lambda _url: ("<html><h1>SAMPLE_APP Portal</h1></html>", {}),
     )
     out_match = adapter_match.run_audit(
         worktree,
         runtime_env=ProjectRuntimeEnv(
             health_url="http://127.0.0.1:18000",
-            expected_fingerprint="WENNA",
+            expected_fingerprint="SAMPLE_APP",
         ),
         artifacts_dir=tmp_path / "arts",
         llm=llm,
@@ -200,23 +200,23 @@ def test_ui_audit_fail_closed_and_fingerprint_guard(tmp_path: Path) -> None:
 
 
 def test_discover_project_runtime_env_and_dispatch(tmp_path: Path) -> None:
-    repo = tmp_path / "wenna-web"
-    (repo / "src" / "wenna" / "routes").mkdir(parents=True)
+    repo = tmp_path / "sample-web"
+    (repo / "src" / "sample" / "routes").mkdir(parents=True)
     (repo / "scripts").mkdir()
     (repo / "docs").mkdir()
     (repo / ".agents").mkdir()
 
     (repo / "pyproject.toml").write_text(
-        '[project]\nname = "wenna-web"\ndependencies = ["fastapi>=0.115", "uvicorn"]\n',
+        '[project]\nname = "sample-web"\ndependencies = ["fastapi>=0.115", "uvicorn"]\n',
         encoding="utf-8",
     )
     (repo / "alembic.ini").write_text("[alembic]\nscript_location = migrations\n", encoding="utf-8")
     (repo / "scripts" / "seed_demo.py").write_text("print('seed')\n", encoding="utf-8")
-    (repo / "src" / "wenna" / "main.py").write_text(
+    (repo / "src" / "sample" / "main.py").write_text(
         'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/health")\ndef h(): return {}\n',
         encoding="utf-8",
     )
-    (repo / "src" / "wenna" / "routes" / "orders.py").write_text(
+    (repo / "src" / "sample" / "routes" / "orders.py").write_text(
         'from fastapi import APIRouter\nrouter = APIRouter()\n'
         '@router.get("/orders")\ndef list_orders(): return []\n'
         '@router.post("/orders")\ndef create_order(): return {}\n',
@@ -237,8 +237,8 @@ def test_discover_project_runtime_env_and_dispatch(tmp_path: Path) -> None:
         (
             "\ufeff"
             + json.dumps({
-                "app_name": "wenna-web",
-                "expected_fingerprint": "Wenna",
+                "app_name": "sample-web",
+                "expected_fingerprint": "Sample",
                 "actors": [{"kind": "form_login", "url": "/login", "username_env": "DEMO_USER"}],
                 "scenarios": [{"name": "Orders", "route": "/orders", "actor": "staff"}],
             })
@@ -248,17 +248,17 @@ def test_discover_project_runtime_env_and_dispatch(tmp_path: Path) -> None:
     outcome, plan = discover_project_runtime_env(repo)
     assert outcome.ok is True
     assert plan["framework"] == "fastapi"
-    assert plan["start_command"] == "uvicorn wenna.main:app --host 127.0.0.1 --port 18000"
+    assert plan["start_command"] == "uvicorn sample.main:app --host 127.0.0.1 --port 18000"
     assert plan["health_path"] == "/health"
     assert plan["migration_command"] == "alembic upgrade head"
     assert plan["seed_command"] == "python scripts/seed_demo.py"
-    assert plan["expected_fingerprint"] == "Wenna"
+    assert plan["expected_fingerprint"] == "Sample"
     assert ["GET", "/health"] in plan["routes"]
     assert ["GET", "/orders"] in plan["routes"]
     assert ["POST", "/orders"] in plan["routes"]
     assert plan["env_example_keys"] == ["DATABASE_URL", "JWT_SECRET"]
     assert plan["playbook_paths"] == ["docs/OPERATIONAL_PLAYBOOK.md"]
-    assert plan["manifest"]["app_name"] == "wenna-web"
+    assert plan["manifest"]["app_name"] == "sample-web"
 
     serialized = json.dumps(plan)
     assert "TOP_SECRET_NEVER_READ" not in serialized
@@ -308,7 +308,7 @@ def test_discover_project_runtime_env_and_dispatch(tmp_path: Path) -> None:
         current_tier=0,
     )
     env_cfg_json = ProjectRuntimeEnv(
-        expected_fingerprint="WENNA",
+        expected_fingerprint="SAMPLE_APP",
         audit_manifest_path=".agents/audit_manifest.json",
     ).to_json()
     execute_task(
@@ -322,5 +322,5 @@ def test_discover_project_runtime_env_and_dispatch(tmp_path: Path) -> None:
     )
     assert len(seen_envs) == 1
     assert seen_envs[0].health_url == "http://127.0.0.1:18005"
-    assert seen_envs[0].expected_fingerprint == "WENNA"
+    assert seen_envs[0].expected_fingerprint == "SAMPLE_APP"
     assert seen_envs[0].audit_manifest_path == ".agents/audit_manifest.json"

@@ -4,7 +4,7 @@
 
 ## 1. Forensic Field Fixes & `local_dev_agent.py` Parity (`Wave 4.5A`)
 
-Grounded in real field runs recorded under `~/.agentdev/state.db` against `wenna-web`:
+Grounded in real field runs recorded under `~/.agentdev/state.db` against `sample-web`:
 
 1. **Docstring Line Wrapping (`E501`) & Byte-Exact Rollback (`F1`):**
    - `insert_docstring_in_source(..., max_line_length=100)` wraps prose lines via `textwrap.wrap` respecting function body indentation and preserves the source file's original newline style (`\n` vs. `\r\n`).
@@ -12,7 +12,7 @@ Grounded in real field runs recorded under `~/.agentdev/state.db` against `wenna
 2. **Target `.venv` Auto-Detection (`F4`):**
    - `detect_project_venv_python(repo_path)` probes `.venv/Scripts/python.exe` (Windows) and `.venv/bin/python` (POSIX). Used automatically in `project add` and as runner fallback.
 3. **Directory Scope Expansion & `context` Digest (`F3`):**
-   - `expand_target_paths(repo_root, raw_target)` recursively discovers eligible `*.py` files inside directories (filtered by `ProtectedPathPolicy`), enabling `--target src/wenna/domain`.
+   - `expand_target_paths(repo_root, raw_target)` recursively discovers eligible `*.py` files inside directories (filtered by `ProtectedPathPolicy`), enabling `--target src/app/domain`.
    - `context` task generates deterministic Markdown digest (`git log --oneline -n 10` + tests list + AST repo-map) at `docs/.local_context_digest.md` (Tier 0).
 4. **JSON Queue Import (`local_queue.json` migration):**
    - `import_json_queue(session, project, queue_file)` reads via `utf-8-sig` (Windows PowerShell 5.1 BOM-safe), groups enabled tasks by `group` slug, and creates one `GoalORM` per group with expanded `READY` `TaskORM` rows.

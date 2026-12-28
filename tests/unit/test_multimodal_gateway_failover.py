@@ -231,7 +231,7 @@ def test_preferred_profile_priority_override_and_playwright_uses_chat_vision(
     engine = init_database(tmp_path / "state.db")
     try:
         with create_session_factory(engine)() as session:
-            LlmProfileRepository(session).seed_defaults_if_empty("gemini-efficiency")
+            LlmProfileRepository(session).apply_preset("gemini-efficiency")
             session.commit()
 
             adapter = build_gateway_for_tier(

@@ -138,7 +138,6 @@ def test_acquire_renew_release_sidecar_and_slot_isolation(tmp_path: Path) -> Non
         assert svc.renew(proj_id, branch, tok_b, ttl_seconds=300, now=later) is False
         assert svc.renew(proj_id, branch, tok_a, ttl_seconds=300, now=later) is True
         assert svc.is_locked(proj_id, branch, now=later) is not None
-        assert svc.get_locked_branches(project_id=proj_id, now=later) == {(proj_id, branch)}
 
         # Non-owner release is rejected; owner release removes row + sidecar.
         bad_rel = svc.release(proj_id, branch, tok_b)

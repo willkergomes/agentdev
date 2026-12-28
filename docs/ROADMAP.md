@@ -177,7 +177,7 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 ## Wave 30 (`v0.30.0`) — Full `full-ui-to-pr` Factory Pipeline & `devops` Council Seat *(Completed)*
 - Spec: [`specs/030-full-factory-pipeline-and-devops-council-spec.md`](../specs/030-full-factory-pipeline-and-devops-council-spec.md).
 - Complete 6-stage preset `full-ui-to-pr`: `env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`.
-- Cross-stage `env-discover` plan/manifest inheritance, `devops` council seat, automatic idle env teardown on goal finish, and `docs/examples/wenna-web.audit_manifest.json`.
+- Cross-stage `env-discover` plan/manifest inheritance, `devops` council seat, automatic idle env teardown on goal finish, and `docs/examples/sample-app.audit_manifest.json`.
 
 ## Wave 31 (`v0.31.0`) — Deferred Scheduling (`TaskState.DEFERRED`), Smart Backoff & `TaskSchedulerPort` *(Completed)*
 - Spec: [`specs/031-deferred-scheduling-and-smart-backoff-spec.md`](../specs/031-deferred-scheduling-and-smart-backoff-spec.md).
@@ -197,18 +197,21 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - SQLite `llm_runtime_leases` (`Alembic 0014`) + `GpuLeaseService` + `BackoffCategory.GPU_BUSY` deferred scheduling.
 - DevOps Tier 0 `llm-up` / `llm-down` tasks, full `ResolvedRuntimeSettings` propagation in `WorkerDaemon`, orphan lease GC + graceful shutdown unload, CLI `agentdev llm locks/unlock`, and UI visibility.
 
-## Wave 33 (`v0.33.0`) — Managed Local LLM Lifecycle, GPU Lease Locking & DevOps `llm-up`/`llm-down` *(In Progress)*
-- Spec: [`specs/033-managed-local-llm-and-gpu-leases-spec.md`](../specs/033-managed-local-llm-and-gpu-leases-spec.md).
-- Semantic tier selectors (`tier:local`, `tier:local-vision`, `tier:t2`, `tier:t3`) replacing hardcoded `local-llama`/`local-vlm` in `BUILTIN_PERSONA_PRESETS`.
-- SQLite `llm_runtime_leases` (`Alembic 0014`) + `GpuLeaseService` + `BackoffCategory.GPU_BUSY` deferred scheduling.
-- DevOps Tier 0 `llm-up` / `llm-down` tasks, full `ResolvedRuntimeSettings` propagation in `WorkerDaemon`, orphan lease GC + graceful shutdown unload, CLI `agentdev llm locks/unlock`, and UI visibility.
+## Wave 33.1 (`v0.33.1`) — Dead Code Cleanup, `playbooks.py` Headroom & Roadmap Update *(Completed)*
+- Removed unused legacy helpers (`render_pagination_controls`, `render_page_caption`, `CouncilDecision`, `load_task_queue`, `load_recent_attempts`, `BranchLockService.get_locked_branches`, `ProjectRepository.deactivate`, `TaskRepository.claim_next_ready`, `LlmProfileRepository.seed_defaults_if_empty`, `ExecutionLogger.console_enabled`) and migrated tests to paginated/preset equivalents.
+- Extracted `application/playbook_io.py` (`<= 100` lines) from `application/playbooks.py` (`<= 400` lines) for 8K-context headroom with zero behavior change.
+
+## Wave 34 (`v0.34.0`) — GitHub Issues Ingestion CLI & UI (`agentdev goal import-issues`) *(Planned)*
+- Expose `GitHubIssueIngestor` (`src/agentdev/infrastructure/git/issues.py`) via `agentdev goal import-issues` CLI command and Streamlit Queue Builder UI so open repository issues can be sanitized and queued as tasks.
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
+- Hardened container isolation wiring `DockerSandboxRunner` (`src/agentdev/infrastructure/sandbox.py`) for untrusted project toolchains.
 
 ## Post-`v1.0.0` Architecture Radar — Event-Driven Architecture & Pluggable External Message Broker
 - Evaluate optional **Celery / Redis / NATS** broker adapters behind `TaskSchedulerPort` (keeping `SqliteDeferredScheduler` as the zero-infra default) for multi-host workers, durable delayed retries, pub/sub wake events, and dead-letter queues.
+- Evaluate optional containerized execution profiles built atop `DockerSandboxRunner` (`src/agentdev/infrastructure/sandbox.py`).
 - **Pros:** True horizontal scaling across machines, native delayed queues (`ETA`/TTL), lower SQLite write contention, event-driven wakeups without polling loops.
 - **Cons:** Operational overhead (external broker daemon, auth/TLS, Windows local-dev friction), harder atomic consistency with SQLite WAL task state (requires outbox/idempotency), higher failure surface for single-machine setups.
 - **Readiness:** `TaskSchedulerPort` (introduced in Wave 31) isolates `defer_task`, `promote_due_tasks`, and `wake_goal` so future broker adapters can plug in without touching `domain/` or runner logic.

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -80,15 +78,6 @@ class ProjectRepository:
         project.runtime_env_json = env.to_json()
         self._session.flush()
         return project
-
-    def deactivate(self, slug: str) -> bool:
-        """Mark a project inactive; returns False if not found."""
-        project = self.get_by_slug(slug)
-        if project is None:
-            return False
-        project.active = False
-        self._session.flush()
-        return True
 
 
 class GoalRepository:
@@ -181,19 +170,3 @@ class TaskRepository:
             .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
         )
         return list(self._session.scalars(stmt).all())
-
-    def claim_next_ready(self) -> TaskORM | None:
-        """Claim the highest-priority READY task and transition it to CLAIMED."""
-        stmt = (
-            select(TaskORM)
-            .where(TaskORM.state == TaskState.READY.value)
-            .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
-            .limit(1)
-        )
-        task = self._session.scalar(stmt)
-        if task is None:
-            return None
-        task.state = TaskState.CLAIMED.value
-        task.started_at = datetime.now(UTC)
-        self._session.flush()
-        return task

@@ -40,7 +40,7 @@ Allow operators to configure per-project escalation ceilings (`max_tier_allowed`
 - Free-text `model` field allows newer/internal IDs (e.g., `gemini-4-*`, `gemini-helium-*`, `gemini-neon-*`, `gemini-carbon-*`, `gemini-hydrogen-*`).
 
 ### 3.2 Repository, Cache & Factory (`repositories_llm.py`, `provider_factory.py`)
-- `LlmProfileRepository`: `list_all`, `list_by_tier`, `upsert`, `delete`, `apply_preset(replace_existing=...)`, `seed_defaults_if_empty`.
+- `LlmProfileRepository`: `list_all`, `list_by_tier`, `upsert`, `delete`, `apply_preset(replace_existing=...)`.
 - `LlmProfileCache`: thread-safe RAM cache keyed by DB URL and invalidated automatically by `(COUNT(*), MAX(updated_at))`.
 - `provider_factory.py`: maps enabled profiles with present keys into `TierProfileConfig` using `agentkit.budget.providers` (`GeminiRESTProvider`, `OpenAICompatibleRESTProvider`), wrapped in `GatewayLlmAdapter` (`with_sampling` preserved) and built via `build_gateway_for_tier()`.
 

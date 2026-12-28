@@ -222,7 +222,7 @@ def test_preferred_profile_id_routing_and_gemini_t2_flash_vision_flag(tmp_path: 
     try:
         with create_session_factory(engine)() as session:
             repo = LlmProfileRepository(session)
-            repo.seed_defaults_if_empty("gemini-efficiency")
+            repo.apply_preset("gemini-efficiency")
             proj = ProjectORM(
                 slug="ui-app", name="UI App", local_path=str(tmp_path), max_tier_allowed=2
             )

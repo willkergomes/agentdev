@@ -4,7 +4,7 @@
 
 ## 1. Purpose & Invariants
 
-Eliminate the root cause of `ui-audit` auditing the wrong application (`agentdev Control Plane` on `127.0.0.1:8501` instead of the target repo like `wenna-web`), introduce the dedicated **`devops` (`ops-*`)** persona, and add Tier 0 read-only operational discovery (`env-discover`) to map framework, entrypoint, migrations, seeds, routes, `.env.example` keys, playbooks, and optional `.agents/audit_manifest.json`.
+Eliminate the root cause of `ui-audit` auditing the wrong application (`agentdev Control Plane` on `127.0.0.1:8501` instead of the target repo like `sample-web`), introduce the dedicated **`devops` (`ops-*`)** persona, and add Tier 0 read-only operational discovery (`env-discover`) to map framework, entrypoint, migrations, seeds, routes, `.env.example` keys, playbooks, and optional `.agents/audit_manifest.json`.
 
 - **Zero DB migrations:** `ProjectRuntimeEnv` gains backward-compatible `expected_fingerprint: str = ""` and `audit_manifest_path: str = ""` inside `projects.runtime_env_json`.
 - **Fail-closed `ui-audit`:** `PlaywrightVisualAuditAdapter.run_audit()` MUST NEVER default to `http://127.0.0.1:8501`. Empty `health_url` fails immediately with an actionable message. When `expected_fingerprint` is configured, the adapter MUST verify server identity before taking screenshots.
@@ -65,7 +65,7 @@ Eliminate the root cause of `ui-audit` auditing the wrong application (`agentdev
 - `tests/unit/test_devops_and_env_discovery.py` covering:
   - `devops` preset exists and `edit_worktree` is denied by Least-Privilege.
   - Fail-closed `ui-audit` rejects empty `health_url` (never touches `127.0.0.1:8501`).
-  - Fingerprint mismatch rejects `agentdev Control Plane` HTML when `expected_fingerprint="WENNA"`.
+  - Fingerprint mismatch rejects `agentdev Control Plane` HTML when `expected_fingerprint="SAMPLE_APP"`.
   - `extract_fastapi_routes_from_source()`, `detect_env_example_keys()`, `verify_server_fingerprint()`.
   - `discover_project_runtime_env()` on a mock FastAPI + Alembic + seed + `.env.example` + `.env` (asserting `.env` secret is NEVER included) + `.agents/audit_manifest.json`.
   - `env-discover` task dispatch persisting `handoff_payload_json`.

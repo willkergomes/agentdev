@@ -10,7 +10,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from agentdev.domain.llm_stacks import (
-    DEFAULT_LLM_PRESET,
     LlmProfileSpec,
     get_llm_preset,
 )
@@ -152,14 +151,6 @@ class LlmProfileRepository:
         for spec in specs:
             self.upsert(spec)
         return self.list_all()
-
-    def seed_defaults_if_empty(self, preset_name: str = DEFAULT_LLM_PRESET) -> int:
-        """Seed the default preset only when `llm_profiles` is empty."""
-        count = int(self._session.scalar(select(func.count(LlmProfileORM.id))) or 0)
-        if count > 0:
-            return 0
-        seeded = self.apply_preset(preset_name, replace_existing=False)
-        return len(seeded)
 
 
 class LlmProfileCache:

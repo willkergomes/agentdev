@@ -100,24 +100,6 @@ def render_table_pagination(
         st.rerun()
 
 
-def render_pagination_controls(
-    st: Any,
-    *,
-    key_prefix: str,
-    default_page_size: int = 25,
-) -> tuple[int, int]:
-    """Legacy helper returning `(page, page_size)` from `st.session_state`."""
-    return get_pagination_state(st, key_prefix=key_prefix, default_page_size=default_page_size)
-
-
-def render_page_caption(st: Any, meta: PageMeta) -> None:
-    """Render a compact summary showing visible range and total pages."""
-    st.caption(
-        f"Showing {meta.start_item}-{meta.end_item} of {meta.total_items} "
-        f"(Page {meta.page}/{meta.total_pages})"
-    )
-
-
 def render_planner_tab(
     st: Any,
     factory: sessionmaker[Session],

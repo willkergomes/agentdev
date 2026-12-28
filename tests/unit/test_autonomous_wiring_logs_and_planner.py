@@ -27,7 +27,7 @@ from agentdev.infrastructure.db.repositories import (
 )
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
-from agentdev.ui import load_recent_attempts
+from agentdev.ui import load_recent_attempts_page
 from agentdev.worker import WorkerConfig, WorkerDaemon
 
 
@@ -213,7 +213,7 @@ def test_runner_retries_with_feedback_and_records_gates_and_tokens(tmp_path: Pat
             assert calls[1].cloud_tokens_saved > 0
             assert calls[1].baseline_cloud_cost_micro_usd > 0
 
-            inspected = load_recent_attempts(session, task_id=tid)
+            inspected, _ = load_recent_attempts_page(session, task_id=tid)
             assert len(inspected) == 2
             assert len(inspected[0].gates) == 1
     finally:

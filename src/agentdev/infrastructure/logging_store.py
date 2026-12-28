@@ -66,11 +66,6 @@ class ExecutionLogger:
         """Return the active minimum log level name."""
         return self._log_level
 
-    @property
-    def console_enabled(self) -> bool:
-        """Return True when logs are mirrored to the console stream."""
-        return self._console
-
     def _sanitize(self, message: str) -> str:
         text, _ = self._redactor.redact(message)
         return str(text).replace("\r\n", "\n").strip()

@@ -1,6 +1,6 @@
 {
   "name": "evolve-agentkit",
-  "description": "Cross-project flow initiated by agentdev for agentkit consulting wenna-web, agentkit-java.",
+  "description": "Cross-project flow initiated by agentdev for agentkit consulting sample-web, agentkit-java.",
   "steps": [
     {
       "step_id": "pack_agentkit",
@@ -18,10 +18,10 @@
       }
     },
     {
-      "step_id": "pack_wenna-web",
+      "step_id": "pack_sample-web",
       "kind": "CONTEXT",
       "params": {
-        "project_slug": "wenna-web",
+        "project_slug": "sample-web",
         "subject_package": "agentkit"
       }
     },
@@ -40,7 +40,7 @@
         "initiator_slug": "agentdev",
         "subject_slug": "agentkit",
         "consult_slugs": [
-          "wenna-web",
+          "sample-web",
           "agentkit-java"
         ],
         "topic": "Promote multi-tier BudgetRouter & CodeAndEnvRedactor",
@@ -73,10 +73,10 @@
       }
     },
     {
-      "step_id": "ripple_wenna-web",
+      "step_id": "ripple_sample-web",
       "kind": "RIPPLE_TEST",
       "params": {
-        "project_slug": "wenna-web",
+        "project_slug": "sample-web",
         "dry_run": true
       }
     },

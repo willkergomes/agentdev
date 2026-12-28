@@ -286,13 +286,6 @@ class BranchLockService:
                 stmt = stmt.where(BranchLockORM.project_id == project_id)
             return [_to_info(r) for r in session.scalars(stmt) if _stale_reason(r, ts) is None]
 
-    def get_locked_branches(
-        self, project_id: int | None = None, *, now: datetime | None = None
-    ) -> set[tuple[int, str]]:
-        """Return `(project_id, branch_name)` pairs currently holding active locks."""
-        locks = self.list_active_locks(project_id=project_id, now=now)
-        return {(lk.project_id, lk.branch_name) for lk in locks}
-
     def is_locked(
         self, project_id: int, branch_name: str, *, now: datetime | None = None
     ) -> BranchLockInfo | None:

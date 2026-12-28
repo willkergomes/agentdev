@@ -87,8 +87,8 @@ def test_llm_profile_repository_and_ram_cache_invalidation(tmp_path: Path) -> No
     try:
         with create_session_factory(engine)() as session:
             repo = LlmProfileRepository(session)
-            assert repo.seed_defaults_if_empty() == 4
-            assert repo.seed_defaults_if_empty() == 0  # idempotent
+            assert len(repo.apply_preset(DEFAULT_LLM_PRESET)) == 4
+            assert len(repo.apply_preset(DEFAULT_LLM_PRESET, replace_existing=False)) == 4
             session.commit()
 
             first = LlmProfileCache.get_profiles(session)
@@ -180,7 +180,7 @@ def test_provider_factory_key_status_and_gateway_adapter(tmp_path: Path) -> None
     engine = init_database(tmp_path / "state.db")
     try:
         with create_session_factory(engine)() as session:
-            LlmProfileRepository(session).seed_defaults_if_empty()
+            LlmProfileRepository(session).apply_preset(DEFAULT_LLM_PRESET)
             session.commit()
             base_llm = LlamaServerClient()
 

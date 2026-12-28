@@ -77,16 +77,16 @@ def test_full_ui_to_pr_preset_verdict_and_manifest_example() -> None:
         Path(__file__).resolve().parents[2]
         / "docs"
         / "examples"
-        / "wenna-web.audit_manifest.json"
+        / "sample-app.audit_manifest.json"
     )
     raw = load_json_utf8_sig(example_path)
     manifest = AuditManifest.from_dict(raw)
-    assert manifest.app_name == "wenna-web"
-    assert manifest.expected_fingerprint == "WENNA"
+    assert manifest.app_name == "sample-web"
+    assert manifest.expected_fingerprint == "SAMPLE_APP"
     assert len(manifest.actors) == 2
-    assert manifest.actors[0].username_env == "WENNA_AUDIT_OPERATOR_EMAIL"
-    assert manifest.actors[0].password_env == "WENNA_AUDIT_OPERATOR_PASSWORD"
-    assert manifest.actors[1].pin_env == "WENNA_AUDIT_GUEST_PIN"
+    assert manifest.actors[0].username_env == "SAMPLE_AUDIT_OPERATOR_EMAIL"
+    assert manifest.actors[0].password_env == "SAMPLE_AUDIT_OPERATOR_PASSWORD"
+    assert manifest.actors[1].pin_env == "SAMPLE_AUDIT_GUEST_PIN"
     assert [s.name for s in manifest.scenarios] == [
         "public-invite",
         "guest-login-pin",
@@ -96,12 +96,12 @@ def test_full_ui_to_pr_preset_verdict_and_manifest_example() -> None:
 
 def test_enqueue_full_ui_to_pr_dag_target_and_cli(tmp_path: Path) -> None:
     home = tmp_path / "agentdev-home"
-    repo_dir = tmp_path / "wenna-web"
+    repo_dir = tmp_path / "sample-web"
     repo_dir.mkdir()
     assert main(["init", "--home", str(home)]) == 0
-    assert main(["project", "add", "wenna-web", "--path", str(repo_dir), "--home", str(home)]) == 0
+    assert main(["project", "add", "sample-web", "--path", str(repo_dir), "--home", str(home)]) == 0
     assert main([
-        "pr", "pipeline", "wenna-web", "--preset", "full-ui-to-pr",
+        "pr", "pipeline", "sample-web", "--preset", "full-ui-to-pr",
         "--target", "/op/dashboard", "--push-and-pr", "--home", str(home),
     ]) == 0
 
@@ -153,7 +153,7 @@ def test_devops_council_seat_pass_and_fail(tmp_path: Path) -> None:
     try:
         with factory() as session:
             proj = ProjectRepository(session).add(
-                slug="wenna", name="Wenna", local_path=str(repo_dir)
+                slug="sample", name="Sample", local_path=str(repo_dir)
             )
             g_ok = GoalRepository(session).create(
                 project_id=proj.id, title="Full pass", goal_type="full-ui-to-pr",
@@ -257,7 +257,7 @@ def test_task_dispatch_inherits_env_discover_payload(tmp_path: Path) -> None:
     try:
         with factory() as session:
             proj = ProjectRepository(session).add(
-                slug="wenna", name="Wenna", local_path=str(repo_dir)
+                slug="sample", name="Sample", local_path=str(repo_dir)
             )
             goal = GoalRepository(session).create(
                 project_id=proj.id, title="Inherit test", goal_type="full-ui-to-pr",
@@ -268,11 +268,11 @@ def test_task_dispatch_inherits_env_discover_payload(tmp_path: Path) -> None:
                 "migration_command": "python -m alembic upgrade head",
                 "seed_command": "python scripts/seed.py",
                 "health_path": "/healthz",
-                "expected_fingerprint": "WENNA",
+                "expected_fingerprint": "SAMPLE_APP",
                 "playbook_paths": ["docs/OPERATIONAL_PLAYBOOK.md"],
                 "manifest": {
-                    "app_name": "wenna-web",
-                    "expected_fingerprint": "WENNA",
+                    "app_name": "sample-web",
+                    "expected_fingerprint": "SAMPLE_APP",
                     "actors": [],
                     "scenarios": [{"name": "home", "route": "/", "actor": "public"}],
                 },
@@ -301,7 +301,7 @@ def test_task_dispatch_inherits_env_discover_payload(tmp_path: Path) -> None:
                 popen_fn=fake_popen,
                 run_cmd_fn=fake_run,
                 health_fn=lambda _url: True,
-                fingerprint_fn=lambda _url: ("WENNA ready", {}),
+                fingerprint_fn=lambda _url: ("SAMPLE_APP ready", {}),
                 port_allocator=lambda: 18444,
             )
             out_up, _, strat_up = execute_task(
@@ -311,7 +311,7 @@ def test_task_dispatch_inherits_env_discover_payload(tmp_path: Path) -> None:
             assert strat_up == "env_up" and out_up.ok is True
             up_pl = json.loads(t_up.handoff_payload_json)
             assert up_pl["health_url"] == "http://127.0.0.1:18444/healthz"
-            assert up_pl["expected_fingerprint"] == "WENNA"
+            assert up_pl["expected_fingerprint"] == "SAMPLE_APP"
             assert any("alembic" in " ".join(c) for c in ran_cmds)
             assert any("seed.py" in " ".join(c) for c in ran_cmds)
 
@@ -325,7 +325,7 @@ def test_task_dispatch_inherits_env_discover_payload(tmp_path: Path) -> None:
             call = auditor.calls[0]
             assert call["runtime_env"].health_url == "http://127.0.0.1:18444/healthz"
             assert isinstance(call["audit_manifest"], AuditManifest)
-            assert call["audit_manifest"].app_name == "wenna-web"
+            assert call["audit_manifest"].app_name == "sample-web"
             assert call["playbook_paths"] == ("docs/OPERATIONAL_PLAYBOOK.md",)
     finally:
         engine.dispose()
@@ -342,7 +342,7 @@ def test_teardown_goal_env_if_idle_respects_in_use_and_stops_idle(tmp_path: Path
     try:
         with factory() as session:
             proj = ProjectRepository(session).add(
-                slug="wenna", name="Wenna", local_path=str(tmp_path)
+                slug="sample", name="Sample", local_path=str(tmp_path)
             )
             goal = GoalRepository(session).create(
                 project_id=proj.id, title="Teardown", goal_type="full-ui-to-pr",
@@ -357,7 +357,7 @@ def test_teardown_goal_env_if_idle_respects_in_use_and_stops_idle(tmp_path: Path
                 project_id=proj.id, goal_id=goal.id, branch_name="agentdev/td",
                 worktree_path=str(tmp_path), host="127.0.0.1", port=18555,
                 base_url="http://127.0.0.1:18555", health_url="http://127.0.0.1:18555/",
-                expected_fingerprint="WENNA", pid=0, hostname=socket.gethostname(),
+                expected_fingerprint="SAMPLE_APP", pid=0, hostname=socket.gethostname(),
                 temp_dir=str(env_dir), status="READY",
                 started_at=now, expires_at=now + timedelta(minutes=30),
             )

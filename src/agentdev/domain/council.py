@@ -112,16 +112,6 @@ class CouncilTurnPayload:
     confidence: float = 0.7
 
 
-@dataclass(frozen=True)
-class CouncilDecision:
-    """Final evaluated decision of a council session."""
-
-    status: CouncilStatus
-    synthesis_markdown: str
-    proposed_actions: tuple[ProposedRepoAction, ...]
-    blocked_reason: str | None = None
-
-
 def evaluate_council_outcome(
     turns: Sequence[CouncilTurnPayload],
     *,

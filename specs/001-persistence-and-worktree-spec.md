@@ -26,9 +26,9 @@ Nine normalized tables with batch-mode SQLite migrations:
 
 ## 3. Repositories (`repositories.py`)
 
-- `ProjectRepository`: `add`, `get_by_slug`, `list_all(active_only=...)`, `deactivate`.
+- `ProjectRepository`: `add`, `get_by_slug`, `list_all(active_only=...)`.
 - `GoalRepository`: `create`, `get`, `list_by_project`.
-- `TaskRepository`: `create`, `list_by_goal`, `claim_next_ready()` (orders by `priority ASC, created_at ASC, id ASC`, transitions `READY -> CLAIMED`, sets `started_at`).
+- `TaskRepository`: `create`, `list_by_goal` (orders by `priority ASC, created_at ASC, id ASC`).
 
 ## 4. `GitWorktreeAdapter` (`src/agentdev/infrastructure/git/worktree.py`)
 

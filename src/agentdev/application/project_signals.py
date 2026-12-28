@@ -82,7 +82,7 @@ def candidate_tokens(slug: str, package_name: str | None) -> set[str]:
             tokens.add(norm)
         if "-" in norm:
             prefix, suffix = norm.split("-", 1)
-            if prefix in {"wenna", "py", "python", "lib"} and len(suffix) >= 4:
+            if prefix in {"py", "python", "lib", "app", "pkg"} and len(suffix) >= 4:
                 tokens.add(suffix)
     return tokens
 

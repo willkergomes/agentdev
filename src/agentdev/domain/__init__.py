@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .council import (
-    CouncilDecision,
     CouncilDeliveryMode,
     CouncilPosition,
     CouncilStatus,
@@ -65,7 +64,6 @@ from .ports import (
 __all__ = [
     "BUILTIN_LLM_PRESETS",
     "CommandRunnerPort",
-    "CouncilDecision",
     "CouncilDeliveryMode",
     "CouncilPosition",
     "CouncilStatus",

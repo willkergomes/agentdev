@@ -251,7 +251,7 @@ def test_task_dispatch_ui_discovery_to_ui_audit_handoff(
         captured_seeds.append((base_url, tuple(kwargs.get("seed_routes", ()))))
         return UiDiscoveryReport(
             base_url=base_url,
-            app_title="Wenna Demo",
+            app_title="Sample Demo",
             routes=(
                 DiscoveredRoute(route="/", status_code=200, hydration_selectors=("main",)),
                 DiscoveredRoute(route="/pricing", status_code=200, hydration_selectors=("#app",)),
@@ -267,7 +267,7 @@ def test_task_dispatch_ui_discovery_to_ui_audit_handoff(
 
     try:
         with factory() as session:
-            proj = ProjectRepository(session).add("wenna", "Wenna", str(repo_dir))
+            proj = ProjectRepository(session).add("sample", "Sample", str(repo_dir))
             goal = GoalRepository(session).create(
                 proj.id, "Discover->Audit", "full-ui-to-pr",
                 branch_group_slug="disc", base_branch="main",

@@ -10,7 +10,7 @@ Repo: `D:\Projects\api\agentdev` (NO `git push`). Keep every `.py` in `src/agent
 3. **`--llama-cache` / `AGENTDEV_LLAMA_CACHE` / `LLAMA_CACHE` Support:**
    - `src/agentdev/domain/runtime.py`, `src/agentdev/infrastructure/llm/runtime_manager.py`, `src/agentdev/cli/commands_flow.py`, `src/agentdev/cli/commands_llm.py`, `specs/018-model-lifecycle-and-affinity-scheduler-spec.md`.
 4. **Global & Project-Specific `SKILL.md` Files:**
-   - 6 global skills under `C:\Users\Will\.agentdev\skills\<skill-id>\SKILL.md` and 9 project-specific skills across `agentdev`, `agentkit`, `agentkit-java`, `cow-vision-agent`, `wenna-web`, `adv-ai`, and `bar-ai`.
+   - 6 global skills under `C:\Users\Will\.agentdev\skills\<skill-id>\SKILL.md` and 9 project-specific skills across `agentdev`, `agentkit`, `agentkit-java`, `cow-vision-agent`, `sample-web`, `adv-ai`, and `bar-ai`.
 5. **User Guide & Tests:**
    - `docs/USER_GUIDE.md` (`AGENTDEV_LLAMA_CACHE` + Skills Guide `project > global > builtin`).
    - `tests/unit/test_model_lifecycle_and_affinity.py`.

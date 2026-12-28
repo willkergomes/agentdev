@@ -93,17 +93,17 @@ def test_tier0_multi_toolchain_and_bidirectional_linking(tmp_path: Path) -> None
     agentkit_dir = tmp_path / "agentkit"
     _write(
         agentkit_dir / "pyproject.toml",
-        '[project]\nname = "wenna-agentkit"\ndescription = "Resilient LLM routing toolkit"\n',
+        '[project]\nname = "py-agentkit"\ndescription = "Resilient LLM routing toolkit"\n',
     )
     _write(agentkit_dir / "README.md", "# AgentKit\n\nRouting, budgets, and safety guards.\n")
 
-    wenna_dir = tmp_path / "wenna-web"
+    sample_dir = tmp_path / "sample-web"
     _write(
-        wenna_dir / "pyproject.toml",
-        '[project]\nname = "wenna-web"\ndependencies = ["fastapi>=0.110", "wenna-agentkit>=0.4"]\n',
+        sample_dir / "pyproject.toml",
+        '[project]\nname = "sample-web"\ndependencies = ["fastapi>=0.110", "py-agentkit>=0.4"]\n',
     )
-    _write(wenna_dir / "Dockerfile", "FROM python:3.12-slim\n")
-    _write(wenna_dir / "README.md", "# Wenna Web\n\nWeb platform powered by FastAPI.\n")
+    _write(sample_dir / "Dockerfile", "FROM python:3.12-slim\n")
+    _write(sample_dir / "README.md", "# Sample Web\n\nWeb platform powered by FastAPI.\n")
 
     java_dir = tmp_path / "agentkit-java"
     _write(
@@ -131,7 +131,7 @@ def test_tier0_multi_toolchain_and_bidirectional_linking(tmp_path: Path) -> None
         profiler = ProjectProfilerService()
         with factory() as session:
             p_repo = ProjectRepository(session)
-            p_wenna = p_repo.add(slug="wenna-web", name="wenna-web", local_path=str(wenna_dir))
+            p_sample = p_repo.add(slug="sample-web", name="sample-web", local_path=str(sample_dir))
             p_kit = p_repo.add(slug="agentkit", name="agentkit", local_path=str(agentkit_dir))
             p_java = p_repo.add(
                 slug="agentkit-java", name="agentkit-java", local_path=str(java_dir)
@@ -139,18 +139,18 @@ def test_tier0_multi_toolchain_and_bidirectional_linking(tmp_path: Path) -> None
             p_node = p_repo.add(slug="ui-portal", name="ui-portal", local_path=str(node_dir))
             session.flush()
 
-            # Profile agentkit first -> retroactive link from wenna-web AND shares_spec from java
+            # Profile agentkit first -> retroactive link from sample-web AND shares_spec from java
             res_kit = profiler.profile_project(session, p_kit)
             assert res_kit.toolchain == "python"
-            assert res_kit.package_name == "wenna-agentkit"
-            assert "wenna-web --[depends_on]--> agentkit" in res_kit.links_created
+            assert res_kit.package_name == "py-agentkit"
+            assert "sample-web --[depends_on]--> agentkit" in res_kit.links_created
             assert "agentkit-java --[shares_spec]--> agentkit" in res_kit.links_created
 
-            res_wenna = profiler.profile_project(session, p_wenna)
-            assert "FastAPI" in res_wenna.tech_stack
-            assert "Docker" in res_wenna.tech_stack
-            assert "Web platform powered by FastAPI." in res_wenna.purpose
-            assert res_wenna.links_created == ()  # duplicate-safe
+            res_sample = profiler.profile_project(session, p_sample)
+            assert "FastAPI" in res_sample.tech_stack
+            assert "Docker" in res_sample.tech_stack
+            assert "Web platform powered by FastAPI." in res_sample.purpose
+            assert res_sample.links_created == ()  # duplicate-safe
 
             res_java = profiler.profile_project(session, p_java)
             assert res_java.toolchain == "java"

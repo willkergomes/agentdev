@@ -3,7 +3,7 @@
 Archived Delta-Spec Prompt executed for Wave 30 (`specs/030-full-factory-pipeline-and-devops-council-spec.md`).
 
 ## 1. Goal & Scope
-Implement `specs/030-full-factory-pipeline-and-devops-council-spec.md` (already created, along with `docs/examples/wenna-web.audit_manifest.json` and `docs/ROADMAP.md` update). Zero DB migrations. Follow `.agents/EXECUTOR.md` rules: batch parallel reads/edits (`<= 18` turns), every `.py` under `src/agentdev/` <= 450 lines (ESPECIALLY `runner.py` currently 444 lines!), `domain/` 100% pure Python, zero raw secrets.
+Implement `specs/030-full-factory-pipeline-and-devops-council-spec.md` (already created, along with `docs/examples/sample-app.audit_manifest.json` and `docs/ROADMAP.md` update). Zero DB migrations. Follow `.agents/EXECUTOR.md` rules: batch parallel reads/edits (`<= 18` turns), every `.py` under `src/agentdev/` <= 450 lines (ESPECIALLY `runner.py` currently 444 lines!), `domain/` 100% pure Python, zero raw secrets.
 
 Files to edit/create:
 - EDIT `src/agentdev/domain/factory_pipeline.py` (add `full-ui-to-pr` preset + `devops_passed: bool = True` on `evaluate_pr_review_verdict`)

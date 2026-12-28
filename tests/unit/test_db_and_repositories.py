@@ -57,32 +57,30 @@ def test_project_repository_crud_and_duplicate_slug(tmp_path: Path) -> None:
         with factory() as session:
             repo = ProjectRepository(session)
             proj = repo.add(
-                slug="wenna-web",
-                name="Wenna Web",
-                local_path=str(tmp_path / "wenna"),
-                github_repo="willkergomes/wenna-web",
+                slug="sample-web",
+                name="Sample Web",
+                local_path=str(tmp_path / "sample"),
+                github_repo="willkergomes/sample-web",
                 prompt_language="pt-BR",
                 max_tier_allowed=2,
             )
             session.commit()
             assert proj.id is not None
 
-            fetched = repo.get_by_slug("wenna-web")
+            fetched = repo.get_by_slug("sample-web")
             assert fetched is not None
             assert fetched.prompt_language == "pt-BR"
             assert fetched.max_tier_allowed == 2
             assert repo.get_by_slug("missing") is None
 
-            assert repo.deactivate("wenna-web") is True
-            assert repo.deactivate("missing") is False
             session.commit()
             assert len(repo.list_all()) == 1
-            assert repo.list_all(active_only=True) == []
+            assert len(repo.list_all(active_only=True)) == 1
 
         with factory() as session:
             repo = ProjectRepository(session)
             with pytest.raises(IntegrityError):
-                repo.add(slug="wenna-web", name="Dup", local_path=str(tmp_path / "dup"))
+                repo.add(slug="sample-web", name="Dup", local_path=str(tmp_path / "dup"))
             session.rollback()
     finally:
         engine.dispose()
@@ -122,7 +120,7 @@ def test_goal_and_task_repositories_claim_order(tmp_path: Path) -> None:
                 target_path="src/a.py",
                 priority=10,
             )
-            tasks.create(
+            t_planned = tasks.create(
                 goal_id=goal.id,
                 project_id=proj.id,
                 task_type="docs-draft",
@@ -132,20 +130,8 @@ def test_goal_and_task_repositories_claim_order(tmp_path: Path) -> None:
             )
             session.commit()
 
-            assert len(tasks.list_by_goal(goal.id)) == 3
-
-            claimed_first = tasks.claim_next_ready()
-            assert claimed_first is not None
-            assert claimed_first.id == t_high.id
-            assert claimed_first.state == TaskState.CLAIMED.value
-            assert claimed_first.started_at is not None
-
-            claimed_second = tasks.claim_next_ready()
-            assert claimed_second is not None
-            assert claimed_second.id == t_low.id
-
-            assert tasks.claim_next_ready() is None
-            session.commit()
+            goal_tasks = tasks.list_by_goal(goal.id)
+            assert [t.id for t in goal_tasks] == [t_planned.id, t_high.id, t_low.id]
     finally:
         engine.dispose()
 

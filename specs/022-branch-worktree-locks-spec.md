@@ -59,7 +59,6 @@ Target size: `<= 260` lines.
 - `force_release_by_id(lock_id, *, force_live=False) -> BranchLockReleaseResult`
 - `release_all_for_worker(worker_id, *, force_live=False) -> int`
 - `list_active_locks(*, project_id=None) -> list[BranchLockInfo]`
-- `get_locked_branches(project_id=None) -> set[tuple[int, str]]`
 - `is_locked(project_id, branch_name) -> BranchLockInfo | None`
 
 ## 5. Runtime, Delivery, Scheduler & Recovery Integrations

@@ -66,7 +66,7 @@ def import_json_queue(
     push_and_pr: bool = False,
     path_policy: ProtectedPathPolicy | None = None,
 ) -> QueueImportResult:
-    """Import a `wenna-web`-compatible `local_queue.json` (`utf-8-sig`) into grouped goals."""
+    """Import a compatible `local_queue.json` (`utf-8-sig`) into grouped goals."""
     data = load_json_utf8_sig(queue_file)
     raw_tasks = data.get("tasks") if isinstance(data, dict) else None
     if not isinstance(raw_tasks, list):

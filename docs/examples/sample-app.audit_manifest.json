@@ -1,17 +1,17 @@
 {
-  "app_name": "wenna-web",
-  "expected_fingerprint": "WENNA",
+  "app_name": "sample-web",
+  "expected_fingerprint": "SAMPLE_APP",
   "actors": [
     {
       "kind": "form_login",
       "url": "/op/login",
-      "username_env": "WENNA_AUDIT_OPERATOR_EMAIL",
-      "password_env": "WENNA_AUDIT_OPERATOR_PASSWORD"
+      "username_env": "SAMPLE_AUDIT_OPERATOR_EMAIL",
+      "password_env": "SAMPLE_AUDIT_OPERATOR_PASSWORD"
     },
     {
       "kind": "pin_entry",
-      "url": "/u/wenna-cooler-01",
-      "pin_env": "WENNA_AUDIT_GUEST_PIN"
+      "url": "/u/demo-unit-01",
+      "pin_env": "SAMPLE_AUDIT_GUEST_PIN"
     }
   ],
   "scenarios": [
@@ -20,12 +20,12 @@
       "route": "/e/piloto-rock-jan",
       "actor": "public",
       "wait_for_selector": "body",
-      "expected_text": "WENNA",
+      "expected_text": "SAMPLE_APP",
       "spec_ref": "docs/OPERATIONAL_PLAYBOOK.md"
     },
     {
       "name": "guest-login-pin",
-      "route": "/u/wenna-cooler-01",
+      "route": "/u/demo-unit-01",
       "actor": "pin_entry",
       "wait_for_selector": "body",
       "expected_text": "PIN",

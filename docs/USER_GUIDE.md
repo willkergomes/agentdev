@@ -199,7 +199,7 @@ agentdev pr review 7                # evaluates qa-verify/pr-diff-audit/ui-audit
 agentdev pr review 7 --no-comment --dry-run
 ```
 
-> **Full `full-ui-to-pr` Quickstart (`v0.32.0`):** Register your app with `agentdev project add my-app --path ...`, optionally drop a `.agents/audit_manifest.json` in the repo (see [`docs/examples/wenna-web.audit_manifest.json`](examples/wenna-web.audit_manifest.json) for a zero-secret template), and enqueue `agentdev pr pipeline my-app --preset full-ui-to-pr --target / --push-and-pr`. `SingleWorkerRunner` runs `env-discover -> env-up -> ui-discovery -> ui-audit -> qa-verify -> pr-council -> env-down`, inheriting `env-discover` settings and Tier 0 live crawl routes/auth forms automatically and tearing down any idle ephemeral environment when the goal finishes.
+> **Full `full-ui-to-pr` Quickstart (`v0.32.0`):** Register your app with `agentdev project add my-app --path ...`, optionally drop a `.agents/audit_manifest.json` in the repo (see [`docs/examples/sample-app.audit_manifest.json`](examples/sample-app.audit_manifest.json) for a zero-secret template), and enqueue `agentdev pr pipeline my-app --preset full-ui-to-pr --target / --push-and-pr`. `SingleWorkerRunner` runs `env-discover -> env-up -> ui-discovery -> ui-audit -> qa-verify -> pr-council -> env-down`, inheriting `env-discover` settings and Tier 0 live crawl routes/auth forms automatically and tearing down any idle ephemeral environment when the goal finishes.
 
 > **Human-in-the-Loop Merge:** `PR Review Council` records the structured debate (`designer`, `architect`, `qa`, plus `devops` when `env-up` is present, and `cto`) in `council_messages` (inspectable in **`Deliberate -> Sessions`**), posts a single idempotent GitHub PR comment via `<!-- agentdev-council:delivery=<id>:cycle=<cycle> -->`, and transitions approved deliveries to **`APPROVED_READY_FOR_MERGE`** without ever auto-merging.
 
@@ -286,7 +286,7 @@ flowchart LR
 
 ### 4.1.1 Cloudflare AI Gateway (Optional, `v0.21.0`; Direct-First Default `v0.32.1`)
 
-Route cloud LLM and Vision (`ui-audit`) calls through **Cloudflare AI Gateway** for centralized caching, rate limits, fallback logs, and optional BYOK Stored Keys — matching the `wenna-web` integration:
+Route cloud LLM and Vision (`ui-audit`) calls through **Cloudflare AI Gateway** for centralized caching, rate limits, fallback logs, and optional BYOK Stored Keys — matching the `sample-web` integration:
 
 ```dotenv
 CF_AI_GATEWAY_ACCOUNT_ID=your_account_id

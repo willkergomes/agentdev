@@ -77,7 +77,7 @@ def test_env_up_isolated_db_secret_stripping_fingerprint_and_reuse(
     try:
         factory = create_session_factory(engine)
         with factory() as session:
-            proj = ProjectORM(slug="wenna", name="Wenna", local_path=str(worktree))
+            proj = ProjectORM(slug="sample", name="Sample", local_path=str(worktree))
             session.add(proj)
             session.flush()
             goal = GoalORM(project_id=proj.id, title="UI Audit", goal_type="ui-to-pr")
@@ -106,19 +106,19 @@ def test_env_up_isolated_db_secret_stripping_fingerprint_and_reuse(
             popen_fn=_popen,
             run_cmd_fn=_run_cmd,
             health_fn=lambda url: url.endswith("/health"),
-            fingerprint_fn=lambda _url: ('{"app":"wenna-web"}', {"x-app": "wenna"}),
+            fingerprint_fn=lambda _url: ('{"app":"sample-web"}', {"x-app": "sample"}),
             port_allocator=lambda: 18432,
         )
         res = svc.env_up(
             project_id=pid,
             goal_id=gid,
             worktree=worktree,
-            branch_name="agentdev/wenna-g1",
+            branch_name="agentdev/sample-g1",
             start_command="python -m uvicorn main:app --host {host} --port {port}",
             health_path="/health",
             migration_command="python -m alembic upgrade head",
             seed_command="python scripts/seed.py",
-            expected_fingerprint="wenna-web",
+            expected_fingerprint="sample-web",
             seed_context={"cooler_slug": "beer-1", "admin_password": "never-persist"},
         )
         assert res.ok is True
@@ -217,7 +217,7 @@ def test_env_up_failure_modes_kill_and_redact(
         )
         r_fp = svc_fp.env_up(
             project_id=pid, goal_id=gid, worktree=worktree,
-            start_command="python app.py", expected_fingerprint="wenna-web",
+            start_command="python app.py", expected_fingerprint="sample-web",
         )
         assert r_fp.ok is False and r_fp.status == "FAILED"
         assert "mismatch" in r_fp.detail.lower()

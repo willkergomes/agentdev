@@ -34,7 +34,6 @@ from agentdev.ui import (
     load_flow_runs_page,
     load_portfolio_snapshot,
     load_recent_attempts_page,
-    load_task_queue,
     load_task_queue_page,
     load_workers,
     paginate_sequence,
@@ -263,7 +262,8 @@ def test_ui_queries_finops_and_cli_worker_ui(
             assert finops.cloud_tokens_saved == 420
             assert finops.total_redactions == 2
             assert finops.calls_by_tier == {1: 1}
-            assert len(load_task_queue(session)) == 1
+            queue_rows, _ = load_task_queue_page(session)
+            assert len(queue_rows) == 1
             assert len(load_blocked_tasks(session)) == 1
             assert load_portfolio_snapshot(session)[0].open_prs == 1
     finally:

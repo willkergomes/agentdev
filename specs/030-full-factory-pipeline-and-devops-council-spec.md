@@ -7,7 +7,7 @@
 Wire together Waves 27–29 into a single autonomous Software Factory preset (`full-ui-to-pr`): **`env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`**, with automatic `env-discover` plan/manifest inheritance across stages, a **`devops` seat** in the `PR Review Council`, and guaranteed idle-environment teardown at goal completion.
 
 - **Zero DB migrations.**
-- **Zero raw secrets:** `docs/examples/wenna-web.audit_manifest.json` references env var names only (`WENNA_AUDIT_OPERATOR_EMAIL`, `WENNA_AUDIT_OPERATOR_PASSWORD`, `WENNA_AUDIT_GUEST_PIN`).
+- **Zero raw secrets:** `docs/examples/sample-app.audit_manifest.json` references env var names only (`SAMPLE_AUDIT_OPERATOR_EMAIL`, `SAMPLE_AUDIT_OPERATOR_PASSWORD`, `SAMPLE_AUDIT_GUEST_PIN`).
 - **Line limits:** Every `.py` module under `src/agentdev/` stays `<= 450` lines (including `application/runner.py`).
 - **Prompt Governance:** Archive the executed Delta-Spec Prompt in `.agents/prompts/wave-30-full-factory-pipeline-and-devops-council.md`.
 
@@ -36,7 +36,7 @@ Wire together Waves 27–29 into a single autonomous Software Factory preset (`f
 ## 6. CLI & Reference Template
 
 - Verify `agentdev pr pipeline` uses `list_factory_pipeline_presets()` so `--preset full-ui-to-pr` works out of the box.
-- Provide `docs/examples/wenna-web.audit_manifest.json` documenting the recommended manifest structure for `wenna-web` (zero raw secrets).
+- Provide `docs/examples/sample-app.audit_manifest.json` documenting the recommended manifest structure for `sample-web` (zero raw secrets).
 
 ## 7. Verification Gate
 
@@ -46,6 +46,6 @@ Wire together Waves 27–29 into a single autonomous Software Factory preset (`f
   - `PrReviewCouncilService.run_for_goal()` recording `devops` council turn when `env-up` task exists.
   - `task_dispatch` inheriting `env-discover` payload into `env-up` and `ui-audit`.
   - `teardown_goal_env_if_idle()` shutting down an idle env and keeping an `IN_USE` env running.
-  - Parsing `docs/examples/wenna-web.audit_manifest.json` with `AuditManifest.from_dict()`.
-  - CLI `agentdev pr pipeline wenna-web --preset full-ui-to-pr`.
+  - Parsing `docs/examples/sample-app.audit_manifest.json` with `AuditManifest.from_dict()`.
+  - CLI `agentdev pr pipeline sample-web --preset full-ui-to-pr`.
 - Full gate: `ruff check .`, `mypy src`, `pytest -n auto --cov=agentdev --cov-fail-under=80`.

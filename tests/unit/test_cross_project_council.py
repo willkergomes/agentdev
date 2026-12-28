@@ -72,7 +72,7 @@ def test_domain_evaluate_council_outcome_policies() -> None:
     )
     concern = CouncilTurnPayload(
         role=PersonaRole.CONSUMER,
-        project_slug="wenna-web",
+        project_slug="sample-web",
         position=CouncilPosition.CONCERN,
         summary="Needs migration note.",
     )
@@ -97,7 +97,7 @@ def test_domain_evaluate_council_outcome_policies() -> None:
 
     blocker = CouncilTurnPayload(
         role=PersonaRole.CONSUMER,
-        project_slug="wenna-web",
+        project_slug="sample-web",
         position=CouncilPosition.BLOCK,
         summary="Incompatible with production flow.",
     )
@@ -133,33 +133,33 @@ def test_alembic_0002_upgrade_downgrade_roundtrip(tmp_path: Path) -> None:
 
 
 def test_context_packer_and_consumer_import_scan(tmp_path: Path) -> None:
-    wenna = _make_repo(
-        tmp_path / "wenna-web",
-        pkg_name="wenna-web",
+    sample = _make_repo(
+        tmp_path / "sample-web",
+        pkg_name="sample-web",
         version="1.2.0",
-        deps=["wenna-agentkit>=0.4"],
+        deps=["py-agentkit>=0.4"],
         code_files={
-            "src/wenna/ai.py": (
+            "src/sample/ai.py": (
                 "from agentkit.budget import BudgetRouter\n\ndef run() -> None:\n    pass\n"
             ),
             "scripts/local_dev_agent.py": "import agentkit\n",
-            "src/wenna/unrelated.py": "import json\n",
+            "src/sample/unrelated.py": "import json\n",
         },
     )
     pack = CrossProjectContextPacker().pack(
-        wenna,
-        project_slug="wenna-web",
-        subject_package="wenna-agentkit",
+        sample,
+        project_slug="sample-web",
+        subject_package="py-agentkit",
     )
-    assert pack.package_name == "wenna-web"
+    assert pack.package_name == "sample-web"
     assert pack.version == "1.2.0"
-    assert "wenna-agentkit>=0.4" in pack.dependencies
-    assert "src/wenna/ai.py" in pack.consumer_imports
+    assert "py-agentkit>=0.4" in pack.dependencies
+    assert "src/sample/ai.py" in pack.consumer_imports
     assert "scripts/local_dev_agent.py" in pack.consumer_imports
-    assert "src/wenna/unrelated.py" not in pack.consumer_imports
+    assert "src/sample/unrelated.py" not in pack.consumer_imports
     prompt_block = pack.to_prompt_block(max_chars=800)
     assert len(prompt_block) <= 800
-    assert "wenna-web" in prompt_block
+    assert "sample-web" in prompt_block
 
 
 def test_council_deterministic_autopeers_and_apply(tmp_path: Path) -> None:
@@ -172,17 +172,17 @@ def test_council_deterministic_autopeers_and_apply(tmp_path: Path) -> None:
     )
     r_kit = _make_repo(
         tmp_path / "agentkit",
-        pkg_name="wenna-agentkit",
+        pkg_name="py-agentkit",
         version="0.4.0",
         deps=[],
         code_files={"src/agentkit/budget.py": "class BudgetRouter:\n    pass\n"},
     )
     r_web = _make_repo(
-        tmp_path / "wenna-web",
-        pkg_name="wenna-web",
+        tmp_path / "sample-web",
+        pkg_name="sample-web",
         version="1.0.0",
-        deps=["wenna-agentkit>=0.4"],
-        code_files={"src/wenna/client.py": "from agentkit.safety import InputGuard\n"},
+        deps=["py-agentkit>=0.4"],
+        code_files={"src/sample/client.py": "from agentkit.safety import InputGuard\n"},
     )
 
     engine = init_database(tmp_path / "state.db")
@@ -192,7 +192,7 @@ def test_council_deterministic_autopeers_and_apply(tmp_path: Path) -> None:
             p_repo = ProjectRepository(session)
             p_dev = p_repo.add("agentdev", "AgentDev", str(r_dev))
             p_kit = p_repo.add("agentkit", "AgentKit", str(r_kit))
-            p_web = p_repo.add("wenna-web", "Wenna Web", str(r_web))
+            p_web = p_repo.add("sample-web", "Sample Web", str(r_web))
             l_repo = ProjectLinkRepository(session)
             l_repo.add_link(p_dev.id, p_kit.id, "depends_on")
             l_repo.add_link(p_web.id, p_kit.id, "consumes_api")
@@ -240,7 +240,7 @@ def test_council_llm_breaking_change_and_cloud_redaction(tmp_path: Path) -> None
     )
     r_kit = _make_repo(
         tmp_path / "agentkit",
-        pkg_name="wenna-agentkit",
+        pkg_name="py-agentkit",
         version="0.4.0",
         deps=[],
         code_files={"src/agentkit/b.py": "class Guard:\n    pass\n"},

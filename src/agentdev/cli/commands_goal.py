@@ -33,7 +33,7 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     proj_sub = proj_p.add_subparsers(dest="project_command", required=True)
 
     add_p = proj_sub.add_parser("add", help="Register a local repository.")
-    add_p.add_argument("slug", help="Unique short project slug (e.g., wenna-web).")
+    add_p.add_argument("slug", help="Unique short project slug (e.g., sample-web).")
     add_p.add_argument("--path", type=Path, required=True, help="Path to local git repository.")
     add_p.add_argument("--name", default=None, help="Display name (defaults to slug).")
     add_p.add_argument("--github", default=None, help="Optional GitHub repo (owner/repo).")

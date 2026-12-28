@@ -42,7 +42,7 @@
   Pure SQLAlchemy read functions testable in core CI without installing Streamlit:
   - `load_portfolio_snapshot(session) -> list[ProjectSnapshot]`
   - `load_finops_summary(session) -> FinOpsSummary` (integer `actual_cost_micro_usd`, `baseline_cloud_cost_micro_usd`, `cloud_tokens_saved`, `total_redactions`, `calls_by_tier`)
-  - `load_task_queue(session, *, limit=100) -> list[TaskRow]`
+  - `load_task_queue_page(session, *, page=1, page_size=25, project_slug=None, state=None) -> tuple[list[TaskRow], PageMeta]`
   - `load_blocked_tasks(session) -> list[TaskRow]`
   - `load_workers(session) -> list[WorkerSnapshot]`
 - **Auto-refresh configuration (`src/agentdev/ui/refresh.py`):**

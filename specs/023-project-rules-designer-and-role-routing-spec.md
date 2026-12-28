@@ -4,7 +4,7 @@
 
 ## 1. Purpose & Invariants
 
-Connect existing project rules (`AGENTS.md`), portable `SKILL.md` packs, persona roles, and project-specific branch/test conventions directly into live worker execution so every task runs with the target repository's real invariants (e.g., `wenna-web`'s integer BRL centavos, `idempotency_key`, HTMX/brand tokens).
+Connect existing project rules (`AGENTS.md`), portable `SKILL.md` packs, persona roles, and project-specific branch/test conventions directly into live worker execution so every task runs with the target repository's real invariants (e.g., `sample-web`'s integer BRL centavos, `idempotency_key`, HTMX/brand tokens).
 
 - **Zero DB migrations:** `branch_pattern` lives inside existing `projects.runtime_env_json` (`ProjectRuntimeEnv`).
 - **Pure domain (`ADR-001`):** `domain/personas.py` and `domain/visual_audit.py` remain 100% pure Python.

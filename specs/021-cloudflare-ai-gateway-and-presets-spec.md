@@ -4,7 +4,7 @@
 
 ## 1. Purpose & Invariants
 
-Add first-class **Cloudflare AI Gateway** routing (direct-first default with explicit `cf-gateway://compat` BYOK endpoint + opt-in transparent per-provider proxy via `AGENTDEV_CF_AI_GATEWAY_PROXY=1`) matching the proven `wenna-web` pattern over `agentkit>=0.5.1`, plus 3 new built-in LLM stack presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`).
+Add first-class **Cloudflare AI Gateway** routing (direct-first default with explicit `cf-gateway://compat` BYOK endpoint + opt-in transparent per-provider proxy via `AGENTDEV_CF_AI_GATEWAY_PROXY=1`) matching the proven `sample-web` pattern over `agentkit>=0.5.1`, plus 3 new built-in LLM stack presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`).
 
 - **Zero DB migrations:** All Cloudflare credentials and toggles live exclusively in environment variables (`.env`), never in SQLite (`llm_profiles` remains unchanged).
 - **Anti-SSRF token guard:** `cf-aig-authorization: Bearer <token>` is injected **only** when `urlparse(url).hostname == "gateway.ai.cloudflare.com"`.

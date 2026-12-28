@@ -9,9 +9,9 @@ Archived 3-Block Executor Prompt for Wave 4.5A (part of [`specs/006-autonomous-p
 ## Block 2 — Exact Contracts & Edge Cases
 - Docstring wrapping (`<= 100` cols) + LF/CRLF preservation + byte-exact `read_bytes`/`write_bytes` rollback.
 - Auto-detect `.venv/Scripts/python.exe` or `.venv/bin/python` for target repos.
-- Expand directory targets (`--target src/wenna/domain`), add `context` digest task, and `goal import-queue <json>` (`utf-8-sig`).
+- Expand directory targets (`--target src/app/domain`), add `context` digest task, and `goal import-queue <json>` (`utf-8-sig`).
 - Upsert `GitDeliveryORM` by `(goal_id, branch_name)` and compute `GoalORM.status` from ALL tasks in DB.
 
 ## Block 3 — Verification Gate
-- `ruff check .`, `mypy src`, `pytest --cov=agentdev --cov-fail-under=80`, clean `git status -sb` in both `agentdev` and `~/.agentdev/worktrees/wenna-web/...`.
+- `ruff check .`, `mypy src`, `pytest --cov=agentdev --cov-fail-under=80`, clean `git status -sb` in both `agentdev` and `~/.agentdev/worktrees/sample-web/...`.
 - 1 atomic English Conventional Commit: `fix(toolchain,runner): resolve field crlf/e501 bugs, add dir expansion, queue import, and spec 006`.

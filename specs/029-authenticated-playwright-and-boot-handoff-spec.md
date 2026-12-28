@@ -4,7 +4,7 @@
 
 ## 1. Purpose & Invariants
 
-Enable `ui-audit` to inspect authenticated actor views (e.g., `HOST`, `OPERATOR`, `ADMIN`, `GUEST` with PIN on `wenna-web`) using env-var-referenced credentials only, wait cleanly for client/SSR hydration before screenshots to eliminate blank-screen false positives, inject route-specific spec/playbook excerpts into the VLM prompt, and automatically route `env-up` boot failures to `arch-plan` (`architect`).
+Enable `ui-audit` to inspect authenticated actor views (e.g., `HOST`, `OPERATOR`, `ADMIN`, `GUEST` with PIN on `sample-web`) using env-var-referenced credentials only, wait cleanly for client/SSR hydration before screenshots to eliminate blank-screen false positives, inject route-specific spec/playbook excerpts into the VLM prompt, and automatically route `env-up` boot failures to `arch-plan` (`architect`).
 
 - **Zero DB migrations.**
 - **Zero raw secrets:** `AuthStepSpec` stores env var names ONLY (`username_env`, `password_env`, `pin_env`, `token_env`). Credential values are never logged or persisted.

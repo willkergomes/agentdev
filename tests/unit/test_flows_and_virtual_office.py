@@ -315,7 +315,7 @@ def test_cli_flow_run_list_and_resume(
 def test_project_graph_snapshot_svg_delete_and_council_pages(tmp_path: Path) -> None:
     r_dev = _make_repo(tmp_path / "agentdev", "agentdev", "0.7.0")
     r_kit = _make_repo(tmp_path / "agentkit", "agentkit", "0.4.0")
-    r_web = _make_repo(tmp_path / "wenna-web", "wenna-web", "1.0.0")
+    r_web = _make_repo(tmp_path / "sample-web", "sample-web", "1.0.0")
     engine = init_database(tmp_path / "graph.db")
     try:
         factory = create_session_factory(engine)
@@ -323,7 +323,7 @@ def test_project_graph_snapshot_svg_delete_and_council_pages(tmp_path: Path) -> 
             p_repo = ProjectRepository(session)
             p_dev = p_repo.add("agentdev", "AgentDev", str(r_dev))
             p_kit = p_repo.add("agentkit", "AgentKit", str(r_kit))
-            p_web = p_repo.add("wenna-web", "Wenna Web", str(r_web))
+            p_web = p_repo.add("sample-web", "Sample Web", str(r_web))
             l_repo = ProjectLinkRepository(session)
             lnk1 = l_repo.add_link(p_dev.id, p_kit.id, "depends_on", notes="A & <B>")
             l_repo.add_link(p_web.id, p_kit.id, "consumes_api")
@@ -377,7 +377,7 @@ def test_flow_planner_deterministic_llm_fallback_cloud_and_cli(
 
     r_dev = _make_repo(tmp_path / "agentdev", "agentdev", "0.7.0")
     r_kit = _make_repo(tmp_path / "agentkit", "agentkit", "0.4.0")
-    r_web = _make_repo(tmp_path / "wenna-web", "wenna-web", "1.0.0")
+    r_web = _make_repo(tmp_path / "sample-web", "sample-web", "1.0.0")
     home = tmp_path / "home"
     engine = init_database(home / "state.db")
     try:
@@ -386,7 +386,7 @@ def test_flow_planner_deterministic_llm_fallback_cloud_and_cli(
             p_repo = ProjectRepository(session)
             p_dev = p_repo.add("agentdev", "AgentDev", str(r_dev))
             p_kit = p_repo.add("agentkit", "AgentKit", str(r_kit))
-            p_web = p_repo.add("wenna-web", "Wenna Web", str(r_web))
+            p_web = p_repo.add("sample-web", "Sample Web", str(r_web))
             ProjectLinkRepository(session).add_link(p_dev.id, p_kit.id, "depends_on")
             ProjectLinkRepository(session).add_link(p_web.id, p_kit.id, "consumes_api")
             session.commit()

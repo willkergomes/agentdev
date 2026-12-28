@@ -1,7 +1,7 @@
 # Wave 23 (`v0.23.0`) — Project Rules Injection, Persona `designer`, Hybrid Role Routing & Project Branch Naming
 
 ## 1. Goal & Scope
-Implement [`specs/023-project-rules-designer-and-role-routing-spec.md`](../../specs/023-project-rules-designer-and-role-routing-spec.md) with zero DB migrations, strictly inside `D:\Projects\api\agentdev` (do NOT edit `wenna-web`). Every `.py` under `src/agentdev/` must remain `<= 450` lines (including `worker/daemon.py`, `cli/commands_goal.py`, and `application/runner.py`), `domain/` 100% pure Python, zero secrets.
+Implement [`specs/023-project-rules-designer-and-role-routing-spec.md`](../../specs/023-project-rules-designer-and-role-routing-spec.md) with zero DB migrations, strictly inside `D:\Projects\api\agentdev` (do NOT edit `sample-web`). Every `.py` under `src/agentdev/` must remain `<= 450` lines (including `worker/daemon.py`, `cli/commands_goal.py`, and `application/runner.py`), `domain/` 100% pure Python, zero secrets.
 
 ## 2. Files & Contracts
 - NEW `src/agentdev/infrastructure/project_rules.py` (`<= 150` lines): `ProjectRulesBundle`, `extract_branch_pattern_from_agents()`, `resolve_branch_pattern()`, `load_project_rules()` (`AGENTS.md` `utf-8-sig` + `SkillLoader` `project > global > builtin`, bounded `combined_prompt_block`).
