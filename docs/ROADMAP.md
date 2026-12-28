@@ -197,6 +197,12 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - SQLite `llm_runtime_leases` (`Alembic 0014`) + `GpuLeaseService` + `BackoffCategory.GPU_BUSY` deferred scheduling.
 - DevOps Tier 0 `llm-up` / `llm-down` tasks, full `ResolvedRuntimeSettings` propagation in `WorkerDaemon`, orphan lease GC + graceful shutdown unload, CLI `agentdev llm locks/unlock`, and UI visibility.
 
+## Wave 33 (`v0.33.0`) — Managed Local LLM Lifecycle, GPU Lease Locking & DevOps `llm-up`/`llm-down` *(In Progress)*
+- Spec: [`specs/033-managed-local-llm-and-gpu-leases-spec.md`](../specs/033-managed-local-llm-and-gpu-leases-spec.md).
+- Semantic tier selectors (`tier:local`, `tier:local-vision`, `tier:t2`, `tier:t3`) replacing hardcoded `local-llama`/`local-vlm` in `BUILTIN_PERSONA_PRESETS`.
+- SQLite `llm_runtime_leases` (`Alembic 0014`) + `GpuLeaseService` + `BackoffCategory.GPU_BUSY` deferred scheduling.
+- DevOps Tier 0 `llm-up` / `llm-down` tasks, full `ResolvedRuntimeSettings` propagation in `WorkerDaemon`, orphan lease GC + graceful shutdown unload, CLI `agentdev llm locks/unlock`, and UI visibility.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.
