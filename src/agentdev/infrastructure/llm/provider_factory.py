@@ -197,6 +197,7 @@ def build_gateway_for_tier(
     *,
     ledger_path: Path,
     env: Mapping[str, str] | None = None,
+    preferred_profile_id: str | None = None,
 ) -> GatewayLlmAdapter | None:
     """Build a `GatewayLlmAdapter` for `tier` from cached SQLite `llm_profiles`."""
     cf_cfg = resolve_cloudflare_gateway_config(env)
@@ -205,6 +206,9 @@ def build_gateway_for_tier(
     configs = build_tier_profile_configs(tier_specs, env=env)
     if not configs:
         return None
+    if preferred_profile_id and preferred_profile_id.strip():
+        target = preferred_profile_id.strip().lower()
+        configs.sort(key=lambda c: c.profile.profile_id.lower() != target)
     gateway = TieredModelGateway(ledger_path, configs)
     first_id = configs[0].profile.profile_id
     first_spec = next((s for s in tier_specs if s.profile_id == first_id), None)

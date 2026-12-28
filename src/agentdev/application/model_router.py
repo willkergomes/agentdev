@@ -322,6 +322,7 @@ class ModelRouter:
         *,
         project_max_tier: int,
         reason: str,
+        preferred_profile_id: str | None = None,
     ) -> RouteDecision:
         if project_max_tier < int(TierLevel.CLOUD_FREE):
             return RouteDecision(
@@ -331,6 +332,7 @@ class ModelRouter:
             )
         adapter = build_gateway_for_tier(
             session, TierLevel.CLOUD_FREE, ledger_path=self._ledger_path, env=self._env,
+            preferred_profile_id=preferred_profile_id,
         )
         if adapter is None:
             return RouteDecision(
@@ -356,6 +358,7 @@ class ModelRouter:
         if profile.tier != TierLevel.LOCAL:
             adapter = build_gateway_for_tier(
                 session, profile.tier, ledger_path=self._ledger_path, env=self._env,
+                preferred_profile_id=profile.profile_id,
             )
             if adapter is None:
                 return RouteDecision(
@@ -379,6 +382,7 @@ class ModelRouter:
                     f"VRAM estimate {profile.vram_estimate_mb}MB exceeds "
                     f"usable {self._settings.usable_vram_mb}MB"
                 ),
+                preferred_profile_id=profile.profile_id,
             )
 
         has_mmproj = bool(profile.local_runtime and profile.local_runtime.mmproj_path)
@@ -387,6 +391,7 @@ class ModelRouter:
                 session,
                 project_max_tier=project_max_tier,
                 reason=f"Local profile '{profile.profile_id}' lacks vision/mmproj support",
+                preferred_profile_id=profile.profile_id,
             )
 
         max_safe_ctx = int(profile.context_window * 0.85)
@@ -398,6 +403,7 @@ class ModelRouter:
                     f"Estimated context {estimated_context_tokens} exceeds "
                     f"safe local limit {max_safe_ctx}"
                 ),
+                preferred_profile_id=profile.profile_id,
             )
 
         res = self._runtime.ensure_loaded(profile)
@@ -406,6 +412,7 @@ class ModelRouter:
                 session,
                 project_max_tier=project_max_tier,
                 reason=res.error or "Local runtime failed to load model",
+                preferred_profile_id=profile.profile_id,
             )
 
         client = LlamaServerClient(

@@ -86,6 +86,7 @@ _GEMINI_T2_FLASH = LlmProfileSpec(
     rpm_limit=10,
     rpd_limit=500,
     priority=20,
+    requires_vision=True,
 )
 
 _GEMINI_T3_PRO = LlmProfileSpec(

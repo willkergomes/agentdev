@@ -69,11 +69,18 @@ def execute_task(
                 viewports=env.viewports,
                 branch_pattern=env.branch_pattern,
             )
+        sym = (task.target_symbol or "").strip()
+        sym_is_md = sym.lower().endswith(".md")
+        target_p = (task.target_path or "").strip()
         output_rel = (
-            task.target_symbol
-            or (task.target_path if task.target_path.strip().endswith(".md") else None)
-            or "docs/audits/ui-audit.md"
+            sym
+            if sym_is_md
+            else (target_p if target_p.lower().endswith(".md") else "docs/audits/ui-audit.md")
         )
+        instr_parts = [p for p in ("" if sym_is_md else sym, retry_feedback.strip()) if p]
+        instruction = "\n".join(instr_parts)
+        payload = parse_handoff_payload(task.handoff_payload_json)
+        is_reaudit = bool(payload.get("is_reaudit"))
         eff_artifacts = artifacts_dir or (worktree / ".agentdev_ui_artifacts")
         auditor = visual_audit or PlaywrightVisualAuditAdapter()
         outcome = cast(
@@ -84,7 +91,7 @@ def execute_task(
                 artifacts_dir=eff_artifacts,
                 llm=llm,
                 output_rel=output_rel,
-                instruction=retry_feedback.strip(),
+                instruction=instruction,
                 rules_context=rules_context,
                 dry_run=dry_run,
             ),
@@ -94,11 +101,25 @@ def execute_task(
             try:
                 loaded = json.loads(defects_file.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded, dict) and isinstance(loaded.get("defects"), list):
-                    payload = parse_handoff_payload(task.handoff_payload_json)
                     payload["defects"] = loaded["defects"]
                     task.handoff_payload_json = json.dumps(payload)
             except (OSError, json.JSONDecodeError):
                 pass
+        if (
+            not outcome.ok
+            and not is_reaudit
+            and "CRITICAL DEFECTS" in outcome.detail
+            and payload.get("defects")
+        ):
+            outcome = ToolchainOutcome(
+                ok=True,
+                detail=(
+                    f"Discovery ui-audit found {len(payload['defects'])} "
+                    "finding(s) -> handing off to arch-plan."
+                ),
+                changed_paths=outcome.changed_paths,
+                llm_results=outcome.llm_results,
+            )
         return outcome, max(1, tier), "visual_audit"
 
     if t_type == "arch-plan":
