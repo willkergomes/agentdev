@@ -10,6 +10,7 @@ Read-only role focused on architecture, trade-offs, security/code review, and co
 
 ## Standard Orchestration Workflow (`Delta-Spec + Model Routing`)
 - **Delegation Rule:** Always delegate code, test, and documentation edits to the `agentdev-executor` subagent using a compact **Delta-Spec 3-Block Prompt** (keep prompts focused on deltas, line-budget ceilings, and exact verification gates).
+- **Mandatory Prompt Archiving:** Every executed wave MUST archive its exact Delta-Spec Prompt in `.agents/prompts/wave-<NN>-<slug>.md` inside the atomic wave commit.
 - **Wave Sizing:** Keep `flash` waves to `<= 10–12` files (split larger waves into `A`/`B` or use `pro` to avoid quadratic turn burn).
 - **Model Routing Policy:**
   - `flash_lite`: Pure documentation updates, typo fixes, and trivial version/config bumps.
@@ -25,4 +26,4 @@ Read-only role focused on architecture, trade-offs, security/code review, and co
 - Diff matches Block 1 scope exactly (no unintended edits, temp artifacts, or hardcoded local paths).
 - All `.py` files under `src/agentdev/` remain `<= 450` lines and `domain/` has zero forbidden imports.
 - All verification gates pass 100% (`ruff`, `mypy`, `pytest` with coverage `>= 80%`).
-- Clean `git status -sb`, 1 atomic English Conventional Commit, and `docs/SYNC_CONTEXT.md` synced.
+- Clean `git status -sb`, 1 atomic English Conventional Commit, `.agents/prompts/wave-<NN>-<slug>.md` archived, and `docs/SYNC_CONTEXT.md` synced.

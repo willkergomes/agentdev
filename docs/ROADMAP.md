@@ -129,6 +129,31 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - 3 new built-in LLM presets: `cloudflare-free-cascade`, `cloudflare-unified-compat`, and `local-vision-hybrid` (6 total).
 - Zero DB migrations; CLI (`agentdev llm list`) and UI (`LLM Tiers & Hardware`) routing status observability.
 
+## Wave 22 (`v0.22.0`) — Branch & Worktree Lease Locks + Prompt Governance *(Completed)*
+- Spec: [`specs/022-branch-worktree-locks-spec.md`](../specs/022-branch-worktree-locks-spec.md).
+- Pure `domain/locks.py`, `BranchLockORM` + Alembic `0010_branch_locks` (`UNIQUE(project_id, branch_name)`), hybrid `BranchLockService` (SQLite WAL lease source of truth + best-effort `.locks/<slug>.lock.json` sidecar).
+- Atomic acquire/renew/release in `SingleWorkerRunner`, `DeliveryLifecycleService` `LOCKED_BY_WORKER` guard, scheduler skip for locked branches, dead-PID/expired-TTL stale reclaim, manual `force_release` (guarded against live local PIDs).
+- CLI (`agentdev pr locks`, `agentdev pr unlock`), UI (`Ops & Settings -> Workers` active locks table & manual unlock), and mandatory `.agents/prompts/wave-<NN>-<slug>.md` archiving rule (retroactively archiving Wave 21).
+
+## Wave 23 (`v0.23.0`) — Project Rules Injection, Persona `designer`, Role Routing & Branch Naming *(Planned)*
+- Read-only `ProjectRulesLoader` injecting `AGENTS.md` + resolved `SKILL.md` directives into toolchain, planner, and `ui-audit` prompts.
+- New `designer` (`ui_ux_designer`) persona preset, `ProjectRuntimeEnv.test_cmd` & `branch_pattern` support (falling back to `agentdev/...` while blocking protected branches), and `CF_AI_GATEWAY_TOKEN` env sanitization.
+- Hybrid worker role routing (dedicated `--role X` filter or polymorphic `--role auto` adopting task role/skill/LLM chain).
+
+## Wave 24 (`v0.24.0`) — Task DAG, Visual Defect Auto-Split, `arch-plan` & Factory Guardrails *(Planned)*
+- Alembic migration adding `depends_on_json` and `handoff_payload_json` on `TaskORM` (`WAITING_DEPS` -> `READY` release on dependency completion inside the shared Goal branch).
+- Post-`ui-audit` defect auto-split creating `arch-plan` subtasks for `architect`, which emits bounded `bugfix`/`refactor`/`coverage-tests` tasks for `developer`.
+- Hard factory guardrails (`max_review_cycles=2`, loop/repeat-error detection, per-goal token/cost caps).
+
+## Wave 25 (`v0.25.0`) — `qa-verify` on PR Branch, Divergence Guard & Post-Fix Re-Audit *(Planned)*
+- New `qa-verify` executor syncing/checking out the exact PR branch with clean-tree & divergence guards, running project gates (`ruff`, `pytest`, `ProjectRuntimeEnv.test_cmd`), and writing `GateRunORM` + handoff payload.
+- Controlled loopback to `developer` on failure (within `max_review_cycles`); on pass, releases `designer` visual re-audit and `architect` diff/invariant review tasks.
+
+## Wave 26 (`v0.26.0`) — PR Review Council, Unified Chat & Idempotent GitHub PR Comments *(Planned)*
+- `PR Review Council` mode (`designer`, `architect`, `qa`, `cto`/`arbiter`) persisted to `council_messages` linked to `delivery_id` for review in `Deliberate -> Sessions` and `Virtual Office (2D/3D)`.
+- Idempotent `GhCliPullRequestAdapter.post_pr_comment()` publishing verdict (`APPROVE_PR` / `REQUEST_CHANGES`), persona rationale, and gate checklist to the Draft PR (`APPROVED_READY_FOR_MERGE` awaits human merge).
+- One-command `ui-to-pr` factory pipeline preset in CLI and UI.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

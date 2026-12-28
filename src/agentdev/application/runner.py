@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.domain.locks import build_lock_owner_token
 from agentdev.domain.models import RunLimits, TaskState, TierLevel
 from agentdev.infrastructure.db.models import GitDeliveryORM, GoalORM, ProjectORM, TaskORM
 from agentdev.infrastructure.db.repositories import TaskRepository
@@ -20,6 +23,7 @@ from agentdev.infrastructure.git import (
     build_branch_name,
     build_conventional_commit,
     build_draft_pr_body,
+    slugify_branch_segment,
 )
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
@@ -29,6 +33,7 @@ from agentdev.infrastructure.toolchains import (
     detect_project_venv_python,
 )
 
+from .branch_locks import BranchLockService
 from .model_router import (
     ModelRouter,
     resolve_attempt_llm_client,
@@ -85,6 +90,7 @@ class SingleWorkerRunner:
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
+        self._locks = BranchLockService(session_factory, worktrees_root=worktrees_root)
         self._llm = llm_client or LlamaServerClient()
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._limits = limits or RunLimits()
@@ -123,7 +129,41 @@ class SingleWorkerRunner:
             self._logger.log_task(task_id, message, worker_id=self._worker_id, level=level)
 
     def run_goal(self, goal_id: int, *, dry_run: bool = False) -> GoalRunSummary:
-        """Run a goal dynamically: Execute -> Verify -> Reflect -> Split/Retry/Escalate/Commit."""
+        """Run a goal dynamically under a branch/worktree lease lock."""
+        with self._session_factory() as session:
+            goal = session.get(GoalORM, goal_id)
+            if goal is None:
+                raise ValueError(f"Goal not found: {goal_id}")
+            proj = session.get(ProjectORM, goal.project_id)
+            if proj is None:
+                raise ValueError(f"Project not found for goal {goal_id}: {goal.project_id}")
+            proj_id, proj_slug = proj.id, proj.slug
+            branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
+        wt_preview = (
+            self._worktrees._worktrees_root
+            / slugify_branch_segment(proj_slug)
+            / slugify_branch_segment(branch)
+        ).resolve()
+        worker = self._worker_id or "run-once"
+        token = build_lock_owner_token(worker, os.getpid(), uuid4().hex[:8])
+        acq = self._locks.acquire(
+            proj_id, proj_slug, branch, wt_preview,
+            worker_id=worker, owner_token=token, goal_id=goal_id,
+        )
+        if not acq.acquired:
+            who = f"{acq.holder.worker_id} (pid={acq.holder.pid})" if acq.holder else acq.detail
+            self._log_task(0, f"Goal #{goal_id} skipped: branch locked by {who}", level="WARNING")
+            return GoalRunSummary(
+                goal_id, branch, wt_preview, 0, 0, 0, False, None, None, f"Branch locked by {who}"
+            )
+        try:
+            return self._execute_goal_locked(goal_id, branch, token, dry_run=dry_run)
+        finally:
+            self._locks.release(proj_id, branch, token)
+
+    def _execute_goal_locked(
+        self, goal_id: int, branch: str, owner_token: str, *, dry_run: bool
+    ) -> GoalRunSummary:
         with self._session_factory() as session:
             goal = session.get(GoalORM, goal_id)
             if goal is None:
@@ -131,30 +171,17 @@ class SingleWorkerRunner:
             project = session.get(ProjectORM, goal.project_id)
             if project is None:
                 raise ValueError(f"Project not found for goal {goal_id}: {goal.project_id}")
-
-            branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
             worktree = self._worktrees.ensure_worktree(
-                Path(project.local_path),
-                branch,
-                goal.base_branch,
-                project_slug=project.slug,
+                Path(project.local_path), branch, goal.base_branch, project_slug=project.slug
             )
-
             goal.status = "RUNNING"
-            delivery = session.scalar(
-                select(GitDeliveryORM).where(
-                    GitDeliveryORM.goal_id == goal.id,
-                    GitDeliveryORM.branch_name == branch,
-                )
-            )
+            delivery = session.scalar(select(GitDeliveryORM).where(
+                GitDeliveryORM.goal_id == goal.id, GitDeliveryORM.branch_name == branch
+            ))
             if delivery is None:
                 delivery = GitDeliveryORM(
-                    project_id=project.id,
-                    goal_id=goal.id,
-                    worktree_path=str(worktree),
-                    branch_name=branch,
-                    base_branch=goal.base_branch,
-                    status="ACTIVE_WORKTREE",
+                    project_id=project.id, goal_id=goal.id, worktree_path=str(worktree),
+                    branch_name=branch, base_branch=goal.base_branch, status="ACTIVE_WORKTREE",
                 )
                 session.add(delivery)
             else:
@@ -162,8 +189,7 @@ class SingleWorkerRunner:
             session.commit()
 
             py_exe = (
-                project.venv_python_path
-                or detect_project_venv_python(Path(project.local_path))
+                project.venv_python_path or detect_project_venv_python(Path(project.local_path))
                 or self._python_executable
             )
             toolchain = ToolchainRegistry.default().create(
@@ -202,14 +228,11 @@ class SingleWorkerRunner:
                     break
                 if executed_count > 0 and self._cooldown_seconds > 0:
                     time.sleep(self._cooldown_seconds)
+                self._locks.renew(project.id, branch, owner_token)
 
                 t_type = task.task_type.strip().lower()
                 skip_task, scope_msg = handle_oversized_scope(
-                    session,
-                    task=task,
-                    project=project,
-                    worktree=worktree,
-                    default_llm=self._llm,
+                    session, task=task, project=project, worktree=worktree, default_llm=self._llm,
                     max_retries_per_tier=self._limits.max_retries_per_tier,
                     max_subtask_depth=self._limits.max_subtask_depth,
                 )
@@ -244,10 +267,7 @@ class SingleWorkerRunner:
                 ledger_path = home_root / "quota_ledger.db"
                 for attempt_no in range(1, max_attempts + 1):
                     routed_client, routed_tier, warn_msg = resolve_attempt_llm_client(
-                        self._model_router,
-                        session,
-                        task=task,
-                        goal=goal,
+                        self._model_router, session, task=task, goal=goal,
                         project_max_tier=project.max_tier_allowed,
                     )
                     if warn_msg:
@@ -255,22 +275,15 @@ class SingleWorkerRunner:
                     try:
                         base_llm = routed_client or (
                             build_escalation_llm_client(
-                                TierLevel(task.current_tier),
-                                self._llm,
-                                session=session,
-                                ledger_path=ledger_path,
-                            )
-                            or self._llm
+                                TierLevel(task.current_tier), self._llm,
+                                session=session, ledger_path=ledger_path,
+                            ) or self._llm
                         )
                         active_llm = build_retry_llm_client(base_llm, attempt_no)
                         t0 = time.monotonic()
                         outcome, tier, strategy = _execute_task(
-                            toolchain,
-                            worktree,
-                            task,
-                            active_llm,
-                            dry_run=dry_run,
-                            retry_feedback=retry_feedback,
+                            toolchain, worktree, task, active_llm,
+                            dry_run=dry_run, retry_feedback=retry_feedback,
                             runtime_env_json=project.runtime_env_json,
                             artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
                         )
@@ -284,28 +297,18 @@ class SingleWorkerRunner:
                     diff_unified, diff_lines = capture_worktree_diff(worktree)
 
                     will_retry = not outcome.ok and attempt_no < max_attempts
-                    decision_label = (
-                        "NONE"
-                        if outcome.ok
-                        else ("RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP")
-                    )
+                    fail_label = "RETRY_SAME_TIER" if will_retry else "ROLLBACK_STOP"
+                    decision_label = "NONE" if outcome.ok else fail_label
                     record_attempt_and_telemetry(
-                        session,
-                        project_id=project.id,
-                        task=task,
-                        attempt_no=attempt_no,
-                        tier=tier,
-                        strategy=strategy,
-                        outcome=outcome,
-                        duration_ms=duration_ms,
-                        reflection_decision=decision_label,
-                        diff_unified=diff_unified,
+                        session, project_id=project.id, task=task, attempt_no=attempt_no,
+                        tier=tier, strategy=strategy, outcome=outcome, duration_ms=duration_ms,
+                        reflection_decision=decision_label, diff_unified=diff_unified,
                         diff_lines=diff_lines,
                     )
+                    res_tag = "PASS" if outcome.ok else "FAIL"
                     self._log_task(
-                        task.id,
-                        f"Attempt {attempt_no}/{max_attempts} (tier {tier}) -> "
-                        f"{'PASS' if outcome.ok else 'FAIL'}: {outcome.detail[:300]}",
+                        task.id, f"Attempt {attempt_no}/{max_attempts} (T{tier}) -> {res_tag}: "
+                        f"{outcome.detail[:300]}",
                     )
                     session.commit()
 
@@ -357,15 +360,10 @@ class SingleWorkerRunner:
 
                 rollup_parent_subtasks(session, task.parent_task_id)
                 update_worker_heartbeat(session, self._worker_id, active_task_id=None)
-                task_rows.append(
-                    {
-                        "id": f"T-{task.id}",
-                        "type": task.task_type,
-                        "target": task.target_path,
-                        "status": "OK" if final_outcome.ok else "FAILED",
-                        "detail": detail,
-                    }
-                )
+                task_rows.append({
+                    "id": f"T-{task.id}", "type": task.task_type, "target": task.target_path,
+                    "status": "OK" if final_outcome.ok else "FAILED", "detail": detail,
+                })
                 session.commit()
 
                 used_profile = task.affinity_profile_id or goal.affinity_profile_id
@@ -431,14 +429,6 @@ class SingleWorkerRunner:
             session.commit()
 
             return GoalRunSummary(
-                goal_id=goal.id,
-                branch=branch,
-                worktree_path=worktree,
-                tasks_ok=tasks_ok,
-                tasks_failed=tasks_failed,
-                commits_count=commits_count,
-                pushed=pushed,
-                pr_url=pr_url,
-                pr_mode=pr_mode,
-                stop_reason=stop_reason,
+                goal.id, branch, worktree, tasks_ok, tasks_failed, commits_count,
+                pushed, pr_url, pr_mode, stop_reason,
             )

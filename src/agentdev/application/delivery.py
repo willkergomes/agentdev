@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.domain.locks import build_lock_owner_token
 from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.models import GitDeliveryORM, GoalORM, ProjectORM
 from agentdev.infrastructure.git import (
@@ -18,6 +21,8 @@ from agentdev.infrastructure.git import (
     build_draft_pr_body,
 )
 from agentdev.infrastructure.logging_store import ExecutionLogger
+
+from .branch_locks import BranchLockService
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,7 @@ class DeliveryLifecycleService:
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
+        self._locks = BranchLockService(session_factory, worktrees_root=worktrees_root)
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._logger = ExecutionLogger(logs_dir) if logs_dir is not None else None
 
@@ -68,29 +74,30 @@ class DeliveryLifecycleService:
             base_branch = delivery.base_branch
             group_slug = goal.branch_group_slug
             goal_title = goal.title
+            proj_id = proj.id
             proj_slug = proj.slug
 
         if not wt.exists():
             return DeliveryActionResult(
-                delivery_id=delivery_id,
-                project_slug=proj_slug,
-                branch=branch,
-                status="MISSING_WORKTREE",
-                pr_url=None,
-                cleaned=False,
-                detail=f"Worktree does not exist: {wt}",
+                delivery_id, proj_slug, branch, "MISSING_WORKTREE", None, False,
+                f"Worktree does not exist: {wt}",
             )
 
         commits_ahead = self._worktrees.count_commits_ahead(wt, base_branch)
         if commits_ahead < 1:
             return DeliveryActionResult(
-                delivery_id=delivery_id,
-                project_slug=proj_slug,
-                branch=branch,
-                status="NO_COMMITS",
-                pr_url=None,
-                cleaned=False,
-                detail=f"No commits ahead of {base_branch} on {branch}.",
+                delivery_id, proj_slug, branch, "NO_COMMITS", None, False,
+                f"No commits ahead of {base_branch} on {branch}.",
+            )
+
+        token = build_lock_owner_token("delivery", os.getpid(), uuid4().hex[:8])
+        acq = self._locks.acquire(
+            proj_id, proj_slug, branch, wt,
+            worker_id="delivery", owner_token=token, ttl_seconds=120, reason="push_pr",
+        )
+        if not acq.acquired:
+            return DeliveryActionResult(
+                delivery_id, proj_slug, branch, "LOCKED_BY_WORKER", None, False, acq.detail
             )
 
         try:
@@ -119,38 +126,28 @@ class DeliveryLifecycleService:
 
             run_with_sqlite_retry(_mark_failed)
             return DeliveryActionResult(
-                delivery_id=delivery_id,
-                project_slug=proj_slug,
-                branch=branch,
-                status="PUSH_FAILED",
-                pr_url=None,
-                cleaned=False,
-                detail=str(exc),
+                delivery_id, proj_slug, branch, "PUSH_FAILED", None, False, str(exc)
             )
+        else:
+            def _mark_open() -> None:
+                with self._session_factory() as session:
+                    row = session.get(GitDeliveryORM, delivery_id)
+                    if row is not None:
+                        row.pushed = True
+                        row.pr_url = pr_url
+                        row.pr_mode = pr_mode
+                        row.status = "PR_OPEN"
+                        row.commits_count = max(row.commits_count, commits_ahead)
+                        session.commit()
 
-        def _mark_open() -> None:
-            with self._session_factory() as session:
-                row = session.get(GitDeliveryORM, delivery_id)
-                if row is not None:
-                    row.pushed = True
-                    row.pr_url = pr_url
-                    row.pr_mode = pr_mode
-                    row.status = "PR_OPEN"
-                    row.commits_count = max(row.commits_count, commits_ahead)
-                    session.commit()
-
-        run_with_sqlite_retry(_mark_open)
-        detail = f"Pushed {commits_ahead} commit(s) and opened PR ({pr_mode}): {pr_url}"
-        self._log(f"delivery#{delivery_id} ({proj_slug}): {detail}")
-        return DeliveryActionResult(
-            delivery_id=delivery_id,
-            project_slug=proj_slug,
-            branch=branch,
-            status="PR_OPEN",
-            pr_url=pr_url,
-            cleaned=False,
-            detail=detail,
-        )
+            run_with_sqlite_retry(_mark_open)
+            detail = f"Pushed {commits_ahead} commit(s) and opened PR ({pr_mode}): {pr_url}"
+            self._log(f"delivery#{delivery_id} ({proj_slug}): {detail}")
+            return DeliveryActionResult(
+                delivery_id, proj_slug, branch, "PR_OPEN", pr_url, False, detail
+            )
+        finally:
+            self._locks.release(proj_id, branch, token)
 
     def sync_deliveries(self) -> list[DeliveryActionResult]:
         """Reconcile active DB delivery rows with real worktree existence & git commit counts."""
@@ -233,7 +230,7 @@ class DeliveryLifecycleService:
                     select(GitDeliveryORM).where(GitDeliveryORM.status == "PR_OPEN")
                 ).all()
             )
-            refs: list[tuple[int, str, str, str, str, str]] = []
+            refs: list[tuple[int, int, str, str, str, str, str]] = []
             for d in open_rows:
                 proj = session.get(ProjectORM, d.project_id)
                 if proj is None:
@@ -241,6 +238,7 @@ class DeliveryLifecycleService:
                 refs.append(
                     (
                         d.id,
+                        d.project_id,
                         proj.slug,
                         proj.local_path,
                         d.worktree_path,
@@ -250,32 +248,32 @@ class DeliveryLifecycleService:
                 )
 
         results: list[DeliveryActionResult] = []
-        for did, slug, local_path, wt_path, branch, base_branch in refs:
+        for did, pid, slug, local_path, wt_path, branch, base_branch in refs:
             pr_status = self._pr_adapter.get_pr_status(Path(local_path), branch=branch)
             if pr_status.state not in ("MERGED", "CLOSED"):
                 results.append(
                     DeliveryActionResult(
-                        delivery_id=did,
-                        project_slug=slug,
-                        branch=branch,
-                        status="PR_OPEN" if pr_status.state == "OPEN" else "UNKNOWN",
-                        pr_url=pr_status.url,
-                        cleaned=False,
-                        detail=f"PR state is {pr_status.state}.",
+                        did, slug, branch,
+                        "PR_OPEN" if pr_status.state == "OPEN" else "UNKNOWN",
+                        pr_status.url, False, f"PR state is {pr_status.state}.",
                     )
                 )
                 continue
 
             cleaned = False
+            lock_note = ""
             if auto_cleanup:
-                wt_ok, br_ok = self._worktrees.cleanup_worktree_and_branch(
-                    Path(local_path),
-                    Path(wt_path),
-                    branch,
-                    base_branch=base_branch,
-                    force=True,
-                )
-                cleaned = wt_ok and br_ok
+                active_lock = self._locks.is_locked(pid, branch)
+                if active_lock is not None:
+                    lock_note = (
+                        f" (LOCKED_BY_WORKER: {active_lock.worker_id} pid={active_lock.pid})"
+                    )
+                else:
+                    wt_ok, br_ok = self._worktrees.cleanup_worktree_and_branch(
+                        Path(local_path), Path(wt_path), branch,
+                        base_branch=base_branch, force=True,
+                    )
+                    cleaned = wt_ok and br_ok
 
             new_status = f"{pr_status.state}_CLEANED" if cleaned else pr_status.state
 
@@ -323,26 +321,20 @@ class DeliveryLifecycleService:
                     session.commit()
 
             run_with_sqlite_retry(_update)
-            detail = f"PR {pr_status.state}; cleanup={'done' if cleaned else 'skipped'}."
+            detail = f"PR {pr_status.state}; cleanup={'done' if cleaned else 'skipped'}{lock_note}."
             self._log(f"delivery#{did} ({slug}): {detail}")
             results.append(
-                DeliveryActionResult(
-                    delivery_id=did,
-                    project_slug=slug,
-                    branch=branch,
-                    status=new_status,
-                    pr_url=pr_status.url,
-                    cleaned=cleaned,
-                    detail=detail,
-                )
+                DeliveryActionResult(did, slug, branch, new_status, pr_status.url, cleaned, detail)
             )
         return results
 
-    def cleanup_delivery(self, delivery_id: int, *, force: bool = False) -> DeliveryActionResult:
+    def cleanup_delivery(
+        self, delivery_id: int, *, force: bool = False, force_live: bool = False
+    ) -> DeliveryActionResult:
         """Manually remove a delivery's worktree and delete its local agent branch.
 
         When `force=False`, refuses deletion if unpushed commits exist on the branch.
-        Also marks any legacy sibling rows sharing the same `(project_id, branch_name)` CLEANED.
+        Refuses deletion when an active branch lock is held unless `force_live=True`.
         """
         with self._session_factory() as session:
             delivery = session.get(GitDeliveryORM, delivery_id)
@@ -359,6 +351,13 @@ class DeliveryLifecycleService:
             base_branch = delivery.base_branch
             pr_url = delivery.pr_url
             pushed = delivery.pushed
+
+        active_lock = self._locks.is_locked(proj_id, branch)
+        if active_lock is not None and not force_live:
+            return DeliveryActionResult(
+                delivery_id, proj_slug, branch, "LOCKED_BY_WORKER", pr_url, False,
+                f"Branch locked by {active_lock.worker_id} (pid={active_lock.pid}).",
+            )
 
         if not force and wt_path.exists() and not pushed:
             ahead = self._worktrees.count_commits_ahead(wt_path, base_branch)

@@ -7,14 +7,16 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from agentdev.application.branch_locks import BranchLockService
 from agentdev.application.delivery import DeliveryLifecycleService
+from agentdev.application.worker_recovery import is_local_pid_alive
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GitDeliveryORM, ProjectORM
 
 
 def register_pr_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Attach the `pr` subcommand tree (`list`, `push`, `reconcile`, `sync`, `cleanup`)."""
+    """Attach the `pr` subcommand tree (`list`, `push`, `reconcile`, `sync`, `cleanup`, locks)."""
     pr_p = sub.add_parser("pr", help="Manage git deliveries, Draft PRs, and worktree cleanup.")
     pr_sub = pr_p.add_subparsers(dest="pr_command", required=True)
     for cmd_name, help_text in (
@@ -33,6 +35,15 @@ def register_pr_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     pr_clean.add_argument("delivery_id", type=int)
     pr_clean.add_argument("--force", action="store_true", help="Allow deleting unpushed commits.")
     pr_clean.add_argument("--home", default=None, type=Path)
+    pr_locks = pr_sub.add_parser("locks", help="List active branch and worktree lease locks.")
+    pr_locks.add_argument("--project", default=None, help="Filter by project slug.")
+    pr_locks.add_argument("--home", default=None, type=Path)
+    pr_unlock = pr_sub.add_parser("unlock", help="Manually release a branch lock by ID.")
+    pr_unlock.add_argument("lock_id", type=int)
+    pr_unlock.add_argument(
+        "--force-live", action="store_true", help="Break lock even if local PID is alive."
+    )
+    pr_unlock.add_argument("--home", default=None, type=Path)
 
 
 def cmd_pr_list(args: argparse.Namespace) -> int:
@@ -166,3 +177,81 @@ def cmd_pr_cleanup(args: argparse.Namespace) -> int:
         return 1
     finally:
         engine.dispose()
+
+
+def cmd_pr_locks(args: argparse.Namespace) -> int:
+    """List active branch and worktree lease locks."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("(no active locks)")
+        return 0
+
+    engine = init_database(paths.db_path)
+    try:
+        factory = create_session_factory(engine)
+        project_id: int | None = None
+        with factory() as session:
+            slug_map = {p.id: p.slug for p in session.scalars(select(ProjectORM)).all()}
+            if args.project:
+                project_id = next(
+                    (pid for pid, slug in slug_map.items() if slug == args.project), None
+                )
+                if project_id is None:
+                    print(f"Error: unknown project slug '{args.project}'.")
+                    return 1
+        locks = BranchLockService(factory, worktrees_root=paths.worktrees_dir).list_active_locks(
+            project_id=project_id
+        )
+        if not locks:
+            print("(no active locks)")
+            return 0
+        for lk in locks:
+            alive = is_local_pid_alive(lk.hostname, lk.pid)
+            pid_state = "REMOTE" if alive is None else ("ALIVE" if alive else "DEAD")
+            slug = slug_map.get(lk.project_id, str(lk.project_id))
+            print(
+                f"#{lk.lock_id} | {slug} | {lk.branch_name} | worker={lk.worker_id} | "
+                f"pid={lk.pid}({pid_state}) | goal={lk.goal_id or '-'} | "
+                f"reason={lk.reason} | expires={lk.lease_expires_at.isoformat()}"
+            )
+        return 0
+    finally:
+        engine.dispose()
+
+
+def cmd_pr_unlock(args: argparse.Namespace) -> int:
+    """Manually release a branch lock by ID."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        svc = BranchLockService(
+            create_session_factory(engine), worktrees_root=paths.worktrees_dir
+        )
+        res = svc.force_release_by_id(args.lock_id, force_live=bool(args.force_live))
+        print(f"Lock #{args.lock_id} | status={res.status} | {res.detail}")
+        return 0 if res.released else 1
+    finally:
+        engine.dispose()
+
+
+def cmd_pr(args: argparse.Namespace) -> int:
+    """Dispatch `agentdev pr <subcommand>` actions."""
+    if args.pr_command == "list":
+        return cmd_pr_list(args)
+    if args.pr_command == "push":
+        return cmd_pr_push(args)
+    if args.pr_command == "reconcile":
+        return cmd_pr_reconcile(args)
+    if args.pr_command == "sync":
+        return cmd_pr_sync(args)
+    if args.pr_command == "cleanup":
+        return cmd_pr_cleanup(args)
+    if args.pr_command == "locks":
+        return cmd_pr_locks(args)
+    if args.pr_command == "unlock":
+        return cmd_pr_unlock(args)
+    return 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .branch_locks import BranchLockService
 from .context_packer import CrossProjectContextPacker
 from .control import AppliedCommand, ControlCommandService
 from .council import PersonaCouncilService
@@ -23,6 +24,7 @@ from .worker_recovery import UnlockResult, is_local_pid_alive, unlock_worker
 
 __all__ = [
     "AppliedCommand",
+    "BranchLockService",
     "ControlCommandService",
     "CrossProjectContextPacker",
     "DeliveryActionResult",

@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.21.0`)
+# agentdev User Guide (`v0.22.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic 0001-0008)")]
+        DB[("state.db (SQLite WAL + Alembic 0001-0010)")]
         LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
         WTS["worktrees/ (isolated per goal_id)"]
         GSK["skills/ (global read-only SKILL.md)"]
@@ -163,6 +163,8 @@ agentdev pr sync
 agentdev pr push 7
 agentdev pr reconcile
 agentdev pr cleanup 7
+agentdev pr locks --project my-app
+agentdev pr unlock 3 --force-live   # breaks lock even if local PID is alive
 ```
 
 ### 3.3 Configurable LLM Tier Stacks & Local Runtime (`agentdev llm`, `v0.13.0`–`v0.18.0`)
@@ -457,7 +459,7 @@ agentdev ui --port 8501 --refresh 10
    - **`Dependency Graph`:** Interactive SVG project link graph and link editor.
    - **`Flows`:** Cross-project declarative JSON flow builder, exporter, and runner.
 4. **`Ops & Settings`**:
-   - **`Workers`:** Spawn detached local workers (`role`, optional cosmic/custom ID, `parallel`, `cooldown`, `runtime_mode`, `hw_preset` -> writes `logs/spawn-*.log`), inspect live workers table (`status`, `role`, `runtime_state`, `active_model`, `pid_state`, `heartbeat`), send graceful **`Stop (graceful)`** (`STOP` IPC), **`Unlock`** stuck tasks, or **`Delete record`** (guarded against deleting alive local PIDs unless `Force kill if alive` is checked).
+   - **`Workers`:** Spawn detached local workers (`role`, optional cosmic/custom ID, `parallel`, `cooldown`, `runtime_mode`, `hw_preset` -> writes `logs/spawn-*.log`), inspect live workers table (`status`, `role`, `runtime_state`, `active_model`, `pid_state`, `heartbeat`), send graceful **`Stop (graceful)`** (`STOP` IPC), **`Unlock`** stuck tasks, or **`Delete record`** (guarded against deleting alive local PIDs unless `Force kill if alive` is checked). Also shows **Active Branch & Worktree Locks** (`lock_id`, `project`, `branch`, `worker_id`, `pid_state`, `goal_id`, `expires_at`, `reason`) with guarded manual **`Release Lock`** (`Force break live PID` checkbox).
    - **`Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
    - **`FinOps & HITL`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
    - **`LLM Tiers & Hardware`:** Apply presets, manage `llm_profiles` (including `vram_mb`, `vision`, `default_temperature`, and optional `LocalRuntimeSpec` GGUF/`mmproj`/draft paths), inspect the **Hardware Presets (`gpu-6gb` default)** table, toggle enabled, and view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).

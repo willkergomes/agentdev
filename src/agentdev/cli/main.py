@@ -51,14 +51,7 @@ from .commands_llm import cmd_llm, register_llm_parser
 from .commands_persona import cmd_persona, register_persona_parser
 from .commands_plan_logs import cmd_goal_plan, cmd_logs
 from .commands_playbook import cmd_playbook, register_playbook_parser
-from .commands_pr import (
-    cmd_pr_cleanup,
-    cmd_pr_list,
-    cmd_pr_push,
-    cmd_pr_reconcile,
-    cmd_pr_sync,
-    register_pr_parser,
-)
+from .commands_pr import cmd_pr, register_pr_parser
 
 _GOAL_TYPES = (
     "context",
@@ -416,16 +409,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "playbook":
         return cmd_playbook(args)
     if args.command == "pr":
-        if args.pr_command == "list":
-            return cmd_pr_list(args)
-        if args.pr_command == "push":
-            return cmd_pr_push(args)
-        if args.pr_command == "reconcile":
-            return cmd_pr_reconcile(args)
-        if args.pr_command == "sync":
-            return cmd_pr_sync(args)
-        if args.pr_command == "cleanup":
-            return cmd_pr_cleanup(args)
+        return cmd_pr(args)
     return 1
 
 

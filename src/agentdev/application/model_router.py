@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from agentdev.domain.llm_stacks import LlmProfileSpec
+from agentdev.domain.locks import is_lease_expired
 from agentdev.domain.models import TaskState, TierLevel
 from agentdev.domain.ports import LocalModelRuntimePort
 from agentdev.domain.runtime import (
@@ -20,10 +21,13 @@ from agentdev.domain.runtime import (
     RuntimeState,
 )
 from agentdev.domain.scheduling import AffinityCandidate, order_by_model_affinity
-from agentdev.infrastructure.db.models import GoalORM, TaskORM
+from agentdev.infrastructure.db.models import BranchLockORM, GoalORM, TaskORM
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
+from agentdev.infrastructure.git import build_branch_name
 from agentdev.infrastructure.llm.llama_server import LlamaServerClient
 from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
+
+from .worker_recovery import is_local_pid_alive
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,18 @@ def _effective_goal_tier(task: TaskORM) -> int:
     return int(task.current_tier)
 
 
+def _active_locked_branches(session: Session, now: datetime) -> set[tuple[int, str]]:
+    """Return active `(project_id, branch_name)` locks, ignoring expired/dead local PIDs."""
+    locked: set[tuple[int, str]] = set()
+    for row in session.scalars(select(BranchLockORM)).all():
+        if is_lease_expired(row.lease_expires_at, now):
+            continue
+        if is_local_pid_alive(row.hostname, row.pid) is False:
+            continue
+        locked.add((row.project_id, row.branch_name))
+    return locked
+
+
 def select_ready_goal_ids_with_affinity(
     session: Session,
     *,
@@ -55,6 +71,7 @@ def select_ready_goal_ids_with_affinity(
 ) -> list[int]:
     """Select up to `parallel_slots` distinct-project goals ordered by model affinity."""
     current_time = now or datetime.now(UTC)
+    locked_branches = _active_locked_branches(session, current_time)
     stmt = (
         select(GoalORM)
         .where(GoalORM.status.in_(("PLANNED", "READY", "RUNNING")))
@@ -63,6 +80,9 @@ def select_ready_goal_ids_with_affinity(
     goals = list(session.scalars(stmt).all())
     candidates: list[AffinityCandidate] = []
     for goal in goals:
+        branch = build_branch_name(goal.branch_group_slug, goal_id=goal.id)
+        if (goal.project_id, branch) in locked_branches:
+            continue
         ready_task = session.scalar(
             select(TaskORM)
             .where(

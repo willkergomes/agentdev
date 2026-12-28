@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.21.0` (Cloudflare AI Gateway Routing & Expanded LLM Presets)
+- **Version:** `0.22.0` (Branch & Worktree Lease Locks + Prompt Governance)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -24,6 +24,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - **`ADR-014`:** Embedded `LocalModelRuntimePort` (`external`/`managed`/`router`), declarative `BUILTIN_HARDWARE_PRESETS` (`CLI > ENV > Preset`), deterministic Vulkan/Windows VRAM cleanup, and anti-starvation Model-Affinity Batch Scheduling with sanitized cloud fallback.
 - **`ADR-015`:** 4-Workspace Streamlit IA (`Office`, `Work`, `Deliberate`, `Ops & Settings`), `3D (Demo)` isolated outside `@st.fragment`, unified `Deliberate -> Sessions` template switcher, detached local worker spawning (`spawn-*.log`), graceful `STOP` IPC, and PID-guarded `delete_worker_record`.
 - **`ADR-016`:** Pluggable `ToolchainRegistry`, `ProjectRuntimeEnv` (`0009_project_runtime_env`), and optional `[visual]` Playwright + OpenAI-compat multimodal Vision gate (`ui-audit` with Tier 0 fail-fast and mandatory non-local `sanitize_for_cloud()`).
+- **`ADR-017`:** Hybrid branch/worktree lease locks (`0010_branch_locks` SQLite WAL authoritative + best-effort `.locks/<slug>.lock.json` sidecar, finite TTL + dead-PID reclaim, live-PID manual unlock guard) and mandatory `.agents/prompts/wave-<NN>-<slug>.md` prompt archiving.
 
 ## Wave Checklist
 - [x] **Wave 0 (`v0.0.1`):** Bootstrap, `.gitignore`, `pyproject.toml`, `AGENTS.md`, `.agents/`, `docs/` Hot/Warm/Cold, GitHub Actions CI, Clean Architecture skeleton, CLI skeleton (`init`/`status`/`--version`), guardrail unit tests. Spec: [`000`](../specs/000-architecture-and-governance.md).
@@ -62,11 +63,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 19 (`v0.19.0`) — 4-Workspace UX Consolidation, Unified Sessions & Worker Lifecycle:** Consolidated Streamlit UI into 4 workspaces (`Office`, `Work`, `Deliberate`, `Ops & Settings`) with `3D (Demo)` isolated outside `@st.fragment`, unified `Persona Council` + `Playbook Studio` inside `Deliberate -> Sessions`, added `application/worker_lifecycle.py` (detached `spawn_local_worker`, `STOP` IPC `request_stop_worker`, PID-guarded `delete_worker_record`), `agentdev worker --stop / --delete`, and `Ops & Settings -> Workers` tab. Spec: [`019`](../specs/019-ux-consolidation-and-worker-lifecycle-spec.md).
 - [x] **Wave 20 (`v0.20.0`) — Visual UI Audit (`Playwright + VLM`), `ToolchainRegistry` & `ProjectRuntimeEnv`:** Pure `domain/visual_audit.py` + `VisualAuditPort`, Alembic `0009_project_runtime_env`, `agentdev project set-env`, `ToolchainRegistry` wired into `SingleWorkerRunner`, `invoke_vision_chat()` with cloud sanitization, `PlaywrightVisualAuditAdapter` (`[visual]` extra), `ui-audit` dispatch, and `ModelRouter` `requires_vision` routing. Spec: [`020`](../specs/020-visual-audit-and-toolchain-registry-spec.md).
 - [x] **Wave 21 (`v0.21.0`) — Cloudflare AI Gateway & Expanded LLM Presets:** Transparent per-provider Cloudflare AI Gateway routing (`gemini` text/vision, `groq`, `openrouter`, `openai`) + unified `/compat` BYOK endpoint (`cf-gateway://compat`), anti-SSRF `cf-aig-authorization` guard (`gateway.ai.cloudflare.com` only), Vision `extra_headers` forwarding, 3 new presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`, 6 total), zero DB migrations, and CLI/UI routing status observability. Spec: [`021`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
+- [x] **Wave 22 (`v0.22.0`) — Branch & Worktree Lease Locks + Prompt Governance:** Pure `domain/locks.py`, `BranchLockORM` + Alembic `0010_branch_locks`, hybrid `BranchLockService` (SQLite WAL + `.locks/<slug>.lock.json` sidecar), `SingleWorkerRunner` acquire/renew/release, `DeliveryLifecycleService` `LOCKED_BY_WORKER` guards & short push lease, affinity scheduler skip, `unlock_worker` lock cleanup, CLI (`agentdev pr locks/unlock` + `cmd_pr`), UI Active Branch & Worktree Locks table + guarded `Release Lock`, and `.agents/prompts/wave-21/22` archiving. Spec: [`022`](../specs/022-branch-worktree-locks-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
-- `mypy src` — passed (strict mode, 0 issues in 107 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 178 passed (`84.69%` coverage).
-- `python -m agentdev --version` — `agentdev 0.20.0`.
+- `mypy src` — passed (strict mode, 0 issues in 110 source files).
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 189 passed (`85.11%` coverage).
+- `python -m agentdev --version` — `agentdev 0.22.0`.

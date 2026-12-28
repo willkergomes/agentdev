@@ -25,8 +25,9 @@ Implementation role responsible for executing scoped 3-block prompts cleanly, sa
 3. Run `mypy src` (strict mode, zero issues).
 4. Run `pytest --cov=agentdev --cov-fail-under=80` (100% passing).
 5. Run fresh Alembic migration check when migrations are added/modified.
-6. Update `docs/SYNC_CONTEXT.md`.
-7. Create **1 atomic Conventional Commit in English** (never push unless explicitly requested).
+6. Archive the exact executed Delta-Spec Prompt to `.agents/prompts/wave-<NN>-<slug>.md`.
+7. Update `docs/SYNC_CONTEXT.md`.
+8. Create **1 atomic Conventional Commit in English** (never push unless explicitly requested).
 
 ## Report Format
 - **(a) Files:** Exact created and modified files.

@@ -169,10 +169,16 @@ def unlock_worker(
             return new_status, tuple(recovered)
 
     new_status, recovered_ids = run_with_sqlite_retry(_apply)
+    from .branch_locks import BranchLockService
+
+    locks_released = BranchLockService(session_factory).release_all_for_worker(
+        worker_id, force_live=force_kill
+    )
     action_label = "skipped (FAILED)" if task_action == "fail" else "re-queued (READY)"
     note = (
         f"Worker '{worker_id}' unlocked ({prev_status} -> {new_status}); "
-        f"pid_terminated={pid_terminated}; recovered {len(recovered_ids)} task(s) [{action_label}]."
+        f"pid_terminated={pid_terminated}; recovered {len(recovered_ids)} task(s) "
+        f"[{action_label}]; released {locks_released} lock(s)."
     )
     if logs_dir is not None:
         ExecutionLogger(logs_dir).log_worker(worker_id, f"[OPERATOR UNLOCK] {note}")

@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from agentdev.domain.models import TaskState
@@ -245,6 +255,34 @@ class ControlCommandORM(Base):
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class BranchLockORM(Base):
+    """Lease-based mutex preventing concurrent worktree/branch mutations."""
+
+    __tablename__ = "branch_locks"
+    __table_args__ = (
+        UniqueConstraint("project_id", "branch_name", name="uq_branch_locks_project_branch"),
+        Index("ix_branch_locks_expires", "lease_expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    branch_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    worktree_path: Mapped[str] = mapped_column(Text, nullable=False)
+    worker_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    owner_token: Mapped[str] = mapped_column(String(256), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(256), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    goal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="SET NULL"), nullable=True
+    )
+    reason: Mapped[str] = mapped_column(String(256), nullable=False, default="goal_run")
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # Re-export council ORM models so Base.metadata and Alembic discover them automatically.
 from .models_council import (  # noqa: E402
     CouncilMessageORM,
@@ -262,6 +300,7 @@ from .models_playbooks import (  # noqa: E402
 
 __all__ = [
     "AttemptORM",
+    "BranchLockORM",
     "ControlCommandORM",
     "CouncilMessageORM",
     "CouncilSessionORM",

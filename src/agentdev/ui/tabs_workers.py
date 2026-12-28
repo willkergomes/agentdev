@@ -5,20 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.application.branch_locks import BranchLockService
 from agentdev.application.worker_lifecycle import (
     delete_worker_record,
     request_stop_worker,
     spawn_local_worker,
 )
-from agentdev.application.worker_recovery import unlock_worker
+from agentdev.application.worker_recovery import is_local_pid_alive, unlock_worker
 from agentdev.domain.personas import list_persona_preset_ids
 from agentdev.domain.runtime import (
     DEFAULT_HARDWARE_PRESET,
     RuntimeMode,
     list_hardware_preset_ids,
 )
+from agentdev.infrastructure.db.models import ProjectORM
 from agentdev.ui.loading import button_disabled, ui_loading_guard
 from agentdev.ui.queries import WorkerSnapshot, load_workers
 
@@ -27,6 +30,61 @@ def _pid_state_label(w: WorkerSnapshot) -> str:
     if w.pid_alive is None:
         return f"REMOTE ({w.pid})"
     return f"ALIVE ({w.pid})" if w.pid_alive else f"DEAD ({w.pid})"
+
+
+def _render_branch_locks_section(
+    st: Any,
+    factory: sessionmaker[Session],
+    home_dir: Path,
+) -> None:
+    """Render Active Branch & Worktree Locks table with manual release controls."""
+    st.divider()
+    st.markdown("**Active Branch & Worktree Locks**")
+    lock_svc = BranchLockService(factory, worktrees_root=home_dir / "worktrees")
+    locks = lock_svc.list_active_locks()
+    if not locks:
+        st.info("No active branch or worktree locks.")
+        return
+    with factory() as session:
+        slug_map = {p.id: p.slug for p in session.scalars(select(ProjectORM)).all()}
+    lock_rows = []
+    for lk in locks:
+        alive = is_local_pid_alive(lk.hostname, lk.pid)
+        pid_state = "REMOTE" if alive is None else ("ALIVE" if alive else "DEAD")
+        lock_rows.append(
+            {
+                "lock_id": lk.lock_id,
+                "project": slug_map.get(lk.project_id, str(lk.project_id)),
+                "branch": lk.branch_name,
+                "worker_id": lk.worker_id,
+                "pid_state": f"{pid_state} ({lk.pid})",
+                "goal_id": lk.goal_id if lk.goal_id is not None else "-",
+                "expires_at": lk.lease_expires_at.strftime("%Y-%m-%d %H:%M:%S"),
+                "reason": lk.reason,
+            }
+        )
+    st.dataframe(lock_rows, use_container_width=True, hide_index=True)
+    for lk in locks:
+        if lk.lock_id is None:
+            continue
+        slug = slug_map.get(lk.project_id, str(lk.project_id))
+        with st.container(border=True):
+            c_info, c_chk, c_btn = st.columns([3, 1, 1])
+            c_info.markdown(
+                f"**Lock #{lk.lock_id}** · `{slug}` · `{lk.branch_name}` · "
+                f"worker `{lk.worker_id}` · pid `{lk.pid}` · reason `{lk.reason}`"
+            )
+            force_live = bool(c_chk.checkbox("Force break live PID", key=f"bl_force_{lk.lock_id}"))
+            if c_btn.button(
+                "Release Lock", key=f"bl_rel_{lk.lock_id}", disabled=button_disabled(st)
+            ):
+                with ui_loading_guard(st, f"Releasing lock #{lk.lock_id}..."):
+                    rel = lock_svc.force_release_by_id(lk.lock_id, force_live=force_live)
+                if rel.released:
+                    st.session_state["workers_mgr_feedback"] = rel.detail
+                    st.rerun()
+                else:
+                    st.error(rel.detail)
 
 
 def render_workers_manager_tab(
@@ -84,6 +142,7 @@ def render_workers_manager_tab(
         workers = load_workers(session)
     if not workers:
         st.info("No workers registered yet. Spawn a local worker above.")
+        _render_branch_locks_section(st, factory, home_dir)
         return
 
     rows = [
@@ -159,3 +218,5 @@ def render_workers_manager_tab(
                     )
                 st.session_state["workers_mgr_feedback"] = unlock_res.note
                 st.rerun()
+
+    _render_branch_locks_section(st, factory, home_dir)
