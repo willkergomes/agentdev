@@ -299,3 +299,91 @@ def test_render_llm_profiles_tab_smoke(tmp_path: Path, monkeypatch: pytest.Monke
     finally:
         engine.dispose()
 
+
+def test_render_llm_profiles_tab_form_local_runtime_fields(tmp_path: Path) -> None:
+    from agentdev.infrastructure.db import create_session_factory, init_database
+    from agentdev.ui.tabs_llm import render_llm_profiles_tab
+
+    class _FormCtx(_FakeCtx):
+        def text_input(self, label: str, **kwargs: object) -> str:
+            return self._st.text_input(label, **kwargs)
+
+        def number_input(self, label: str, value: int = 0, **kwargs: object) -> int:
+            return self._st._nums.get(label, value)  # type: ignore[attr-defined,no-any-return]
+
+        def form_submit_button(self, label: str, **kwargs: object) -> bool:
+            return label == "Save Profile"
+
+    class _FormSt(_FakeSt):
+        def __init__(self) -> None:
+            super().__init__()
+            self._texts = {
+                "Profile ID": "vlm-local-custom",
+                "Model ID (free text)": "qwen2.5-vl-3b",
+                "API Key Env Var Name": "",
+                "Base URL (optional override)": "http://127.0.0.1:8080/v1",
+                "Local GGUF Model Path (optional)": "models/qwen-vl.gguf",
+                "Vision mmproj Path (optional)": "models/mmproj.gguf",
+                "Draft Model Path (optional)": "models/draft.gguf",
+            }
+            self._nums: dict[str, int | float] = {
+                "Context Window": 8192,
+                "RPM Limit (0=none)": 0,
+                "RPD Limit (0=none)": 0,
+                "Priority": 10,
+                "VRAM Estimate (MB)": 4300,
+                "Default Temperature": 0.2,
+            }
+
+        def expander(self, label: str, **kwargs: object) -> _FakeCtx:
+            return _FormCtx(self)
+
+        def form(self, key: str, **kwargs: object) -> _FakeCtx:
+            return _FormCtx(self)
+
+        def columns(self, spec: object) -> list[_FakeCtx]:
+            count = spec if isinstance(spec, int) else len(spec)  # type: ignore[arg-type]
+            return [_FormCtx(self) for _ in range(count)]
+
+        def selectbox(self, label: str, options: list[object], **kwargs: object) -> object:
+            if label == "Tier":
+                return 1
+            if label == "Provider":
+                return "llama_server"
+            return super().selectbox(label, options, **kwargs)
+
+        def text_input(self, label: str, **kwargs: object) -> str:
+            return self._texts.get(label, "")
+
+        def checkbox(self, label: str, value: bool = False, **kwargs: object) -> bool:
+            if label == "Requires Vision (VLM)":
+                return True
+            return value
+
+        def form_submit_button(self, label: str, **kwargs: object) -> bool:
+            return label == "Save Profile"
+
+    LlmProfileCache.invalidate()
+    engine = init_database(tmp_path / "ui_form.db")
+    try:
+        factory = create_session_factory(engine)
+        st = _FormSt()
+        render_llm_profiles_tab(st, factory)
+        with factory() as session:
+            saved = [
+                p
+                for p in LlmProfileCache.get_profiles(session)
+                if p.profile_id == "vlm-local-custom"
+            ]
+        assert len(saved) == 1
+        prof = saved[0]
+        assert prof.vram_estimate_mb == 4300
+        assert prof.requires_vision is True
+        assert prof.default_temperature == 0.2
+        assert prof.local_runtime is not None
+        assert prof.local_runtime.model_path == "models/qwen-vl.gguf"
+        assert prof.local_runtime.mmproj_path == "models/mmproj.gguf"
+        assert prof.local_runtime.draft_model_path == "models/draft.gguf"
+    finally:
+        engine.dispose()
+

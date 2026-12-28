@@ -55,11 +55,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 17 (`v0.17.0`) — Free-Chat Playbook Orchestration & Hybrid 3D Demo Virtual Office:** `PlaybookOrchestrationMode` (`structured` | `free_chat`), `@mention`/affinity/anti-monologue speaker selector, `playbook_orchestration.py`, CLI `--orchestration`/`--max-turns`, `Playbook Studio` dialogue feed, and game-grade Hybrid `Virtual Office 3D (Demo)` (`office_3d.py` + `ui/assets/office_3d.html`, Three.js WebGL + automatic offline 3D Canvas fallback, `2D / 3D Demo` toggle + standalone `UIPluginPage`). Spec: [`017`](../specs/017-free-chat-orchestration-and-3d-demo-office-spec.md).
 - [x] **Wave 18A (`v0.18.0` Spec & ADR):** Created executable [`specs/018-model-lifecycle-and-affinity-scheduler-spec.md`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md), recorded `ADR-014`, re-sequenced `v1.0.0` to `Wave 19`.
 - [x] **Wave 18B (`v0.18.0`) — Local Model Lifecycle, Hardware Presets (`gpu-6gb`) & Model-Affinity Scheduler:** Pure `domain/runtime.py` & `domain/scheduling.py`, Alembic `0008_model_runtime_and_task_affinity`, `ExternalLlamaAdapter` / `SubprocessLlamaLifecycleManager` / `LlamaRouterAdapter`, `ModelRouter` with sanitized Tier 2 fallback, `worker`/`llm` CLI flags, and hardware preset summary in `LLM Tiers & Providers` UI. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
+- [x] **Wave 18C (`v0.18.0`) — `ModelRouter` Wiring, Task Affinity, GPU Sidebar Telemetry & User Guide:** Task-level affinity scheduling (`select_next_ready_task_with_affinity`, `resolve_task_profile`) and `ModelRouter.acquire_client()` wired into `SingleWorkerRunner` & `WorkerDaemon`, extended `SidebarLlmTelemetry` (`runtime_state`, `resident_profile_id`, `hw_preset_id`, `vram_used_mb`/`vram_budget_mb`, `swaps_avoided`), local runtime fields in `llm_profile_form`, and [`docs/USER_GUIDE.md`](USER_GUIDE.md) updated to `v0.18.0`. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
 - [ ] **Wave 19 (`v1.0.0`) — Public Stability & Multi-Language Validation:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
 - `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 100 source files).
-- `pytest --cov=agentdev --cov-fail-under=80` — 160 passed (`83.34%` coverage).
+- `pytest --cov=agentdev --cov-fail-under=80` — 164 passed (`83.76%` coverage).
 - `python -m agentdev --version` — `agentdev 0.18.0`.

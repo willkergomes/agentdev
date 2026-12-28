@@ -18,12 +18,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from agentdev.application.control import ControlCommandService
 from agentdev.application.delivery import DeliveryLifecycleService
-from agentdev.application.model_router import select_ready_goal_ids_with_affinity
+from agentdev.application.model_router import ModelRouter, select_ready_goal_ids_with_affinity
 from agentdev.application.playbook_report import execute_playbook_control_command
 from agentdev.application.runner import SingleWorkerRunner
 from agentdev.domain.models import TaskState
 from agentdev.domain.ports import LocalModelRuntimePort
-from agentdev.domain.runtime import DEFAULT_HARDWARE_PRESET, RuntimeMode, RuntimeState
+from agentdev.domain.runtime import (
+    DEFAULT_HARDWARE_PRESET,
+    RuntimeMode,
+    RuntimeState,
+    resolve_runtime_settings,
+)
 from agentdev.infrastructure.db.engine import is_sqlite_lock_error, run_with_sqlite_retry
 from agentdev.infrastructure.db.models import ControlCommandORM, TaskORM, WorkerORM
 from agentdev.infrastructure.git import GhCliPullRequestAdapter
@@ -133,33 +138,19 @@ class WorkerDaemon:
             with self._session_factory() as session:
                 worker = session.get(WorkerORM, self._config.worker_id)
                 if worker is None:
-                    worker = WorkerORM(
-                        worker_id=self._config.worker_id,
-                        hostname=self._hostname,
-                        pid=self._pid,
-                        status=status,
-                        role_id=self._config.role_id,
-                        persona_slug=self._config.persona_slug,
-                        active_model_profile_id=active_profile,
-                        runtime_state=rt_state,
-                        parallel_slots=self._config.parallel_slots,
-                        cooldown_seconds=int(self._config.cooldown_seconds),
-                        last_heartbeat_at=now,
-                        llm_local_healthy=llm_healthy,
-                    )
+                    worker = WorkerORM(worker_id=self._config.worker_id)
                     session.add(worker)
-                else:
-                    worker.hostname = self._hostname
-                    worker.pid = self._pid
-                    worker.status = status
-                    worker.role_id = self._config.role_id
-                    worker.persona_slug = self._config.persona_slug
-                    worker.active_model_profile_id = active_profile
-                    worker.runtime_state = rt_state
-                    worker.parallel_slots = self._config.parallel_slots
-                    worker.cooldown_seconds = int(self._config.cooldown_seconds)
-                    worker.last_heartbeat_at = now
-                    worker.llm_local_healthy = llm_healthy
+                worker.hostname = self._hostname
+                worker.pid = self._pid
+                worker.status = status
+                worker.role_id = self._config.role_id
+                worker.persona_slug = self._config.persona_slug
+                worker.active_model_profile_id = active_profile
+                worker.runtime_state = rt_state
+                worker.parallel_slots = self._config.parallel_slots
+                worker.cooldown_seconds = int(self._config.cooldown_seconds)
+                worker.last_heartbeat_at = now
+                worker.llm_local_healthy = llm_healthy
                 session.commit()
 
         run_with_sqlite_retry(_write)
@@ -276,6 +267,19 @@ class WorkerDaemon:
 
     def _run_one_goal(self, goal_id: int, *, dry_run: bool) -> None:
         self._log(f"Running goal #{goal_id}")
+        model_router: ModelRouter | None = None
+        if self._runtime is not None:
+            rt_settings = resolve_runtime_settings(
+                runtime_mode=self._config.runtime_mode,
+                hw_preset=self._config.hw_preset,
+                max_batch=self._config.max_batch_per_model,
+                starvation_min=self._config.starvation_minutes,
+            )
+            model_router = ModelRouter(
+                self._runtime,
+                rt_settings,
+                ledger_path=self._worktrees_root.parent / "quota_ledger.db",
+            )
         runner = SingleWorkerRunner(
             self._session_factory,
             worktrees_root=self._worktrees_root,
@@ -286,6 +290,9 @@ class WorkerDaemon:
             logger=self._logger,
             worker_id=self._config.worker_id,
             cooldown_seconds=self._config.cooldown_seconds,
+            model_router=model_router,
+            max_batch_per_model=self._config.max_batch_per_model,
+            starvation_minutes=self._config.starvation_minutes,
         )
         summary = runner.run_goal(goal_id, dry_run=dry_run)
         self._log(

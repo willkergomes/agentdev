@@ -29,6 +29,11 @@ from agentdev.infrastructure.toolchains import (
     detect_project_venv_python,
 )
 
+from .model_router import (
+    ModelRouter,
+    resolve_attempt_llm_client,
+    select_next_ready_task_with_affinity,
+)
 from .reflection_runner import (
     build_escalation_llm_client,
     build_retry_llm_client,
@@ -58,16 +63,6 @@ class GoalRunSummary:
     stop_reason: str | None
 
 
-def _next_ready_task(session: Session, goal_id: int) -> TaskORM | None:
-    stmt = (
-        select(TaskORM)
-        .where(TaskORM.goal_id == goal_id, TaskORM.state == TaskState.READY.value)
-        .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
-        .limit(1)
-    )
-    return session.scalar(stmt)
-
-
 class SingleWorkerRunner:
     """Autonomous single-worker goal runner with reflection, AST split, retries, and logs."""
 
@@ -84,6 +79,9 @@ class SingleWorkerRunner:
         logger: ExecutionLogger | None = None,
         worker_id: str | None = None,
         cooldown_seconds: float = 0.0,
+        model_router: ModelRouter | None = None,
+        max_batch_per_model: int = 10,
+        starvation_minutes: int = 30,
     ) -> None:
         self._session_factory = session_factory
         self._worktrees = GitWorktreeAdapter(worktrees_root)
@@ -98,6 +96,31 @@ class SingleWorkerRunner:
         )
         self._worker_id = worker_id
         self._cooldown_seconds = max(0.0, cooldown_seconds)
+        self._model_router = model_router
+        self._max_batch_per_model = max(1, max_batch_per_model)
+        self._starvation_minutes = max(1, starvation_minutes)
+
+    def _next_task(
+        self,
+        session: Session,
+        goal_id: int,
+        *,
+        last_profile_id: str | None,
+        consecutive_same_profile: int,
+    ) -> TaskORM | None:
+        resident = (
+            self._model_router.runtime_manager.current_profile_id()
+            if self._model_router is not None
+            else None
+        ) or last_profile_id
+        return select_next_ready_task_with_affinity(
+            session,
+            goal_id,
+            resident_profile_id=resident,
+            consecutive_same_profile=consecutive_same_profile,
+            max_batch=self._max_batch_per_model,
+            starvation_minutes=self._starvation_minutes,
+        )
 
     def _log_task(self, task_id: int, message: str, *, level: str = "INFO") -> None:
         if self._logger is not None:
@@ -163,9 +186,16 @@ class SingleWorkerRunner:
             consecutive_failures = 0
             stop_reason: str | None = None
             task_rows: list[dict[str, Any]] = []
+            last_profile_id: str | None = None
+            consecutive_same_profile = 0
 
             while True:
-                task = _next_ready_task(session, goal.id)
+                task = self._next_task(
+                    session,
+                    goal.id,
+                    last_profile_id=last_profile_id,
+                    consecutive_same_profile=consecutive_same_profile,
+                )
                 if task is None:
                     break
                 if executed_count >= max_tasks:
@@ -175,6 +205,8 @@ class SingleWorkerRunner:
                 if elapsed_min >= max_minutes:
                     stop_reason = f"Reached max_wall_minutes limit ({max_minutes}m)."
                     break
+                if executed_count > 0 and self._cooldown_seconds > 0:
+                    time.sleep(self._cooldown_seconds)
 
                 t_type = task.task_type.strip().lower()
                 skip_task, scope_msg = handle_oversized_scope(
@@ -215,26 +247,42 @@ class SingleWorkerRunner:
 
                 ledger_path = self._worktrees._worktrees_root.parent / "quota_ledger.db"
                 for attempt_no in range(1, max_attempts + 1):
-                    base_llm = (
-                        build_escalation_llm_client(
-                            TierLevel(task.current_tier),
-                            self._llm,
-                            session=session,
-                            ledger_path=ledger_path,
+                    routed_client, routed_tier, warn_msg = resolve_attempt_llm_client(
+                        self._model_router,
+                        session,
+                        task=task,
+                        goal=goal,
+                        project_max_tier=project.max_tier_allowed,
+                    )
+                    if warn_msg:
+                        self._log_task(task.id, warn_msg, level="WARNING")
+                    try:
+                        base_llm = routed_client or (
+                            build_escalation_llm_client(
+                                TierLevel(task.current_tier),
+                                self._llm,
+                                session=session,
+                                ledger_path=ledger_path,
+                            )
+                            or self._llm
                         )
-                        or self._llm
-                    )
-                    active_llm = build_retry_llm_client(base_llm, attempt_no)
-                    t0 = time.monotonic()
-                    outcome, tier, strategy = _execute_task(
-                        toolchain,
-                        worktree,
-                        task,
-                        active_llm,
-                        dry_run=dry_run,
-                        retry_feedback=retry_feedback,
-                    )
-                    duration_ms = int((time.monotonic() - t0) * 1000)
+                        active_llm = build_retry_llm_client(base_llm, attempt_no)
+                        t0 = time.monotonic()
+                        outcome, tier, strategy = _execute_task(
+                            toolchain,
+                            worktree,
+                            task,
+                            active_llm,
+                            dry_run=dry_run,
+                            retry_feedback=retry_feedback,
+                        )
+                        if routed_tier is not None:
+                            tier = routed_tier
+                        duration_ms = int((time.monotonic() - t0) * 1000)
+                    finally:
+                        close_fn = getattr(routed_client, "close", None)
+                        if callable(close_fn):
+                            close_fn()
                     diff_unified, diff_lines = capture_worktree_diff(worktree)
 
                     will_retry = not outcome.ok and attempt_no < max_attempts
@@ -322,14 +370,19 @@ class SingleWorkerRunner:
                 )
                 session.commit()
 
+                used_profile = task.affinity_profile_id or goal.affinity_profile_id
+                if used_profile and t_type not in ("lint-fix", "context"):
+                    if used_profile == last_profile_id:
+                        consecutive_same_profile += 1
+                    else:
+                        last_profile_id = used_profile
+                        consecutive_same_profile = 1
+
                 if consecutive_failures >= self._limits.max_consecutive_failures:
                     stop_reason = (
                         f"Circuit breaker tripped ({consecutive_failures} consecutive failures)."
                     )
                     break
-
-                if self._cooldown_seconds > 0 and _next_ready_task(session, goal.id) is not None:
-                    time.sleep(self._cooldown_seconds)
 
             pushed = False
             pr_url: str | None = None

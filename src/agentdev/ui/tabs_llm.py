@@ -15,6 +15,7 @@ from agentdev.domain.llm_stacks import (
 from agentdev.domain.models import TierLevel
 from agentdev.domain.runtime import (
     DEFAULT_HARDWARE_PRESET,
+    LocalRuntimeSpec,
     get_hardware_preset,
     list_hardware_preset_ids,
 )
@@ -188,10 +189,41 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
         rpm = int(e2.number_input("RPM Limit (0=none)", min_value=0, value=0, step=1))
         rpd = int(e3.number_input("RPD Limit (0=none)", min_value=0, value=0, step=10))
         priority = int(e4.number_input("Priority", min_value=0, value=10, step=5))
+
+        f1, f2, f3 = st.columns(3)
+        vram_estimate_mb = int(
+            f1.number_input("VRAM Estimate (MB)", min_value=0, value=0, step=128)
+        )
+        default_temperature = float(
+            f2.number_input(
+                "Default Temperature", min_value=0.0, max_value=2.0, value=0.1, step=0.05
+            )
+        )
+        requires_vision = f3.checkbox("Requires Vision (VLM)", value=False)
+
+        g1, g2, g3 = st.columns(3)
+        model_path = g1.text_input(
+            "Local GGUF Model Path (optional)", placeholder="models/qwen2.5-coder.gguf"
+        )
+        mmproj_path = g2.text_input(
+            "Vision mmproj Path (optional)", placeholder="models/mmproj.gguf"
+        )
+        draft_model_path = g3.text_input(
+            "Draft Model Path (optional)", placeholder="models/draft.gguf"
+        )
         enabled = st.checkbox("Enabled", value=True)
 
         if st.form_submit_button("Save Profile", type="primary", disabled=button_disabled(st)):
             try:
+                rt_spec = (
+                    LocalRuntimeSpec(
+                        model_path=model_path.strip(),
+                        mmproj_path=mmproj_path.strip(),
+                        draft_model_path=draft_model_path.strip(),
+                    )
+                    if (model_path.strip() or mmproj_path.strip() or draft_model_path.strip())
+                    else None
+                )
                 spec = LlmProfileSpec(
                     profile_id=profile_id.strip(),
                     tier=TierLevel(tier),
@@ -204,6 +236,10 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
                     rpd_limit=rpd,
                     priority=priority,
                     enabled=enabled,
+                    requires_vision=bool(requires_vision),
+                    vram_estimate_mb=vram_estimate_mb,
+                    default_temperature=default_temperature,
+                    local_runtime=rt_spec,
                 )
             except ValueError as exc:
                 st.error(str(exc))

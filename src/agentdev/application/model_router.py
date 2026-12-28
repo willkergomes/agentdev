@@ -21,6 +21,7 @@ from agentdev.domain.runtime import (
 )
 from agentdev.domain.scheduling import AffinityCandidate, order_by_model_affinity
 from agentdev.infrastructure.db.models import GoalORM, TaskORM
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
 from agentdev.infrastructure.llm.llama_server import LlamaServerClient
 from agentdev.infrastructure.llm.provider_factory import build_gateway_for_tier
 
@@ -108,6 +109,105 @@ def select_ready_goal_ids_with_affinity(
     return selected
 
 
+def select_next_ready_task_with_affinity(
+    session: Session,
+    goal_id: int,
+    *,
+    resident_profile_id: str | None = None,
+    consecutive_same_profile: int = 0,
+    max_batch: int = DEFAULT_MAX_BATCH_PER_MODEL,
+    starvation_minutes: int = DEFAULT_STARVATION_MINUTES,
+    now: datetime | None = None,
+) -> TaskORM | None:
+    """Select the next `READY` task for `goal_id` using model-affinity batching."""
+    ready_tasks = list(
+        session.scalars(
+            select(TaskORM)
+            .where(TaskORM.goal_id == goal_id, TaskORM.state == TaskState.READY.value)
+            .order_by(TaskORM.priority.asc(), TaskORM.created_at.asc(), TaskORM.id.asc())
+        ).all()
+    )
+    if not ready_tasks:
+        return None
+    goal = session.get(GoalORM, goal_id)
+    goal_affinity = goal.affinity_profile_id if goal is not None else None
+    current_time = now or datetime.now(UTC)
+    tasks_by_id: dict[int, TaskORM] = {}
+    candidates: list[AffinityCandidate] = []
+    for task in ready_tasks:
+        tasks_by_id[task.id] = task
+        created = task.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        age_min = max(0.0, (current_time - created).total_seconds() / 60.0)
+        candidates.append(
+            AffinityCandidate(
+                item_id=task.id,
+                project_id=task.project_id,
+                effective_tier=int(task.current_tier),
+                affinity_profile_id=task.affinity_profile_id or goal_affinity,
+                priority=int(task.priority),
+                age_minutes=age_min,
+            )
+        )
+    ordered = order_by_model_affinity(
+        candidates,
+        resident_profile_id=resident_profile_id,
+        consecutive_same_profile=consecutive_same_profile,
+        max_batch=max_batch,
+        starvation_minutes=starvation_minutes,
+    )
+    return tasks_by_id[ordered[0].item_id]
+
+
+def resolve_task_profile(
+    session: Session,
+    task: TaskORM,
+    goal: GoalORM,
+) -> LlmProfileSpec | None:
+    """Look up `task.affinity_profile_id or goal.affinity_profile_id` in cached profiles."""
+    profile_id = (task.affinity_profile_id or goal.affinity_profile_id or "").strip()
+    if not profile_id:
+        return None
+    for spec in LlmProfileCache.get_profiles(session):
+        if spec.profile_id == profile_id and spec.enabled:
+            return spec
+    return None
+
+
+def resolve_attempt_llm_client(
+    model_router: ModelRouter | None,
+    session: Session,
+    *,
+    task: TaskORM,
+    goal: GoalORM,
+    project_max_tier: int,
+) -> tuple[LlamaServerClient | None, int | None, str | None]:
+    """Acquire a routed LLM client for a non-Tier0 task when a profile resolves."""
+    t_type = task.task_type.strip().lower()
+    if model_router is None or t_type in ("lint-fix", "context"):
+        return None, None, None
+    profile = resolve_task_profile(session, task, goal)
+    if profile is None:
+        return None, None, None
+    decision = model_router.acquire_client(
+        session,
+        profile,
+        project_max_tier=project_max_tier,
+        requires_vision=profile.requires_vision,
+        estimated_context_tokens=max(0, task.line_count * 12),
+    )
+    if not decision.ok or decision.client is None:
+        return None, None, None
+    warn = (
+        f"ModelRouter fallback to {decision.profile_id} "
+        f"(tier {int(decision.tier)}): {decision.reason}"
+        if decision.fallback_used
+        else None
+    )
+    return decision.client, int(decision.tier), warn
+
+
 class ModelRouter:
     """Checks VRAM, vision (`mmproj`), and context budget; falls back to sanitized Tier 2."""
 
@@ -123,6 +223,11 @@ class ModelRouter:
         self._settings = settings
         self._ledger_path = ledger_path
         self._env = env
+
+    @property
+    def runtime_manager(self) -> LocalModelRuntimePort:
+        """Return the underlying local model runtime manager."""
+        return self._runtime
 
     def _fallback_to_cloud(
         self,

@@ -98,7 +98,10 @@ def _render_llm_telemetry(st: Any, factory: sessionmaker[Session]) -> None:
             f"Model: `{tel.model}` · n_ctx: `{tel.n_ctx}`  \n"
             f"Slots: `{tel.busy_slots}/{tel.total_slots}` · Speed: `{tps_str}`  \n"
             f"KV cache: `{tel.live_kv_cache_tokens:,}` live · "
-            f"`{tel.total_cached_tokens_db:,}` total hits"
+            f"`{tel.total_cached_tokens_db:,}` total hits  \n"
+            f"Runtime: {tel.runtime_state} · Preset: {tel.hw_preset_id} · "
+            f"VRAM: {tel.vram_used_mb}/{tel.vram_budget_mb} MB · "
+            f"Swaps avoided: {tel.swaps_avoided}"
         )
 
 

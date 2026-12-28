@@ -1,6 +1,6 @@
-# agentdev User Guide (`v0.17.0`)
+# agentdev User Guide (`v0.18.0`)
 
-Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the 6-workspace Streamlit Control Plane (including the Hybrid 3D Demo Virtual Office), and overnight troubleshooting.
+Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the 6-workspace Streamlit Control Plane (including the Hybrid 3D Demo Virtual Office), and overnight troubleshooting.
 
 ---
 
@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph State["Centralized Runtime State (~/.agentdev/)"]
-        DB[("state.db (SQLite WAL + Alembic 0001-0007)")]
+        DB[("state.db (SQLite WAL + Alembic 0001-0008)")]
         LOGS["logs/ (worker-*.log, task-*.log, playbook-*.jsonl)"]
         WTS["worktrees/ (isolated per goal_id)"]
         GSK["skills/ (global read-only SKILL.md)"]
@@ -144,6 +144,7 @@ agentdev goal list --project my-app
 # Run once or start a background worker (auto-assigns cosmic ID when --worker-id is omitted)
 agentdev run-once --goal 1
 agentdev worker --role developer --parallel 1 --cooldown 20 --window 22-6 --console-log --log-level INFO
+agentdev worker --runtime-mode managed --hw-preset gpu-6gb --max-batch 10 --starvation-min 30
 agentdev worker --unlock dev-europa --skip-task
 
 # Redacted live logs
@@ -159,7 +160,7 @@ agentdev pr reconcile
 agentdev pr cleanup 7
 ```
 
-### 3.3 Configurable LLM Tier Stacks (`agentdev llm`, `v0.13.0`)
+### 3.3 Configurable LLM Tier Stacks & Local Runtime (`agentdev llm`, `v0.13.0`–`v0.18.0`)
 ```powershell
 agentdev llm presets
 agentdev llm apply-preset gemini-efficiency
@@ -167,6 +168,12 @@ agentdev llm list --tier 2
 agentdev llm add custom-t2 --tier 2 --provider openai_compat --model my-model --api-key-env MY_API_KEY
 agentdev llm check       # prints NO_KEY_NEEDED / SET / MISSING_KEY (never raw secrets)
 agentdev llm remove custom-t2
+
+# Hardware presets & local runtime control (v0.18.0)
+agentdev llm hw-presets
+agentdev llm runtime status --hw-preset gpu-6gb
+agentdev llm runtime load local-llama --runtime-mode managed --hw-preset gpu-6gb
+agentdev llm runtime unload --runtime-mode managed
 ```
 
 ### 3.4 Worker Roles, Portable `SKILL.md` & Advisor (`agentdev persona`, `v0.14.0`)
@@ -279,6 +286,13 @@ sequenceDiagram
 | `AGENTDEV_UI_REFRESH_SECONDS` | `10` | Default auto-refresh interval for active read views (`0` disables). |
 | `AGENTDEV_DB_URL` | *(derived)* | Optional SQLAlchemy/Alembic database URL override. |
 | `AGENTDEV_USE_FIM` | `0` | Set to `1` to enable optional `llama-server` `/infill` for `docstrings` (transparent fallback to `chat()`). |
+| `AGENTDEV_RUNTIME_MODE` | `external` | Local runtime mode: `external`, `managed` (subprocess lifecycle), or `router` (`llama-server --models-max 1`). |
+| `AGENTDEV_HW_PRESET` | `gpu-6gb` | Hardware preset (`gpu-6gb`, `gpu-8gb`, `gpu-12gb`, `gpu-24gb`, `workstation-48gb`, `cpu-only`). |
+| `AGENTDEV_VRAM_MB` | *(preset)* | Override usable local VRAM budget in MB. |
+| `AGENTDEV_VRAM_SETTLE_SECONDS` | *(preset)* | Delay after stopping a local subprocess before spawning the next model. |
+| `AGENTDEV_LLAMA_BIN` | `llama-server` | Path to the `llama-server` executable when `--runtime-mode managed`. |
+| `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` | Maximum consecutive same-profile tasks before rotating to waiting models. |
+| `AGENTDEV_STARVATION_MINUTES` | `30` | Age threshold (minutes) giving queued tasks an anti-starvation priority boost. |
 | `AGENTDEV_GITHUB_PAT` | *(unset)* | Optional GitHub PAT for REST API PR/Issue fallback. |
 | `GEMINI_API_KEY` | *(unset)* | API key env var referenced by `gemini-*` presets in `llm_profiles`. |
 | `OPENROUTER_API_KEY` | *(unset)* | API key env var referenced by `openrouter-t2-free`. |
@@ -287,7 +301,55 @@ sequenceDiagram
 
 ---
 
-## 5. Autonomous Playbook Simulation Room (`structured` vs `free_chat`)
+## 5. Local Model Lifecycle, Hardware Presets & Model-Affinity Scheduling (`v0.18.0`)
+
+Single-GPU workstations (e.g., 6 GB VRAM via Vulkan/Windows) and multi-GPU servers share one declarative configuration surface. `agentdev worker` embeds `LocalModelRuntimePort` directly (no extra microservice), resolving options with strict **`CLI flag > Environment Variable > Hardware Preset default`** precedence.
+
+### 5.1 Built-In Hardware Presets
+
+| Preset ID | Display Name | Usable VRAM | Settle (s) | Max Resident | Parallel | KV Cache | GPU Layers | Rec. Max Ctx |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gpu-6gb` *(default)* | GPU 6 GB (Single Resident) | `5600 MB` | `1.5` | `1` | `1` | `q8_0` | `99` | `16384` |
+| `gpu-8gb` | Desktop GPU 8 GB | `7200 MB` | `1.0` | `1` | `1` | `q8_0` | `99` | `16384` |
+| `gpu-12gb` | Enthusiast GPU 12 GB | `11000 MB` | `0.8` | `1` | `2` | `q8_0` | `99` | `32768` |
+| `gpu-24gb` | Pro GPU 24 GB | `22000 MB` | `0.5` | `2` | `2` | `f16` | `99` | `32768` |
+| `workstation-48gb` | Workstation 48 GB+ | `44000 MB` | `0.3` | `3` | `4` | `f16` | `99` | `65536` |
+| `cpu-only` | CPU-Only Host | `0 MB` | `0.0` | `1` | `1` | `q8_0` | `0` | `8192` |
+
+### 5.2 Precedence Chain (`CLI > ENV > Preset`) & Runtime Modes
+
+| Setting | CLI Flag (`agentdev worker`) | Env Var | Fallback |
+| --- | --- | --- | --- |
+| Runtime mode | `--runtime-mode` | `AGENTDEV_RUNTIME_MODE` | `external` |
+| Hardware preset | `--hw-preset` | `AGENTDEV_HW_PRESET` | `gpu-6gb` |
+| Usable VRAM (MB) | `--vram-mb` | `AGENTDEV_VRAM_MB` | `preset.usable_vram_mb` |
+| Settle delay (s) | `--vram-settle-sec` | `AGENTDEV_VRAM_SETTLE_SECONDS` | `preset.vram_settle_seconds` |
+| `llama-server` binary | `--llama-bin` | `AGENTDEV_LLAMA_BIN` | `llama-server` |
+| Max batch / model | `--max-batch` | `AGENTDEV_MAX_BATCH_PER_MODEL` | `10` |
+| Starvation threshold | `--starvation-min` | `AGENTDEV_STARVATION_MINUTES` | `30` |
+
+- **`external` *(default)*:** Passive health checks against a user-managed `llama-server` (100% backward compatible).
+- **`managed`:** Acquires `~/.agentdev/runtime/gpu.lock` + `llama.pid`, cleanly terminates any active process (`DRAINING -> STOPPING -> SETTLING` for `vram_settle_seconds`), spawns the next GGUF model (including `--mmproj` and `-md` draft paths), polls `/health` (`503 -> 200`), and inspects stderr for OOM markers.
+- **`router`:** Drives `llama-server --models-max 1` via `GET /models`, `POST /models/unload`, and `POST /models/load`.
+
+### 5.3 Model-Affinity Batch Scheduling & Sanitized Cloud Fallback
+
+```mermaid
+flowchart TB
+    Q["Ready Tasks / Goals"] --> SCH["Affinity Scheduler (domain/scheduling.py)"]
+    SCH -->|"Tier 0 (+10,000)"| T0["Run deterministic lint-fix / context first (0 VRAM)"]
+    SCH -->|"Resident model (+5,000, up to --max-batch)"| MR["ModelRouter.acquire_client()"]
+    SCH -->|"Aged >= --starvation-min (+500) or batch rotated"| MR
+    MR --> CHK{"VRAM <= budget, mmproj OK, ctx <= 85%, health OK?"}
+    CHK -->|"Yes"| LOC["Load / Reuse Local LlamaServerClient (Tier 1)"]
+    CHK -->|"No (OOM / VRAM / Vision / Ctx)"| GATE{"project.max_tier_allowed >= 2?"}
+    GATE -->|"Yes"| CLD["CodeAndEnvRedactor + InputGuard -> Tier 2 GatewayLlmAdapter"]
+    GATE -->|"No"| BLK["Stay local or BLOCKED_HUMAN (zero secret leak)"]
+```
+
+---
+
+## 6. Autonomous Playbook Simulation Room (`structured` vs `free_chat`)
 
 ```mermaid
 flowchart TB
@@ -303,7 +365,7 @@ flowchart TB
 
 ---
 
-## 6. Streamlit Control Plane (`agentdev ui`) — 6-Workspace Guide
+## 7. Streamlit Control Plane (`agentdev ui`) — 6-Workspace Guide
 
 Install the optional UI extra and launch:
 
@@ -315,7 +377,7 @@ agentdev ui --port 8501 --refresh 10
 ### Sidebar & Global Controls
 - **Live Auto-Refresh:** Toggles active-page `@st.fragment` refresh (`5s`–`60s`) for read views; forms and the 3D Demo tab are deliberately isolated from auto-refresh so edits and camera state never reset.
 - **Worker Controls:** `Pause All`, `Resume All`, and `Worker Settings` (`parallel_slots`, `cooldown_seconds`, `Apply Config`).
-- **Local LLM / GPU (`v0.11.0`):** Live `/props` + `/slots` telemetry (`ONLINE`/`OFFLINE`, model, `n_ctx`, active slots, live/avg `tk/s`, KV-cache tokens).
+- **Local LLM / GPU (`v0.11.0`–`v0.18.0`):** Live `/props` + `/slots` telemetry (`ONLINE`/`OFFLINE`, model, `n_ctx`, active slots, live/avg `tk/s`, KV-cache tokens) plus embedded runtime state (`Runtime`, `Preset`, `VRAM: used/budget MB`, and `Swaps avoided`).
 - **Workers:** Live heartbeats with role badge, PID state (`ALIVE`/`DEAD PID`/`REMOTE`), active task summary, `STALE?` alert, and 2-level **`Manage / Unlock`** (re-queue / skip / confirmed force-kill).
 - **Global Loading Overlay:** Every mutation button locks under a full-screen translucent overlay until completion.
 
@@ -329,14 +391,14 @@ agentdev ui --port 8501 --refresh 10
 4. **`Logs & FinOps`**:
    - **`Live Logs & Diffs`** *(auto-refreshed)*: Redacted worker/task logs + paginated diff & gate inspector.
    - **`FinOps & HITL Approvals`** *(auto-refreshed)*: Call/redaction KPIs, tier chart, and `BLOCKED_HUMAN` approval cards.
-   - **`LLM Tiers & Providers`**: Apply presets, manage `llm_profiles`, toggle enabled, view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).
+   - **`LLM Tiers & Providers`**: Apply presets, manage `llm_profiles` (including `vram_mb`, `vision`, `default_temperature`, and optional `LocalRuntimeSpec` GGUF/`mmproj`/draft paths), inspect the **Hardware Presets (`gpu-6gb` default)** table, toggle enabled, and view `key_status` (`NO_KEY_NEEDED`/`SET`/`MISSING_KEY`).
    - **`Team & Personas`**: Seed built-in role presets, edit custom roles/Least-Privilege actions, inspect read-only `SKILL.md` origin badges, and run the **Advisor**.
 5. **`Ecosystem (Graph, Council & Flows)`**: `Dependency Graph`, `Persona Council`, `Flow Builder`, and **`Playbook Studio`** (`structured` / `free_chat` selector, Live Dialogue Feed, instant Tier 0 or `RUN_PLAYBOOK` IPC launcher, captured scenarios, HITL **`Materialize as PLANNED Goal`**, and exact integer `micro_usd` **A/B Model-Stack Benchmark Comparator**).
 6. **`Virtual Office 3D (Demo)`** *(dedicated tab, no auto-refresh resets)*: Game-grade **Hybrid 3D Orbital Studio** — Three.js WebGL when online with automatic **100% offline 3D-projected Isometric HTML5 Canvas fallback**. Includes camera presets (`Iso`, `Arena`, `Orbit`, `Top`), **`Reset`** (and double-click reset), strict above-floor camera clamping, `sessionStorage` camera/replay persistence, volumetric speaker spotlight, cosmic ringed avatars, floating `@mention` speech bubbles, Stage Replay Bar, collapsible Chat Drawer, `Fullscreen`, and 1-click **`Run Live Free-Chat Demo`**.
 
 ---
 
-## 7. Overnight Operations & Troubleshooting
+## 8. Overnight Operations & Troubleshooting
 
 - **Protected branches & worktree safety:** Never mutates your main working tree or pushes to `main`, `master`, `production`, or `develop`.
 - **SQLite WAL resilience:** Uses `NullPool`, `PRAGMA busy_timeout=30000`, `run_with_sqlite_retry`, and short-lived transactions across all worker/UI operations.

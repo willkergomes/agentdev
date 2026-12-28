@@ -5,14 +5,22 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 
-from agentdev.application.model_router import ModelRouter, select_ready_goal_ids_with_affinity
+from agentdev.application.model_router import (
+    ModelRouter,
+    resolve_task_profile,
+    select_next_ready_task_with_affinity,
+    select_ready_goal_ids_with_affinity,
+)
+from agentdev.application.runner import SingleWorkerRunner
 from agentdev.cli.main import main as cli_main
 from agentdev.domain.llm_stacks import LlmProfileSpec
 from agentdev.domain.models import TaskState, TierLevel
@@ -31,14 +39,25 @@ from agentdev.domain.scheduling import (
     score_task_affinity,
 )
 from agentdev.infrastructure.db import create_session_factory, init_database
-from agentdev.infrastructure.db.models import GoalORM, ProjectORM, TaskORM
-from agentdev.infrastructure.db.repositories_llm import LlmProfileRepository
+from agentdev.infrastructure.db.models import (
+    AttemptORM,
+    GoalORM,
+    LlmCallORM,
+    ProjectORM,
+    TaskORM,
+    WorkerORM,
+)
+from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
+from agentdev.infrastructure.llm import LlamaServerClient, LlmInvocationResult, ServerLiveTelemetry
+from agentdev.infrastructure.llm.provider_factory import GatewayLlmAdapter
 from agentdev.infrastructure.llm.runtime_manager import (
     ExternalLlamaAdapter,
     LlamaRouterAdapter,
     SubprocessLlamaLifecycleManager,
     build_llama_server_args,
 )
+from agentdev.ui.telemetry import load_sidebar_llm_telemetry
+from agentdev.worker import WorkerConfig, WorkerDaemon
 
 
 def test_hardware_presets_and_precedence() -> None:
@@ -387,5 +406,388 @@ def test_alembic_0008_roundtrip_via_subprocess(tmp_path: Path) -> None:
         assert "vram_estimate_mb" in llm_cols
         assert "requires_vision" in llm_cols
         assert "affinity_profile_id" in task_cols
+    finally:
+        engine.dispose()
+
+
+def test_select_next_ready_task_with_affinity_and_resolve_profile(tmp_path: Path) -> None:
+    LlmProfileCache.invalidate()
+    engine = init_database(tmp_path / "affinity_tasks.db")
+    try:
+        with create_session_factory(engine)() as session:
+            repo = LlmProfileRepository(session)
+            repo.upsert(
+                LlmProfileSpec(
+                    profile_id="vlm-local",
+                    tier=TierLevel.LOCAL,
+                    provider="llama_server",
+                    model="qwen-vl",
+                    requires_vision=True,
+                    vram_estimate_mb=4_200,
+                )
+            )
+            repo.upsert(
+                LlmProfileSpec(
+                    profile_id="coder-local",
+                    tier=TierLevel.LOCAL,
+                    provider="llama_server",
+                    model="qwen-coder",
+                    vram_estimate_mb=3_800,
+                )
+            )
+            proj = ProjectORM(slug="p", name="P", local_path=str(tmp_path))
+            session.add(proj)
+            session.flush()
+            goal = GoalORM(
+                project_id=proj.id,
+                title="Affinity Goal",
+                goal_type="docstrings",
+                affinity_profile_id="coder-local",
+            )
+            session.add(goal)
+            session.flush()
+            t_coder = TaskORM(
+                goal_id=goal.id,
+                project_id=proj.id,
+                task_type="docstrings",
+                target_path="a.py",
+                state=TaskState.READY.value,
+                current_tier=1,
+                priority=10,
+            )
+            t_vlm = TaskORM(
+                goal_id=goal.id,
+                project_id=proj.id,
+                task_type="docstrings",
+                target_path="b.py",
+                state=TaskState.READY.value,
+                current_tier=1,
+                priority=10,
+                affinity_profile_id="vlm-local",
+            )
+            session.add_all([t_coder, t_vlm])
+            session.commit()
+
+            p_coder = resolve_task_profile(session, t_coder, goal)
+            p_vlm = resolve_task_profile(session, t_vlm, goal)
+            assert p_coder is not None and p_coder.profile_id == "coder-local"
+            assert p_vlm is not None and p_vlm.profile_id == "vlm-local"
+
+            picked = select_next_ready_task_with_affinity(
+                session,
+                goal.id,
+                resident_profile_id="vlm-local",
+                consecutive_same_profile=0,
+                max_batch=2,
+            )
+            assert picked is not None and picked.id == t_vlm.id
+
+            rotated = select_next_ready_task_with_affinity(
+                session,
+                goal.id,
+                resident_profile_id="vlm-local",
+                consecutive_same_profile=2,
+                max_batch=2,
+            )
+            assert rotated is not None and rotated.id == t_coder.id
+    finally:
+        engine.dispose()
+
+
+def _init_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.name", "Test"],
+        ["git", "config", "user.email", "test@agentdev.local"],
+    ):
+        subprocess.run(cmd, cwd=str(repo), check=True, capture_output=True)
+    (repo / "src").mkdir()
+    (repo / "src" / "a.py").write_text("def alpha() -> int:\n    return 1\n", encoding="utf-8")
+    (repo / "src" / "b.py").write_text("def beta() -> int:\n    return 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+
+def test_runner_with_model_router_local_and_cloud_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    LlmProfileCache.invalidate()
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    home = tmp_path / "agentdev_home"
+    home.mkdir()
+    engine = init_database(home / "state.db")
+    factory = create_session_factory(engine)
+    close_calls: list[str] = []
+
+    orig_close = GatewayLlmAdapter.close
+
+    def _spy_close(self: GatewayLlmAdapter) -> None:
+        close_calls.append(self.model)
+        orig_close(self)
+
+    monkeypatch.setattr(GatewayLlmAdapter, "close", _spy_close)
+    monkeypatch.setattr(
+        LlamaServerClient,
+        "chat",
+        lambda self, *_args, **_kwargs: LlmInvocationResult(
+            ok=True,
+            text='"""Return integer constant."""',
+            model=self.model,
+            input_tokens=40,
+            output_tokens=10,
+        ),
+    )
+
+    try:
+        with factory() as session:
+            p_repo = LlmProfileRepository(session)
+            p_repo.upsert(
+                LlmProfileSpec(
+                    profile_id="local-ok",
+                    tier=TierLevel.LOCAL,
+                    provider="llama_server",
+                    model="qwen-coder-7b",
+                    vram_estimate_mb=4_000,
+                )
+            )
+            p_repo.upsert(
+                LlmProfileSpec(
+                    profile_id="local-oom",
+                    tier=TierLevel.LOCAL,
+                    provider="llama_server",
+                    model="qwen-72b",
+                    vram_estimate_mb=9_000,
+                )
+            )
+            p_repo.upsert(
+                LlmProfileSpec(
+                    profile_id="gemini-t2",
+                    tier=TierLevel.CLOUD_FREE,
+                    provider="gemini",
+                    model="gemini-3.5-flash-lite",
+                    api_key_env="GEMINI_API_KEY",
+                    context_window=1_000_000,
+                )
+            )
+            proj = ProjectORM(
+                slug="demo",
+                name="Demo",
+                local_path=str(repo),
+                max_tier_allowed=2,
+            )
+            session.add(proj)
+            session.flush()
+            goal = GoalORM(project_id=proj.id, title="Docstrings", goal_type="docstrings")
+            session.add(goal)
+            session.flush()
+            t1 = TaskORM(
+                goal_id=goal.id,
+                project_id=proj.id,
+                task_type="docstrings",
+                target_path="src/a.py",
+                state=TaskState.READY.value,
+                current_tier=1,
+                priority=10,
+                affinity_profile_id="local-ok",
+            )
+            t2 = TaskORM(
+                goal_id=goal.id,
+                project_id=proj.id,
+                task_type="docstrings",
+                target_path="src/b.py",
+                state=TaskState.READY.value,
+                current_tier=1,
+                priority=20,
+                affinity_profile_id="local-oom",
+            )
+            session.add_all([t1, t2])
+            session.commit()
+            goal_id = goal.id
+
+        # Patch TieredModelGateway.invoke so Tier 2 fallback succeeds offline cleanly.
+        from agentdev.infrastructure.llm.gateway import GatewayCallResult, TieredModelGateway
+
+        monkeypatch.setattr(
+            TieredModelGateway,
+            "invoke",
+            lambda self, **_kw: GatewayCallResult(
+                ok=True,
+                tier=TierLevel.CLOUD_FREE,
+                profile_id="gemini-t2",
+                model="gemini-3.5-flash-lite",
+                text='"""Return beta value."""',
+                input_tokens=50,
+                output_tokens=12,
+                latency_ms=25,
+                actual_cost_micro_usd=0,
+                redactions_count=0,
+            ),
+        )
+
+        settings = resolve_runtime_settings(hw_preset="gpu-6gb", env={})
+        router = ModelRouter(
+            ExternalLlamaAdapter(health_fn=lambda _u: 200),
+            settings,
+            ledger_path=home / "quota_ledger.db",
+            env={"GEMINI_API_KEY": "fake-key"},
+        )
+        runner = SingleWorkerRunner(
+            factory,
+            worktrees_root=home / "worktrees",
+            model_router=router,
+            max_batch_per_model=10,
+            starvation_minutes=30,
+        )
+        summary = runner.run_goal(goal_id)
+        assert summary.tasks_ok == 2
+        assert summary.tasks_failed == 0
+        assert close_calls == ["gemini-3.5-flash-lite"]
+
+        with factory() as session:
+            attempts = list(session.scalars(select(AttemptORM).order_by(AttemptORM.id.asc())).all())
+            assert [a.tier for a in attempts] == [1, 2]
+            calls = list(session.scalars(select(LlmCallORM).order_by(LlmCallORM.id.asc())).all())
+            assert [c.tier for c in calls] == [1, 2]
+
+        # Smoke test WorkerDaemon._run_one_goal constructing ModelRouter when runtime_manager set.
+        daemon = WorkerDaemon(
+            factory,
+            worktrees_root=home / "worktrees",
+            config=WorkerConfig(worker_id="dev-test", hw_preset="gpu-6gb"),
+            runtime_manager=ExternalLlamaAdapter(health_fn=lambda _u: 200),
+        )
+        daemon._run_one_goal(goal_id, dry_run=True)
+    finally:
+        engine.dispose()
+
+
+def test_load_sidebar_llm_telemetry_runtime_vram_and_swaps(tmp_path: Path) -> None:
+    engine = init_database(tmp_path / "telemetry_18c.db")
+    try:
+        with create_session_factory(engine)() as session:
+            repo = LlmProfileRepository(session)
+            repo.upsert(
+                LlmProfileSpec(
+                    profile_id="vlm-local",
+                    tier=TierLevel.LOCAL,
+                    provider="llama_server",
+                    model="qwen-vl",
+                    vram_estimate_mb=4_200,
+                    requires_vision=True,
+                )
+            )
+            proj = ProjectORM(slug="demo", name="Demo", local_path=str(tmp_path))
+            session.add(proj)
+            session.flush()
+            goal = GoalORM(project_id=proj.id, title="G", goal_type="docstrings")
+            session.add(goal)
+            session.flush()
+            task = TaskORM(
+                goal_id=goal.id,
+                project_id=proj.id,
+                task_type="docstrings",
+                target_path="a.py",
+                state=TaskState.READY.value,
+            )
+            session.add(task)
+            session.flush()
+            att = AttemptORM(
+                task_id=task.id,
+                attempt_no=1,
+                tier=1,
+                edit_strategy="ast_docstring",
+                outcome="PASS",
+            )
+            session.add(att)
+            session.flush()
+
+            now = datetime.now(UTC)
+            session.add_all(
+                [
+                    WorkerORM(
+                        worker_id="dev-old",
+                        hostname="host",
+                        pid=101,
+                        status="STOPPED",
+                        active_model_profile_id="other",
+                        runtime_state="STOPPED",
+                        last_heartbeat_at=now - timedelta(minutes=5),
+                    ),
+                    WorkerORM(
+                        worker_id="dev-vega",
+                        hostname="host",
+                        pid=102,
+                        status="BUSY",
+                        active_model_profile_id="vlm-local",
+                        runtime_state="READY",
+                        last_heartbeat_at=now,
+                    ),
+                ]
+            )
+            session.add_all(
+                [
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=1,
+                        provider="llama-server",
+                        model="qwen-vl",
+                    ),
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=1,
+                        provider="llama-server",
+                        model="qwen-vl",
+                    ),
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=1,
+                        provider="llama-server",
+                        model="qwen-vl",
+                    ),
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=2,
+                        provider="tier2",
+                        model="gemini-3.5-flash-lite",
+                    ),
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=1,
+                        provider="llama-server",
+                        model="qwen-coder",
+                    ),
+                    LlmCallORM(
+                        attempt_id=att.id,
+                        project_id=proj.id,
+                        tier=1,
+                        provider="llama-server",
+                        model="qwen-coder",
+                    ),
+                ]
+            )
+            session.commit()
+
+            mock_llm = MagicMock(spec=LlamaServerClient)
+            mock_llm.model = "qwen-vl"
+            mock_llm.get_live_telemetry.return_value = ServerLiveTelemetry(online=True, n_ctx=8192)
+            tel = load_sidebar_llm_telemetry(
+                session,
+                llm_client=mock_llm,
+                env={"AGENTDEV_HW_PRESET": "gpu-8gb"},
+            )
+            assert tel.runtime_state == "READY"
+            assert tel.resident_profile_id == "vlm-local"
+            assert tel.hw_preset_id == "gpu-8gb"
+            assert tel.vram_used_mb == 4_200
+            assert tel.vram_budget_mb == 7_200
+            assert tel.swaps_avoided == 3
     finally:
         engine.dispose()
