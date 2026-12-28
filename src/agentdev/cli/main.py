@@ -43,6 +43,7 @@ from .commands_goal import (
     cmd_project_add,
     cmd_project_list,
     cmd_project_profile,
+    cmd_project_set_env,
     cmd_project_set_tier,
     register_project_parser,
 )
@@ -67,6 +68,7 @@ _GOAL_TYPES = (
     "docs-draft",
     "bugfix",
     "refactor",
+    "ui-audit",
 )
 _TIER0_TYPES = frozenset({"lint-fix", "context"})
 
@@ -365,6 +367,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_project_profile(args)
         if args.project_command == "set-tier":
             return cmd_project_set_tier(args)
+        if args.project_command == "set-env":
+            return cmd_project_set_env(args)
         if args.project_command == "link":
             return cmd_project_link(args)
         if args.project_command == "links":

@@ -38,6 +38,7 @@ class ProjectORM(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
     tech_stack_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    runtime_env_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     profiled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 

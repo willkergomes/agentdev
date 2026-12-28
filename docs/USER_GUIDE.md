@@ -1,6 +1,6 @@
-# agentdev User Guide (`v0.19.0`)
+# agentdev User Guide (`v0.20.0`)
 
-Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
+Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
 ---
 
@@ -109,6 +109,7 @@ stateDiagram-v2
 | `docs-draft` | Tier 1 (Local LLM) | No | Draft markdown documentation for a target file (`--output` destination). |
 | `bugfix` | Tier 1/2 | No | Unique `SEARCH/REPLACE` patches (no fragile line numbers) verified by tests and lint. |
 | `refactor` | Tier 1/2 | No | Bounded `SEARCH/REPLACE` refactors with split-before-fail fallback. |
+| `ui-audit` | Tier 1/2 (Vision) | No | Playwright viewport capture + Tier 0 `pageerror`/`5xx` fail-fast + VLM inspection (`docs/audits/ui-audit.md`). |
 
 ---
 
@@ -128,6 +129,7 @@ agentdev project list
 agentdev project profile --all
 agentdev project profile my-app --with-llm --cloud
 agentdev project set-tier my-app 2
+agentdev project set-env my-app --runner local --dev-cmd "python -m streamlit run app.py" --health-url http://127.0.0.1:8501 --routes /,/settings
 agentdev project link agentdev depends_on agentkit
 agentdev project links
 ```
@@ -137,6 +139,7 @@ agentdev project links
 # Queue goals (single file or directory expansion)
 agentdev goal add my-app --type lint-fix --target src/my_app --group cleanup
 agentdev goal add my-app --type docstrings --target src/my_app --group docs --push-and-pr
+agentdev goal add my-app --type ui-audit --target / --output docs/audits/ui-audit.md --group ui-qa
 agentdev goal import-queue my-app --file scripts/local_queue.json --push-and-pr
 agentdev goal plan my-app --scope src --with-llm --enqueue
 agentdev goal list --project my-app
@@ -258,7 +261,7 @@ Skills are lightweight, read-only Markdown instruction packs (`SKILL.md`) discov
   skill_id: ui-visual-audit-playwright
   title: UI Visual Audit (Playwright + Vision)
   description: Inspect live viewports and console health with Playwright and vision.
-  task_types: [context, coverage-tests]
+  task_types: [ui-audit, context, coverage-tests]
   recommended_max_tier: 2
   override_llm_chain: []
   max_context_tokens: 32768

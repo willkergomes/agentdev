@@ -190,11 +190,12 @@ def resolve_attempt_llm_client(
     profile = resolve_task_profile(session, task, goal)
     if profile is None:
         return None, None, None
+    requires_vision = profile.requires_vision or (t_type == "ui-audit")
     decision = model_router.acquire_client(
         session,
         profile,
         project_max_tier=project_max_tier,
-        requires_vision=profile.requires_vision,
+        requires_vision=requires_vision,
         estimated_context_tokens=max(0, task.line_count * 12),
     )
     if not decision.ok or decision.client is None:

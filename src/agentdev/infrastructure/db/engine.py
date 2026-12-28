@@ -83,6 +83,7 @@ _PROJECT_PROFILE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("description", "TEXT"),
     ("purpose", "TEXT"),
     ("tech_stack_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("runtime_env_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("profiled_at", "DATETIME"),
 )
 

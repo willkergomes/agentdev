@@ -21,7 +21,16 @@ from agentdev.infrastructure.toolchains import (
 from .queue_importer import expand_target_paths
 
 _VALID_TYPES = frozenset(
-    {"context", "lint-fix", "docstrings", "coverage-tests", "docs-draft", "bugfix", "refactor"}
+    {
+        "context",
+        "lint-fix",
+        "docstrings",
+        "coverage-tests",
+        "docs-draft",
+        "bugfix",
+        "refactor",
+        "ui-audit",
+    }
 )
 
 
@@ -152,7 +161,7 @@ class QueuePlannerService:
             f"Repository AST Map:\n{repo_map}\n\n"
             "Return ONLY a JSON object matching:\n"
             '{"tasks": [{"task_type": "context|lint-fix|docstrings|coverage-tests|docs-draft|'
-            'bugfix|refactor", "target_path": "rel/path.py", "recommended_tier": 0, '
+            'bugfix|refactor|ui-audit", "target_path": "rel/path.py", "recommended_tier": 0, '
             '"recommended_depth": 0, "priority": 20, "rationale": "short reason"}]}'
         )
         if cloud_sanitize:
@@ -187,14 +196,20 @@ class QueuePlannerService:
             if t_type not in _VALID_TYPES or not raw_path:
                 continue
             try:
-                if t_type == "context":
-                    resolved = self._policy.validate_write(root, raw_path)
+                if t_type == "ui-audit" and raw_path.startswith(("/", "http://", "https://")):
+                    rel_path = raw_path
+                elif t_type in ("context", "ui-audit"):
+                    rel_path = (
+                        self._policy.validate_write(root, raw_path).relative_to(root).as_posix()
+                    )
                 else:
-                    resolved = self._policy.validate_read(root, raw_path)
+                    rel_path = (
+                        self._policy.validate_read(root, raw_path).relative_to(root).as_posix()
+                    )
             except ValueError:
                 continue
 
-            rel_path = resolved.relative_to(root).as_posix()
+            resolved = root / rel_path
             line_count = (
                 len(resolved.read_text(encoding="utf-8", errors="ignore").splitlines())
                 if resolved.is_file()

@@ -14,6 +14,7 @@ from .python_toolchain import (
     ToolchainOutcome,
     detect_project_venv_python,
 )
+from .registry import ToolchainRegistry, UnsupportedToolchainError
 from .search_replace import (
     SearchReplaceBlock,
     SearchReplaceError,
@@ -26,6 +27,8 @@ __all__ = [
     "SearchReplaceBlock",
     "SearchReplaceError",
     "ToolchainOutcome",
+    "ToolchainRegistry",
+    "UnsupportedToolchainError",
     "apply_search_replace",
     "ast_logic_signature",
     "build_python_repo_map",

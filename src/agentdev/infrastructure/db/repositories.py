@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from agentdev.domain.models import TaskState
+from agentdev.domain.visual_audit import ProjectRuntimeEnv
 
 from .models import GoalORM, ProjectORM, TaskORM
 
@@ -68,6 +69,15 @@ class ProjectRepository:
         if project is None:
             return None
         project.max_tier_allowed = tier
+        self._session.flush()
+        return project
+
+    def update_runtime_env(self, slug: str, env: ProjectRuntimeEnv) -> ProjectORM | None:
+        """Persist `ProjectRuntimeEnv` JSON on `slug`; return updated ORM or None if missing."""
+        project = self.get_by_slug(slug)
+        if project is None:
+            return None
+        project.runtime_env_json = env.to_json()
         self._session.flush()
         return project
 

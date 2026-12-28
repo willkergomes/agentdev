@@ -1,31 +1,82 @@
-"""Single-task dispatch helper routing `TaskORM` types to `PythonToolchainAdapter`."""
+"""Single-task dispatch helper routing `TaskORM` types to toolchains or visual audit."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
+from agentdev.domain.ports import ToolchainPort, VisualAuditPort
+from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.db.models import TaskORM
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.toolchains import PythonToolchainAdapter, ToolchainOutcome
+from agentdev.infrastructure.visual import PlaywrightVisualAuditAdapter
 
 
 def execute_task(
-    toolchain: PythonToolchainAdapter,
+    toolchain: ToolchainPort,
     worktree: Path,
     task: TaskORM,
     llm: LlamaServerClient,
     *,
     dry_run: bool,
     retry_feedback: str = "",
+    runtime_env_json: str = "{}",
+    artifacts_dir: Path | None = None,
+    visual_audit: VisualAuditPort | None = None,
 ) -> tuple[ToolchainOutcome, int, str]:
-    """Dispatch a single task to `PythonToolchainAdapter`, returning `(outcome, tier, strategy)`."""
+    """Dispatch a single task to a toolchain or visual audit adapter."""
     t_type = task.task_type.strip().lower()
     tier = max(0, int(task.current_tier))
+    if t_type == "ui-audit":
+        env = ProjectRuntimeEnv.from_json(runtime_env_json)
+        if task.target_path.strip().startswith(("http://", "https://")) and not env.health_url:
+            env = ProjectRuntimeEnv(
+                command_runner=env.command_runner,
+                docker_image=env.docker_image,
+                dev_server_cmd=env.dev_server_cmd,
+                health_url=task.target_path.strip(),
+                test_cmd=env.test_cmd,
+                audit_routes=env.audit_routes,
+                viewports=env.viewports,
+            )
+        output_rel = (
+            task.target_symbol
+            or (task.target_path if task.target_path.strip().endswith(".md") else None)
+            or "docs/audits/ui-audit.md"
+        )
+        eff_artifacts = artifacts_dir or (worktree / ".agentdev_ui_artifacts")
+        auditor = visual_audit or PlaywrightVisualAuditAdapter()
+        outcome = cast(
+            ToolchainOutcome,
+            auditor.run_audit(
+                worktree,
+                runtime_env=env,
+                artifacts_dir=eff_artifacts,
+                llm=llm,
+                output_rel=output_rel,
+                instruction=retry_feedback.strip(),
+                dry_run=dry_run,
+            ),
+        )
+        return outcome, max(1, tier), "visual_audit"
+
+    if not isinstance(toolchain, PythonToolchainAdapter) and not hasattr(toolchain, "run_context"):
+        return (
+            ToolchainOutcome(
+                ok=False,
+                detail=f"Toolchain '{toolchain.name}' does not support task '{task.task_type}'.",
+            ),
+            0,
+            "none",
+        )
+    tc = cast(PythonToolchainAdapter, toolchain)
+
     if t_type == "context":
         output_rel = task.target_path.strip() or "docs/.local_context_digest.md"
-        return toolchain.run_context(worktree, output_rel, dry_run=dry_run), 0, "tier0_tool"
+        return tc.run_context(worktree, output_rel, dry_run=dry_run), 0, "tier0_tool"
     if t_type == "lint-fix":
-        return toolchain.run_lint_fix(worktree, task.target_path), 0, "tier0_tool"
+        return tc.run_lint_fix(worktree, task.target_path), 0, "tier0_tool"
     if t_type == "docstrings":
         allowed = (
             frozenset(s.strip() for s in task.target_symbol.split(",") if s.strip())
@@ -33,7 +84,7 @@ def execute_task(
             else None
         )
         return (
-            toolchain.run_docstrings(
+            tc.run_docstrings(
                 worktree,
                 task.target_path,
                 llm,
@@ -50,22 +101,19 @@ def execute_task(
             else None
         )
         return (
-            toolchain.run_coverage_tests(
-                worktree, task.target_path, llm, allowed_symbols=allowed
-            ),
+            tc.run_coverage_tests(worktree, task.target_path, llm, allowed_symbols=allowed),
             max(1, tier),
             "isolated_test_file",
         )
     if t_type == "docs-draft":
         output_rel = task.target_symbol or f"docs/drafts/{Path(task.target_path).stem}.md"
-        instr = retry_feedback.strip()
         return (
-            toolchain.run_docs_draft(
+            tc.run_docs_draft(
                 worktree,
                 task.target_path,
                 output_rel,
                 llm,
-                instruction=instr,
+                instruction=retry_feedback.strip(),
                 dry_run=dry_run,
             ),
             max(1, tier),
@@ -80,7 +128,7 @@ def execute_task(
         )
         instr = f"{base_instr}{retry_feedback}" if retry_feedback else base_instr
         return (
-            toolchain.run_code_edit(worktree, task.target_path, instr, llm, dry_run=dry_run),
+            tc.run_code_edit(worktree, task.target_path, instr, llm, dry_run=dry_run),
             max(1, tier),
             "search_replace",
         )

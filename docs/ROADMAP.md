@@ -116,9 +116,12 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Unified `Persona Council` + `Playbook Studio` into `Deliberate -> Sessions` with a template switcher alongside `Dependency Graph` and `Flows`.
 - Added `application/worker_lifecycle.py` (detached `spawn_local_worker()` with `spawn-*.log`, graceful `request_stop_worker()` via `STOP` IPC, and PID-guarded `delete_worker_record()`), `agentdev worker --stop / --delete`, and `Ops & Settings -> Workers` tab.
 
-## Wave 20 — Visual UI Audit (`Playwright + VLM`) & `ToolchainRegistry` *(Planned)*
-- Automated `ui-audit` workflow combining Playwright viewport/console checks with VLM visual inspection across all 4 workspaces and `2D/3D` office modes.
-- Pluggable `ToolchainRegistry` preparing multi-language adapters beyond Python.
+## Wave 20 (`v0.20.0`) — Visual UI Audit (`Playwright + VLM`) & `ToolchainRegistry` *(Completed)*
+- Spec: [`specs/020-visual-audit-and-toolchain-registry-spec.md`](../specs/020-visual-audit-and-toolchain-registry-spec.md) (`ADR-016`).
+- Pure `domain/visual_audit.py` (`ProjectRuntimeEnv`, `VisualViewportCapture`, `VisualAuditDefect`, `VisualAuditReport`, deterministic Tier 0 `page_errors`/`5xx` fail-fast gate, VLM JSON parser, and Markdown report renderer) + `VisualAuditPort`.
+- Alembic `0009_project_runtime_env` (`projects.runtime_env_json`), `ProjectRepository.update_runtime_env()`, and `agentdev project set-env` CLI.
+- Pluggable `ToolchainRegistry` (`infrastructure/toolchains/registry.py`) wired into `SingleWorkerRunner`.
+- Optional `[visual]` (`playwright>=1.48`) `PlaywrightVisualAuditAdapter` with ephemeral dev-server teardown and `invoke_vision_chat()` (mandatory `sanitize_for_cloud()` on non-local URLs), `ui-audit` dispatch, `ModelRouter` `requires_vision` enforcement, and planner/UI/persona support.
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.

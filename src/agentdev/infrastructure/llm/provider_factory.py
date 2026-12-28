@@ -106,6 +106,8 @@ class GatewayLlmAdapter(LlamaServerClient):
         model: str,
         default_temperature: float = 0.1,
         default_seed: int | None = None,
+        vision_base_url: str | None = None,
+        vision_api_key: str | None = None,
     ) -> None:
         super().__init__(
             base_url="gateway://agentkit",
@@ -115,6 +117,8 @@ class GatewayLlmAdapter(LlamaServerClient):
         )
         self._gateway = gateway
         self._tier = tier
+        self._vision_base_url = vision_base_url
+        self._vision_api_key = vision_api_key
 
     @property
     def tier(self) -> TierLevel:
@@ -129,6 +133,8 @@ class GatewayLlmAdapter(LlamaServerClient):
             model=self.model,
             default_temperature=params.temperature,
             default_seed=params.seed,
+            vision_base_url=self._vision_base_url,
+            vision_api_key=self._vision_api_key,
         )
 
     def chat(
@@ -180,4 +186,22 @@ def build_gateway_for_tier(
     if not configs:
         return None
     gateway = TieredModelGateway(ledger_path, configs)
-    return GatewayLlmAdapter(gateway, tier=tier, model=configs[0].profile.model)
+    first_id = configs[0].profile.profile_id
+    first_spec = next((s for s in tier_specs if s.profile_id == first_id), None)
+    v_url: str | None = None
+    v_key: str | None = None
+    if first_spec is not None:
+        _, v_key = resolve_profile_key_status(first_spec, env=env)
+        if first_spec.provider == "gemini":
+            v_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+        elif first_spec.provider == "openai_compat":
+            v_url = first_spec.base_url or DEFAULT_OPENAI_BASE_URL
+        else:
+            v_url = first_spec.base_url or DEFAULT_LLAMA_BASE_URL
+    return GatewayLlmAdapter(
+        gateway,
+        tier=tier,
+        model=configs[0].profile.model,
+        vision_base_url=v_url,
+        vision_api_key=v_key,
+    )

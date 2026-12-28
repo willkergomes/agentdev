@@ -13,6 +13,7 @@ from agentdev.application import (
     import_json_queue,
 )
 from agentdev.domain.models import TaskState
+from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.models import GoalORM, ProjectORM
@@ -96,6 +97,16 @@ def register_project_parser(sub: argparse._SubParsersAction[argparse.ArgumentPar
     tier_p.add_argument("max_tier", type=int, choices=(0, 1, 2, 3), help="Allowed tier ceiling.")
     _add_home(tier_p)
 
+    env_p = proj_sub.add_parser("set-env", help="Configure per-project runtime & UI audit env.")
+    env_p.add_argument("slug", help="Registered project slug.")
+    env_p.add_argument("--runner", choices=("local", "docker"), default=None)
+    env_p.add_argument("--docker-image", default=None)
+    env_p.add_argument("--dev-cmd", default=None)
+    env_p.add_argument("--health-url", default=None)
+    env_p.add_argument("--test-cmd", default=None)
+    env_p.add_argument("--routes", default=None, help="Comma-separated UI audit routes.")
+    _add_home(env_p)
+
 
 def cmd_project_set_tier(args: argparse.Namespace) -> int:
     """Update `max_tier_allowed` (0..3) for a registered project."""
@@ -116,6 +127,48 @@ def cmd_project_set_tier(args: argparse.Namespace) -> int:
                 f"Updated project '{updated.slug}' max_tier_allowed -> "
                 f"T{updated.max_tier_allowed}"
             )
+            return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+
+
+def cmd_project_set_env(args: argparse.Namespace) -> int:
+    """Update `runtime_env_json` for a registered project."""
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+
+    engine = init_database(paths.db_path)
+    try:
+        with create_session_factory(engine)() as session:
+            repo = ProjectRepository(session)
+            proj = repo.get_by_slug(args.slug)
+            if proj is None:
+                print(f"Error: unknown project slug '{args.slug}'.")
+                return 1
+            cur = ProjectRuntimeEnv.from_json(proj.runtime_env_json)
+            routes = (
+                tuple(r.strip() for r in args.routes.split(",") if r.strip()) or cur.audit_routes
+                if args.routes is not None
+                else cur.audit_routes
+            )
+            d_img = args.docker_image if args.docker_image is not None else cur.docker_image
+            env = ProjectRuntimeEnv(
+                command_runner=args.runner if args.runner is not None else cur.command_runner,
+                docker_image=d_img,
+                dev_server_cmd=args.dev_cmd if args.dev_cmd is not None else cur.dev_server_cmd,
+                health_url=args.health_url if args.health_url is not None else cur.health_url,
+                test_cmd=args.test_cmd if args.test_cmd is not None else cur.test_cmd,
+                audit_routes=routes,
+                viewports=cur.viewports,
+            )
+            repo.update_runtime_env(args.slug, env)
+            session.commit()
+            print(f"Updated project '{args.slug}' runtime_env -> runner={env.command_runner}")
             return 0
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -311,7 +364,7 @@ def cmd_goal_add(args: argparse.Namespace) -> int:
                     project_id=project.id,
                     task_type=args.type,
                     target_path=target_rel,
-                    target_symbol=args.output if args.type == "docs-draft" else None,
+                    target_symbol=args.output if args.type in ("docs-draft", "ui-audit") else None,
                     state=TaskState.READY.value,
                     priority=100 + idx,
                 )

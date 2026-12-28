@@ -27,6 +27,7 @@ from .safety import (
     build_code_input_guard,
     sanitize_for_cloud,
 )
+from .vision_client import VisionInvocationResult, invoke_vision_chat
 
 __all__ = [
     "CloudSanitizationResult",
@@ -43,9 +44,11 @@ __all__ = [
     "SlotTelemetry",
     "TierProfileConfig",
     "TieredModelGateway",
+    "VisionInvocationResult",
     "build_code_input_guard",
     "build_gateway_for_tier",
     "build_tier_profile_configs",
+    "invoke_vision_chat",
     "resolve_profile_key_status",
     "sanitize_for_cloud",
     "strip_thinking_and_fences",

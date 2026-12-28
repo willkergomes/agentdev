@@ -143,6 +143,7 @@ def render_planner_tab(
                 "docs-draft",
                 "bugfix",
                 "refactor",
+                "ui-audit",
             ],
         )
         target = st.text_input("Target file or directory", value="src")

@@ -24,8 +24,8 @@ from agentdev.infrastructure.git import (
 from agentdev.infrastructure.llm import LlamaServerClient
 from agentdev.infrastructure.logging_store import ExecutionLogger
 from agentdev.infrastructure.toolchains import (
-    PythonToolchainAdapter,
     ToolchainOutcome,
+    ToolchainRegistry,
     detect_project_venv_python,
 )
 
@@ -89,11 +89,7 @@ class SingleWorkerRunner:
         self._pr_adapter = pr_adapter or GhCliPullRequestAdapter()
         self._limits = limits or RunLimits()
         self._python_executable = python_executable
-        self._logger = (
-            logger
-            if logger is not None
-            else (ExecutionLogger(logs_dir) if logs_dir is not None else None)
-        )
+        self._logger = logger or (ExecutionLogger(logs_dir) if logs_dir is not None else None)
         self._worker_id = worker_id
         self._cooldown_seconds = max(0.0, cooldown_seconds)
         self._model_router = model_router
@@ -170,9 +166,8 @@ class SingleWorkerRunner:
                 or detect_project_venv_python(Path(project.local_path))
                 or self._python_executable
             )
-            toolchain = PythonToolchainAdapter(
-                python_executable=py_exe,
-                prompt_language=project.prompt_language,
+            toolchain = ToolchainRegistry.default().create(
+                project.toolchain, python_executable=py_exe, prompt_language=project.prompt_language
             )
             task_repo = TaskRepository(session)
             max_tasks = min(goal.max_tasks, self._limits.max_tasks_per_run)
@@ -245,7 +240,8 @@ class SingleWorkerRunner:
                 diff_unified: str | None = None
                 diff_lines = 0
 
-                ledger_path = self._worktrees._worktrees_root.parent / "quota_ledger.db"
+                home_root = self._worktrees._worktrees_root.parent
+                ledger_path = home_root / "quota_ledger.db"
                 for attempt_no in range(1, max_attempts + 1):
                     routed_client, routed_tier, warn_msg = resolve_attempt_llm_client(
                         self._model_router,
@@ -275,6 +271,8 @@ class SingleWorkerRunner:
                             active_llm,
                             dry_run=dry_run,
                             retry_feedback=retry_feedback,
+                            runtime_env_json=project.runtime_env_json,
+                            artifacts_dir=home_root / "artifacts" / f"task-{task.id}",
                         )
                         if routed_tier is not None:
                             tier = routed_tier

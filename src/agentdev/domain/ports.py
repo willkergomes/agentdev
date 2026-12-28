@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from .llm_stacks import LlmProfileSpec
 from .models import TierLevel
 from .runtime import RuntimeState
+from .visual_audit import ProjectRuntimeEnv
 
 
 class ToolchainPort(Protocol):
@@ -97,3 +98,20 @@ class LocalModelRuntimePort(Protocol):
 
     def unload(self) -> Any:
         """Unload any resident model and release local VRAM if managed."""
+
+
+class VisualAuditPort(Protocol):
+    """Playwright + Vision UI visual audit interface."""
+
+    def run_audit(
+        self,
+        worktree: Path,
+        *,
+        runtime_env: ProjectRuntimeEnv,
+        artifacts_dir: Path,
+        llm: Any,
+        output_rel: str = "docs/audits/ui-audit.md",
+        instruction: str = "",
+        dry_run: bool = False,
+    ) -> Any:
+        """Capture UI viewports, run deterministic & VLM checks, and write report."""
