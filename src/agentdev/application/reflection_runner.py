@@ -190,7 +190,7 @@ def rollup_parent_subtasks(session: Session, parent_task_id: int | None) -> None
     if parent_task_id is None:
         return
     parent = session.get(TaskORM, parent_task_id)
-    if parent is None:
+    if parent is None or parent.state != TaskState.WAITING_SUBTASKS.value:
         return
     siblings = list(
         session.scalars(select(TaskORM).where(TaskORM.parent_task_id == parent_task_id)).all()

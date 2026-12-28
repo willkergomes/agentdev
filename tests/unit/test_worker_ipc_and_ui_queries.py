@@ -453,7 +453,7 @@ def test_sqlite_retry_helper_and_worker_lock_resilience(tmp_path: Path) -> None:
             return orig_tick()
 
         def _locked_stop(status: str, *, llm_healthy: bool) -> None:
-            if status == "STOPPING":
+            if status in ("STOPPING", "STOPPED"):
                 raise OperationalError("UPDATE workers", {}, Exception("database is locked"))
             WorkerDaemon._upsert_heartbeat(daemon, status, llm_healthy=llm_healthy)
 

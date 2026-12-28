@@ -139,7 +139,7 @@ def execute_arch_plan(
         }
         return (
             ToolchainOutcome(
-                ok=True,
+                ok=False,
                 detail=f"arch-plan fallback (LLM error): {plan['error']}",
                 llm_results=(res,),
             ),
@@ -157,7 +157,7 @@ def execute_arch_plan(
         }
         return (
             ToolchainOutcome(
-                ok=True,
+                ok=False,
                 detail=f"arch-plan fallback (invalid JSON): {plan['error']}",
                 llm_results=(res,),
             ),

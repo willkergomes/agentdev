@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.30.0` (Wave 30: Full `full-ui-to-pr` Factory Pipeline, `devops` Council Seat & Automatic Env Teardown)
+- **Version:** `0.30.1` (Wave 30.1: Factory Hardening & Field Fixes + `goal resume`/`cancel`)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -78,6 +78,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 28 (`v0.28.0`) — Ephemeral Runtime Environment Lifecycle (`env-up` / `env-down`):** Added `RuntimeEnvironmentORM` + Alembic `0012_runtime_environments`, `application/env_lifecycle.py` (`allocate_free_port`, `EnvActionResult`, `EnvLifecycleService` with reuse, isolated SQLite, migration/seed secret-stripping & ephemeral password, fingerprint check, `IN_USE` ref-count guard, Windows process-tree kill, and `cleanup_orphaned_envs()`), Tier 0 `env-up`/`env-down` dispatch + `ui-audit` auto-URL resolution, `runner.py`/`model_router.py`/`worker/daemon.py` wiring, `cli/commands_env.py` (`agentdev env list/up/down/cleanup`), and `ui/tabs_workers.py` Active Ephemeral Environments controls. Spec: [`028`](../specs/028-ephemeral-runtime-environments-spec.md).
 - [x] **Wave 29 (`v0.29.0`) — Actor-Authenticated Playwright, Hydration Wait, Route Spec Context & Boot-Failure Handoff:** Added `infrastructure/visual/actor_auth.py` (`resolve_auth_credentials`, `perform_playwright_actor_auth` for `form_login`/`pin_entry`/`header_token` using env var names only, `wait_for_hydration`, `build_route_spec_context` with `ProtectedPathPolicy` + `docs/vault/` blocking, and `authenticated_playwright_capture` with per-actor isolated contexts), wired `audit_manifest`/`playbook_paths` through `VisualAuditPort`, `PlaywrightVisualAuditAdapter`, and `task_dispatch.py`, and added `spawn_boot_failure_handoff()` + `apply_task_failure_handoff()` in `task_dag.py` / `runner.py` to route `env-up` boot failures to `arch-plan`. Spec: [`029`](../specs/029-authenticated-playwright-and-boot-handoff-spec.md).
 - [x] **Wave 30 (`v0.30.0`) — Full `full-ui-to-pr` Factory Pipeline, `devops` Council Seat & Automatic Env Teardown:** Added `"full-ui-to-pr"` 6-stage preset (`env-discover -> env-up -> ui-audit -> qa-verify -> pr-council -> env-down`) and `devops_passed` verdict gate in `domain/factory_pipeline.py`, `devops` role mappings + `ui-audit` target preservation + `devops` council seat turn in `pr_review_council.py`, cross-stage `_latest_env_discover_payload()` inheritance into `env-up`/`ui-audit` in `task_dispatch.py`, `teardown_goal_env_if_idle()` in `env_lifecycle.py` wired into `SingleWorkerRunner` goal completion, and `docs/examples/wenna-web.audit_manifest.json`. Spec: [`030`](../specs/030-full-factory-pipeline-and-devops-council-spec.md).
+- [x] **Wave 30.1 (`v0.30.1`) — Factory Hardening & Field Fixes + `goal resume`/`cancel`:** Guarded `rollup_parent_subtasks()` to `WAITING_SUBTASKS` only (setting `WAITING_SUBTASKS` in `apply_qa_failure_loopback()` when spawning loopback subtasks so `FAILED`/`BLOCKED_HUMAN` parents like `env-up` are never promoted), failed `execute_arch_plan()` on LLM/JSON errors, resolved venv tools (`alembic`/`uvicorn`/`pytest`) + `PYTHONPATH` + sanitized failure tails in `env_lifecycle.py`, added `cancel_goal_now()` / `resume_goal_now()` with `ui/app.py` + `agentdev goal resume`/`cancel` CLI, and handled `KeyboardInterrupt` cleanly with `STOPPED` heartbeat in `WorkerDaemon.run_forever()`.
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
@@ -85,4 +86,4 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 124 source files).
 - `pytest -n auto --cov=agentdev --cov-fail-under=80` — 251 passed in `41.78s` (`86.54%` coverage).
-- `python -m agentdev --version` — `agentdev 0.30.0`.
+- `python -m agentdev --version` — `agentdev 0.30.1`.

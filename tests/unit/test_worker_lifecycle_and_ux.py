@@ -98,7 +98,7 @@ def test_request_stop_worker_and_daemon_graceful_exit(tmp_path: Path) -> None:
             assert cmd_row.status == "APPLIED"
             w_row = session.get(WorkerORM, "dev-europa")
             assert w_row is not None
-            assert w_row.status == "STOPPING"
+            assert w_row.status == "STOPPED"
 
         # Verify single tick return contract when STOP is consumed
         cmd_id2 = request_stop_worker(factory, "dev-europa")

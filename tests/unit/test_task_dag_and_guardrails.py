@@ -260,7 +260,7 @@ def test_execute_arch_plan_validation_policy_and_fallback(tmp_path: Path) -> Non
         wt, task_instruction="Plan", handoff_payload={"defect": {"title": "Clipped"}},
         llm=_FailLlm(),
     )
-    assert out_fb.ok is True and plan_fb["fallback"] is True and plan_fb["dev_tasks"] == []
+    assert out_fb.ok is False and plan_fb["fallback"] is True and plan_fb["dev_tasks"] == []
     assert "Clipped" in plan_fb["summary"]
 
     class _BadJsonLlm(LlamaServerClient):
@@ -271,7 +271,7 @@ def test_execute_arch_plan_validation_policy_and_fallback(tmp_path: Path) -> Non
         wt, task_instruction="Plan", handoff_payload={"defect": {"title": "Clip"}},
         llm=_BadJsonLlm(),
     )
-    assert out_bj.ok is True and plan_bj["fallback"] is True and plan_bj["dev_tasks"] == []
+    assert out_bj.ok is False and plan_bj["fallback"] is True and plan_bj["dev_tasks"] == []
 
 
 def test_task_dispatch_ui_audit_defects_and_arch_plan(tmp_path: Path) -> None:

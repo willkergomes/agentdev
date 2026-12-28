@@ -93,9 +93,23 @@ def _sanitized_seed_context(seed_context: Mapping[str, Any] | None) -> str:
     return json.dumps(safe, ensure_ascii=False)
 
 
-def _build_env(db_path: Path, *, seed_password: str | None = None) -> dict[str, str]:
+def _build_env(
+    db_path: Path,
+    *,
+    seed_password: str | None = None,
+    worktree: Path | None = None,
+) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in _SENSITIVE_ENV_KEYS}
     env["DATABASE_URL"] = f"sqlite:///{db_path.resolve().as_posix()}"
+    if worktree is not None:
+        wt = worktree.resolve()
+        extra_paths: list[str] = []
+        if (wt / "src").is_dir():
+            extra_paths.append(str(wt / "src"))
+        extra_paths.append(str(wt))
+        if existing := env.get("PYTHONPATH", ""):
+            extra_paths.append(existing)
+        env["PYTHONPATH"] = os.pathsep.join(extra_paths)
     if seed_password is not None:
         env["SEED_OPERATOR_PASSWORD"] = seed_password
     return env
@@ -104,10 +118,18 @@ def _resolve_cmd_parts(
     command: str, *, host: str, port: int, worktree: Path, python_executable: str | None
 ) -> list[str]:
     formatted = command.strip().replace("{host}", host).replace("{port}", str(port))
-    parts = shlex.split(formatted, posix=(os.name != "nt"))
-    if parts and parts[0].lower() in ("python", "python.exe"):
-        parts[0] = python_executable or detect_project_venv_python(worktree) or sys.executable
-    return [p.strip('"') if (os.name == "nt" and len(p) >= 2 and p[0] == p[-1] == '"') else p for p in parts]  # noqa: E501
+    parts = [
+        p.strip('"') if (os.name == "nt" and len(p) >= 2 and p[0] == p[-1] == '"') else p
+        for p in shlex.split(formatted, posix=(os.name != "nt"))
+    ]
+    if parts:
+        head = parts[0].lower()
+        venv_py = python_executable or detect_project_venv_python(worktree) or sys.executable
+        if head in ("python", "python.exe"):
+            parts[0] = venv_py
+        elif head in ("alembic", "alembic.exe", "uvicorn", "uvicorn.exe", "pytest", "pytest.exe"):
+            parts = [venv_py, "-m", head.removesuffix(".exe"), *parts[1:]]
+    return parts
 
 def _read_log_excerpt(log_path: Path, *, limit: int = 1200) -> str:
     try:
@@ -220,18 +242,26 @@ class EnvLifecycleService:
     def _run_step(
         self, label: str, cmd_str: str, extra_pw: str | None, host: str, port: int,
         worktree: Path, python_executable: str | None, db_path: Path,
-    ) -> tuple[int, str] | None:
+    ) -> tuple[str, str] | None:
         if not cmd_str.strip():
             return None
         parts = _resolve_cmd_parts(cmd_str, host=host, port=port, worktree=worktree, python_executable=python_executable)  # noqa: E501
         res = self._run_cmd_fn(
-            parts, cwd=str(worktree), env=_build_env(db_path, seed_password=extra_pw),
+            parts, cwd=str(worktree),
+            env=_build_env(db_path, seed_password=extra_pw, worktree=worktree),
             text=True, capture_output=True, encoding="utf-8", errors="ignore", check=False,
         )
         if res.returncode == 0:
             return None
         raw = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
-        return res.returncode, (raw.replace(extra_pw, "[REDACTED]") if extra_pw else raw)[-1200:]
+        sanitized = raw.replace(extra_pw, "[REDACTED]") if extra_pw else raw
+        tail = " ".join(sanitized.split())[-250:]
+        detail = (
+            f"Env {label} command failed (exit={res.returncode}): {tail}"
+            if tail
+            else f"Env {label} command failed (exit={res.returncode})"
+        )
+        return detail, sanitized[-1200:]
 
     def env_up(
         self, *, project_id: int, goal_id: int | None, worktree: Path, branch_name: str = "",
@@ -266,10 +296,10 @@ class EnvLifecycleService:
             ("seed", seed_command, secrets.token_urlsafe(16) if seed_command.strip() else None),
         ):
             if (err := self._run_step(label, cmd_str, pw, host, port, worktree, python_executable, db_path)) is not None:  # noqa: E501
-                return self._fail_env(env_id, base_url, health_url, port, 0, f"Env {label} command failed (exit={err[0]}).", log_excerpt=err[1])  # noqa: E501
+                return self._fail_env(env_id, base_url, health_url, port, 0, err[0], log_excerpt=err[1])  # noqa: E501
         parts = _resolve_cmd_parts(start_command, host=host, port=port, worktree=worktree, python_executable=python_executable)  # noqa: E501
         with log_path.open("w", encoding="utf-8") as log_file:
-            proc = self._popen_fn(parts, cwd=str(worktree), env=_build_env(db_path), stdout=log_file, stderr=subprocess.STDOUT)  # noqa: E501
+            proc = self._popen_fn(parts, cwd=str(worktree), env=_build_env(db_path, worktree=worktree), stdout=log_file, stderr=subprocess.STDOUT)  # noqa: E501
         pid = int(getattr(proc, "pid", 0) or 0)
         self._update_row(env_id, pid=pid)
         deadline, healthy = time.monotonic() + max(0.2, boot_timeout_seconds), False

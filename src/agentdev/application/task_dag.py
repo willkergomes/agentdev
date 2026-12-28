@@ -293,10 +293,10 @@ def apply_qa_failure_loopback(
 ) -> tuple[bool, str]:
     """Run `spawn_qa_failure_loopback` and update `task` state/timestamps in place."""
     halted, msg, _ = spawn_qa_failure_loopback(session, task=task, goal=goal, config=config)
-    task.state = TaskState.BLOCKED_HUMAN.value if halted else TaskState.FAILED.value
+    task.state = TaskState.BLOCKED_HUMAN.value if halted else TaskState.WAITING_SUBTASKS.value
     task.current_tier = tier
     task.blocked_reason = (msg if halted else failure_detail)[:2000]
-    task.finished_at = datetime.now(UTC)
+    task.finished_at = datetime.now(UTC) if halted else None
     return halted, msg
 
 

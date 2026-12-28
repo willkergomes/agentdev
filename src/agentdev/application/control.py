@@ -2,17 +2,89 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentdev.application.env_lifecycle import EnvLifecycleService
+from agentdev.application.task_dag import promote_ready_dependent_tasks
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.db.models import ControlCommandORM, GoalORM, TaskORM
+
+_CANCELLABLE_TASK_STATES = (
+    TaskState.PLANNED.value,
+    TaskState.READY.value,
+    TaskState.WAITING_DEPS.value,
+    TaskState.BLOCKED_HUMAN.value,
+)
+
+
+def _cancel_goal_in_session(session: Session, goal_id: int, now: datetime) -> GoalORM | None:
+    goal = session.get(GoalORM, goal_id)
+    if goal is None:
+        return None
+    goal.status = "CANCELLED"
+    goal.finished_at = now
+    tasks = list(session.scalars(select(TaskORM).where(TaskORM.goal_id == goal_id)).all())
+    for task in tasks:
+        if task.state in _CANCELLABLE_TASK_STATES:
+            task.state = TaskState.FAILED.value
+            task.blocked_reason = "Cancelled by operator"
+            task.finished_at = now
+    return goal
+
+
+def cancel_goal_now(
+    session_factory: sessionmaker[Session],
+    goal_id: int,
+    *,
+    runtime_root: Path | None = None,
+) -> tuple[bool, str]:
+    """Immediately cancel a goal, fail pending/waiting/blocked tasks, and tear down any env."""
+    now = datetime.now(UTC)
+    with session_factory() as session:
+        goal = _cancel_goal_in_session(session, goal_id, now)
+        if goal is None:
+            return False, f"Goal #{goal_id} not found."
+        session.commit()
+    if runtime_root is not None:
+        with contextlib.suppress(Exception):
+            EnvLifecycleService(session_factory, runtime_root=runtime_root).env_down(
+                goal_id=goal_id, force=True
+            )
+    return True, f"Cancelled goal #{goal_id}."
+
+
+def resume_goal_now(
+    session_factory: sessionmaker[Session],
+    goal_id: int,
+) -> tuple[bool, str, int]:
+    """Requeue `FAILED`/`BLOCKED_HUMAN` tasks of `goal_id` to `READY` and resume the goal."""
+    with session_factory() as session:
+        goal = session.get(GoalORM, goal_id)
+        if goal is None:
+            return False, f"Goal #{goal_id} not found.", 0
+        tasks = list(session.scalars(select(TaskORM).where(TaskORM.goal_id == goal_id)).all())
+        requeued = 0
+        for task in tasks:
+            if task.state in (TaskState.FAILED.value, TaskState.BLOCKED_HUMAN.value):
+                task.state = TaskState.READY.value
+                task.blocked_reason = None
+                task.finished_at = None
+                requeued += 1
+        promoted = promote_ready_dependent_tasks(session, goal_id)
+        requeued += len(promoted)
+        goal.status = "READY"
+        goal.finished_at = None
+        session.commit()
+    return True, f"Resumed goal #{goal_id} ({requeued} task(s) requeued).", requeued
 
 
 @dataclass(frozen=True)
@@ -148,19 +220,8 @@ class ControlCommandService:
             goal_id = payload.get("goal_id")
             if not isinstance(goal_id, int):
                 return "REJECTED", "Expected integer goal_id."
-            goal = session.get(GoalORM, goal_id)
-            if goal is None:
+            if _cancel_goal_in_session(session, goal_id, now) is None:
                 return "REJECTED", f"Goal #{goal_id} not found."
-            goal.status = "CANCELLED"
-            goal.finished_at = now
-            tasks = list(
-                session.scalars(select(TaskORM).where(TaskORM.goal_id == goal_id)).all()
-            )
-            for task in tasks:
-                if task.state == TaskState.READY.value:
-                    task.state = TaskState.FAILED.value
-                    task.blocked_reason = "Cancelled by operator"
-                    task.finished_at = now
             return "APPLIED", f"Cancelled goal #{goal_id}."
 
         return "REJECTED", f"Unknown command: {cmd}"

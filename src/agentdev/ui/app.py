@@ -9,7 +9,11 @@ from typing import Any, Literal
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from agentdev.application.control import ControlCommandService
+from agentdev.application.control import (
+    ControlCommandService,
+    cancel_goal_now,
+    resume_goal_now,
+)
 from agentdev.application.worker_recovery import unlock_worker
 from agentdev.domain.models import TaskState
 from agentdev.infrastructure.config import load_dotenv_if_present, resolve_agentdev_home
@@ -356,12 +360,25 @@ def render_app() -> None:
                     state=None if sel_state == "All" else sel_state,
                 ),
             )
-            with st.expander("Cancel a Goal"):
-                cancel_id = st.number_input("Goal ID to cancel", min_value=1, step=1, value=1)
-                if st.button("Cancel Goal", disabled=button_disabled(st)):
+            with st.expander("Cancel / Resume a Goal"):
+                cancel_id = st.number_input("Goal ID", min_value=1, step=1, value=1)
+                c_can, c_res = st.columns(2)
+                if c_can.button("Cancel Goal", disabled=button_disabled(st)):
                     with ui_loading_guard(st, f"Cancelling goal #{int(cancel_id)}..."):
-                        commands.enqueue("CANCEL_GOAL", payload={"goal_id": int(cancel_id)})
-                    st.warning(f"Queued CANCEL_GOAL for #{int(cancel_id)}.")
+                        ok, detail = cancel_goal_now(
+                            factory, int(cancel_id), runtime_root=paths.home_dir / "runtime"
+                        )
+                    if ok:
+                        st.warning(detail)
+                        st.rerun()
+                    st.error(detail)
+                if c_res.button("Resume Failed Goal", disabled=button_disabled(st)):
+                    with ui_loading_guard(st, f"Resuming goal #{int(cancel_id)}..."):
+                        ok, detail, _ = resume_goal_now(factory, int(cancel_id))
+                    if ok:
+                        st.success(detail)
+                        st.rerun()
+                    st.error(detail)
         with tab_plan:
             with factory() as session:
                 portfolio = load_portfolio_snapshot(session)

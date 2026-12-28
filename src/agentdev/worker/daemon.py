@@ -428,10 +428,7 @@ class WorkerDaemon:
                 except OperationalError as exc:
                     if not is_sqlite_lock_error(exc):
                         raise
-                    self._log(
-                        f"Transient SQLite lock on tick: {exc}; retrying next tick.",
-                        level="WARNING",
-                    )
+                    self._log(f"Transient SQLite lock on tick: {exc}; retrying next tick.", level="WARNING")  # noqa: E501
                     delay = self._config.poll_interval_seconds
                 ticks += 1
                 if max_ticks is not None and ticks >= max_ticks:
@@ -440,9 +437,11 @@ class WorkerDaemon:
                     stop_event.wait(delay)
                 else:
                     time.sleep(delay)
+        except KeyboardInterrupt:
+            self._log("Worker interrupted (Ctrl+C).")
         finally:
-            self._log("Worker stopping.")
+            self._log("Worker stopped.")
             try:
-                self._upsert_heartbeat("STOPPING", llm_healthy=False)
+                self._upsert_heartbeat("STOPPED", llm_healthy=False)
             except OperationalError as exc:
-                self._log(f"Could not persist STOPPING heartbeat: {exc}", level="WARNING")
+                self._log(f"Could not persist STOPPED heartbeat: {exc}", level="WARNING")

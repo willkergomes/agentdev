@@ -43,8 +43,10 @@ from .commands_flow import (
 )
 from .commands_goal import (
     cmd_goal_add,
+    cmd_goal_cancel,
     cmd_goal_import_queue,
     cmd_goal_list,
+    cmd_goal_resume,
     cmd_project_add,
     cmd_project_list,
     cmd_project_profile,
@@ -216,6 +218,14 @@ def build_parser() -> argparse.ArgumentParser:
     g_plan.add_argument("--enqueue", action="store_true", help="Enqueue proposed tasks as a goal.")
     g_plan.add_argument("--push-and-pr", action="store_true")
     _add_home_arg(g_plan)
+
+    g_res = goal_sub.add_parser("resume", help="Requeue FAILED/BLOCKED_HUMAN tasks in a goal.")
+    g_res.add_argument("goal_id", type=int, help="Goal ID to resume.")
+    _add_home_arg(g_res)
+
+    g_can = goal_sub.add_parser("cancel", help="Cancel a goal and stop pending tasks.")
+    g_can.add_argument("goal_id", type=int, help="Goal ID to cancel.")
+    _add_home_arg(g_can)
 
     logs_p = sub.add_parser("logs", help="View execution logs for workers or tasks.")
     logs_p.add_argument("--task", type=int, default=None, help="Task ID log to read.")
@@ -401,6 +411,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_goal_list(args)
         if args.goal_command == "plan":
             return cmd_goal_plan(args)
+        if args.goal_command == "resume":
+            return cmd_goal_resume(args)
+        if args.goal_command == "cancel":
+            return cmd_goal_cancel(args)
     if args.command == "logs":
         return cmd_logs(args)
     if args.command == "run-once":

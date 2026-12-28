@@ -8,11 +8,11 @@ from pathlib import Path
 from sqlalchemy.exc import IntegrityError
 
 from agentdev.application import ProjectProfilerService, expand_target_paths, import_json_queue
+from agentdev.application.control import cancel_goal_now, resume_goal_now
 from agentdev.domain.models import TaskState
 from agentdev.domain.visual_audit import ProjectRuntimeEnv
 from agentdev.infrastructure.config import ensure_runtime_dirs, resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
-from agentdev.infrastructure.db.models import GoalORM, ProjectORM
 from agentdev.infrastructure.db.repositories import (
     GoalRepository,
     ProjectRepository,
@@ -109,10 +109,7 @@ def cmd_project_set_tier(args: argparse.Namespace) -> int:
                 print(f"Error: unknown project slug '{args.slug}'.")
                 return 1
             session.commit()
-            print(
-                f"Updated project '{updated.slug}' max_tier_allowed -> "
-                f"T{updated.max_tier_allowed}"
-            )
+            print(f"Updated project '{updated.slug}' max_tier_allowed -> T{updated.max_tier_allowed}")  # noqa: E501
             return 0
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -148,7 +145,7 @@ def cmd_project_set_env(args: argparse.Namespace) -> int:
                 if args.branch_pattern is not None
                 else cur.branch_pattern
             )
-            env = ProjectRuntimeEnv(
+            repo.update_runtime_env(args.slug, ProjectRuntimeEnv(
                 command_runner=args.runner if args.runner is not None else cur.command_runner,
                 docker_image=d_img,
                 dev_server_cmd=args.dev_cmd if args.dev_cmd is not None else cur.dev_server_cmd,
@@ -157,10 +154,9 @@ def cmd_project_set_env(args: argparse.Namespace) -> int:
                 audit_routes=routes, viewports=cur.viewports, branch_pattern=b_pat,
                 expected_fingerprint=cur.expected_fingerprint,
                 audit_manifest_path=cur.audit_manifest_path,
-            )
-            repo.update_runtime_env(args.slug, env)
+            ))
             session.commit()
-            print(f"Updated project '{args.slug}' runtime_env -> runner={env.command_runner}")
+            print(f"Updated project '{args.slug}' runtime_env -> runner={args.runner or cur.command_runner}")  # noqa: E501
             return 0
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -183,26 +179,19 @@ def cmd_project_add(args: argparse.Namespace) -> int:
     try:
         with create_session_factory(engine)() as session:
             project = ProjectRepository(session).add(
-                slug=args.slug,
-                name=args.name or args.slug,
-                local_path=str(repo_path),
-                github_repo=args.github,
-                default_branch=args.branch,
-                venv_python_path=detected_venv,
-                prompt_language=args.lang,
+                slug=args.slug, name=args.name or args.slug, local_path=str(repo_path),
+                github_repo=args.github, default_branch=args.branch,
+                venv_python_path=detected_venv, prompt_language=args.lang,
                 max_tier_allowed=args.max_tier,
             )
             profile_res = None
             if getattr(args, "auto_profile", False) or getattr(args, "with_llm", False):
                 llm = (
                     LlamaServerClient(base_url=args.base_url, model=args.model)
-                    if getattr(args, "with_llm", False)
-                    else None
+                    if getattr(args, "with_llm", False) else None
                 )
                 profile_res = ProjectProfilerService().profile_project(
-                    session,
-                    project,
-                    llm_client=llm,
+                    session, project, llm_client=llm,
                     cloud_sanitize=bool(getattr(args, "cloud", False)),
                 )
             session.commit()
@@ -238,21 +227,13 @@ def cmd_project_profile(args: argparse.Namespace) -> int:
         print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
         return 1
 
-    llm = (
-        LlamaServerClient(base_url=args.base_url, model=args.model)
-        if args.with_llm
-        else None
-    )
+    llm = LlamaServerClient(base_url=args.base_url, model=args.model) if args.with_llm else None
     profiler = ProjectProfilerService()
     engine = init_database(paths.db_path)
     try:
         factory = create_session_factory(engine)
         if args.profile_all:
-            results = profiler.profile_all(
-                factory,
-                llm_client=llm,
-                cloud_sanitize=bool(args.cloud),
-            )
+            results = profiler.profile_all(factory, llm_client=llm, cloud_sanitize=bool(args.cloud))
             if not results:
                 print("(no projects registered)")
                 return 0
@@ -263,10 +244,7 @@ def cmd_project_profile(args: argparse.Namespace) -> int:
                     print(f"Error: unknown project slug '{args.slug}'.")
                     return 1
                 res = profiler.profile_project(
-                    session,
-                    project,
-                    llm_client=llm,
-                    cloud_sanitize=bool(args.cloud),
+                    session, project, llm_client=llm, cloud_sanitize=bool(args.cloud)
                 )
                 session.commit()
                 results = [res]
@@ -302,10 +280,7 @@ def cmd_project_list(home_override: Path | None) -> int:
                 return 0
             for proj in projects:
                 status = "active" if proj.active else "inactive"
-                print(
-                    f"{proj.slug} | {proj.local_path} | branch={proj.default_branch} | "
-                    f"lang={proj.prompt_language} | max_tier={proj.max_tier_allowed} | {status}"
-                )
+                print(f"{proj.slug} | {proj.local_path} | branch={proj.default_branch} | lang={proj.prompt_language} | max_tier={proj.max_tier_allowed} | {status}")  # noqa: E501
             return 0
     finally:
         engine.dispose()
@@ -392,17 +367,9 @@ def cmd_goal_import_queue(args: argparse.Namespace) -> int:
             if project is None:
                 print(f"Error: unknown project slug '{args.project_slug}'.")
                 return 1
-            result = import_json_queue(
-                session,
-                project,
-                queue_file,
-                push_and_pr=bool(args.push_and_pr),
-            )
+            result = import_json_queue(session, project, queue_file, push_and_pr=bool(args.push_and_pr))  # noqa: E501
             session.commit()
-            print(
-                f"Imported {result.tasks_created} task(s) into {len(result.goal_ids)} goal(s) "
-                f"(skipped {result.skipped_disabled} disabled)"
-            )
+            print(f"Imported {result.tasks_created} task(s) into {len(result.goal_ids)} goal(s) (skipped {result.skipped_disabled} disabled)")  # noqa: E501
             return 0
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -424,11 +391,8 @@ def cmd_goal_list(args: argparse.Namespace) -> int:
             projects = ProjectRepository(session).list_all()
             if args.project:
                 projects = [p for p in projects if p.slug == args.project]
-            goals_by_proj: list[tuple[ProjectORM, GoalORM]] = []
             g_repo = GoalRepository(session)
-            for proj in projects:
-                for g in g_repo.list_by_project(proj.id):
-                    goals_by_proj.append((proj, g))
+            goals_by_proj = [(p, g) for p in projects for g in g_repo.list_by_project(p.id)]
             if not goals_by_proj:
                 print("(no goals)")
                 return 0
@@ -440,3 +404,33 @@ def cmd_goal_list(args: argparse.Namespace) -> int:
             return 0
     finally:
         engine.dispose()
+
+
+def _goal_control_cli(args: argparse.Namespace, *, resume: bool) -> int:
+    paths = resolve_agentdev_home(home_override=args.home)
+    if not paths.db_path.is_file():
+        print("Error: agentdev is not initialized yet. Run `agentdev init` first.")
+        return 1
+    engine = init_database(paths.db_path)
+    try:
+        factory = create_session_factory(engine)
+        if resume:
+            ok, detail, _ = resume_goal_now(factory, args.goal_id)
+        else:
+            ok, detail = cancel_goal_now(
+                factory, args.goal_id, runtime_root=paths.home_dir / "runtime"
+            )
+        print(detail if ok else f"Error: {detail}")
+        return 0 if ok else 1
+    finally:
+        engine.dispose()
+
+
+def cmd_goal_resume(args: argparse.Namespace) -> int:
+    """Resume a goal by resetting FAILED/BLOCKED_HUMAN tasks to READY."""
+    return _goal_control_cli(args, resume=True)
+
+
+def cmd_goal_cancel(args: argparse.Namespace) -> int:
+    """Cancel a goal, mark pending/blocked tasks FAILED, and tear down any active env."""
+    return _goal_control_cli(args, resume=False)
