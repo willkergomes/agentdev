@@ -74,6 +74,7 @@ _GEMINI_T2_LITE = LlmProfileSpec(
     rpm_limit=15,
     rpd_limit=1_000,
     priority=10,
+    requires_vision=True,
 )
 
 _GEMINI_T2_FLASH = LlmProfileSpec(
@@ -99,6 +100,7 @@ _GEMINI_T3_PRO = LlmProfileSpec(
     rpm_limit=5,
     rpd_limit=100,
     priority=10,
+    requires_vision=True,
 )
 
 _OPENROUTER_T2_FREE = LlmProfileSpec(

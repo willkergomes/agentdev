@@ -9,8 +9,10 @@ from pathlib import Path
 from agentkit.budget import (
     AccountProfile,
     CallSpec,
+    CircuitBreakerConfig,
     ErrorKind,
     LLMProvider,
+    MediaItem,
     RouterConfig,
     RoutingAction,
     SanitizationDecision,
@@ -25,6 +27,13 @@ from agentdev.domain.models import FailureCategory, TierLevel
 from .safety import sanitize_for_cloud
 
 _CLOUD_TIERS = frozenset({TierLevel.CLOUD_FREE, TierLevel.FRONTIER})
+_FAILOVER_ERROR_KINDS = (
+    ErrorKind.PROVIDER_5XX,
+    ErrorKind.TRANSIENT_RATE_LIMIT,
+    ErrorKind.NETWORK,
+    ErrorKind.FATAL_QUOTA_DAILY,
+    ErrorKind.MODEL_NOT_FOUND,
+)
 
 
 @dataclass(frozen=True)
@@ -116,11 +125,21 @@ class TieredModelGateway:
             )
             for cfg in configs
         ]
+        self._tier_profile_counts: dict[str, int] = {}
+        for cfg in configs:
+            key = cfg.tier.name
+            self._tier_profile_counts[key] = self._tier_profile_counts.get(key, 0) + 1
         self._router: TieredBudgetRouter | None = (
             TieredBudgetRouter(self._ledger, lanes, sanitizer=_CloudPromptSanitizer())
             if lanes
             else None
         )
+        if self._router is not None:
+            for tier_name, count in self._tier_profile_counts.items():
+                if count > 1 and (tr := self._router.router_for(tier_name)) is not None:
+                    tr.circuit_breaker.config = CircuitBreakerConfig(
+                        failure_threshold=1, transient_failure_threshold=1
+                    )
 
     def close(self) -> None:
         """Close the underlying SQLite quota ledger cleanly."""
@@ -135,6 +154,8 @@ class TieredModelGateway:
         task_type: str = "code",
         max_tokens: int = 1536,
         external_untrusted: bool = False,
+        media: Sequence[MediaItem] = (),
+        requires_vision: bool = False,
     ) -> GatewayCallResult:
         """Invoke a model strictly inside `tier`, enforcing cloud redaction before routing."""
         if self._router is None or self._router.router_for(tier.name) is None:
@@ -148,13 +169,25 @@ class TieredModelGateway:
             )
 
         spec = CallSpec(
-            task_type=task_type,
-            system_text=system_prompt,
-            prompt_text=user_prompt,
-            expected_output_tokens=max_tokens,
-            metadata={"max_tokens": max_tokens},
+            task_type=task_type, system_text=system_prompt, prompt_text=user_prompt,
+            media_items=tuple(media), requires_vision=requires_vision,
+            expected_output_tokens=max_tokens, metadata={"max_tokens": max_tokens},
         )
+        max_attempts = max(1, self._tier_profile_counts.get(tier.name, 1))
+        attempted: set[str] = set()
         res = self._router.invoke(tier.name, spec, external_untrusted=external_untrusted)
+        last_err_res = res if (not res.ok and res.error is not None) else None
+        for _ in range(max_attempts - 1):
+            if res.ok or res.error is None or res.profile_id in attempted:
+                break
+            if res.error.kind not in _FAILOVER_ERROR_KINDS:
+                break
+            attempted.add(res.profile_id)
+            res = self._router.invoke(tier.name, spec, external_untrusted=external_untrusted)
+            if not res.ok and res.error is not None:
+                last_err_res = res
+        if not res.ok and res.error is None and last_err_res is not None:
+            res = last_err_res
 
         if not res.ok:
             if res.error is not None:
@@ -178,13 +211,8 @@ class TieredModelGateway:
                 err_msg = f"{res.rejection_reason} ({reasons})".strip()
                 prof_id = res.profile_id
             return GatewayCallResult(
-                ok=False,
-                tier=tier,
-                profile_id=prof_id,
-                model=res.model,
-                redactions_count=res.redactions_count,
-                failure_category=failure,
-                error=err_msg,
+                ok=False, tier=tier, profile_id=prof_id, model=res.model,
+                redactions_count=res.redactions_count, failure_category=failure, error=err_msg,
             )
 
         usage = res.usage
@@ -201,16 +229,8 @@ class TieredModelGateway:
         saved = (in_tok + out_tok) if tier == TierLevel.LOCAL else 0
 
         return GatewayCallResult(
-            ok=True,
-            tier=tier,
-            profile_id=res.profile_id,
-            model=res.model,
-            text=res.text,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-            actual_cost_micro_usd=actual_micro,
-            baseline_cloud_cost_micro_usd=baseline_micro,
-            cloud_tokens_saved=saved,
-            redactions_count=res.redactions_count,
-            latency_ms=usage.latency_ms,
+            ok=True, tier=tier, profile_id=res.profile_id, model=res.model, text=res.text,
+            input_tokens=in_tok, output_tokens=out_tok, actual_cost_micro_usd=actual_micro,
+            baseline_cloud_cost_micro_usd=baseline_micro, cloud_tokens_saved=saved,
+            redactions_count=res.redactions_count, latency_ms=usage.latency_ms,
         )

@@ -42,20 +42,12 @@ from agentdev.infrastructure.toolchains import ToolchainOutcome
 
 from .splitter import split_task_into_subtasks
 
-_ACTIVE_STATES = frozenset(
-    {
-        TaskState.PLANNED.value,
-        TaskState.READY.value,
-        TaskState.CLAIMED.value,
-        TaskState.TIER0_DETERMINISTIC.value,
-        TaskState.EXECUTING_LLM.value,
-        TaskState.VERIFYING.value,
-        TaskState.REFLECTING.value,
-        TaskState.SPLITTING.value,
-        TaskState.WAITING_SUBTASKS.value,
-        TaskState.ESCALATING.value,
-    }
-)
+_ACTIVE_STATES = frozenset({
+    TaskState.PLANNED.value, TaskState.READY.value, TaskState.CLAIMED.value,
+    TaskState.TIER0_DETERMINISTIC.value, TaskState.EXECUTING_LLM.value,
+    TaskState.VERIFYING.value, TaskState.REFLECTING.value, TaskState.SPLITTING.value,
+    TaskState.WAITING_SUBTASKS.value, TaskState.ESCALATING.value,
+})
 
 
 def capture_worktree_diff(worktree: Path, *, max_chars: int = 8000) -> tuple[str | None, int]:
@@ -91,17 +83,24 @@ def capture_worktree_diff(worktree: Path, *, max_chars: int = 8000) -> tuple[str
     return diff_text[:max_chars], changed_lines
 
 
+_GATE_LABELS = {
+    "ast_docstring": "ast_guard+ruff",
+    "isolated_test_file": "pytest-cov+ruff+pytest",
+    "search_replace": "search_replace+ast+ruff",
+    "docs_draft": "docs_guard",
+    "visual_audit": "visual_audit",
+    "qa_verify": "qa_verify",
+    "arch_plan": "arch_plan",
+    "pr_council": "pr_council",
+    "env_discover": "env_discover",
+    "env_up": "env_up",
+    "env_down": "env_down",
+}
+
+
 def gate_name_for_strategy(strategy: str) -> str:
     """Derive a concise verification gate label from the task edit strategy."""
-    if strategy == "ast_docstring":
-        return "ast_guard+ruff"
-    if strategy == "isolated_test_file":
-        return "pytest-cov+ruff+pytest"
-    if strategy == "search_replace":
-        return "search_replace+ast+ruff"
-    if strategy == "docs_draft":
-        return "docs_guard"
-    return "ruff"
+    return _GATE_LABELS.get(strategy, "ruff")
 
 
 def record_attempt_and_telemetry(
