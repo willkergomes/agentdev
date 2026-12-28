@@ -13,14 +13,18 @@ from agentkit.budget.providers import (
     GeminiRESTProvider,
     OpenAICompatibleRESTProvider,
 )
-from agentkit.budget.providers.gemini_rest import DEFAULT_GEMINI_BASE_URL
-from agentkit.budget.providers.openai_compat_rest import DEFAULT_OPENAI_BASE_URL
 from sqlalchemy.orm import Session
 
 from agentdev.domain.llm_stacks import LlmProfileSpec
 from agentdev.domain.models import TierLevel
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache
 
+from .cloudflare_gateway import (
+    cf_gateway_headers_for_url,
+    make_cf_gateway_opener,
+    resolve_cloudflare_gateway_config,
+    resolve_effective_base_url,
+)
 from .gateway import TieredModelGateway, TierProfileConfig
 from .llama_server import DEFAULT_UNATTENDED_MAX_TOKENS, LlamaServerClient, LlmInvocationResult
 
@@ -43,6 +47,7 @@ def build_tier_profile_configs(
     env: Mapping[str, str] | None = None,
 ) -> list[TierProfileConfig]:
     """Build `TierProfileConfig` entries for enabled profiles whose API keys are present."""
+    cf_cfg = resolve_cloudflare_gateway_config(env)
     configs: list[TierProfileConfig] = []
     for spec in specs:
         if not spec.enabled:
@@ -50,7 +55,16 @@ def build_tier_profile_configs(
         has_key, api_key = resolve_profile_key_status(spec, env=env)
         if not has_key:
             continue
+        try:
+            resolved_url, via_cf = resolve_effective_base_url(spec, cf_cfg)
+        except ValueError:
+            continue
 
+        opener = (
+            make_cf_gateway_opener(cf_cfg.token)
+            if (via_cf and cf_cfg is not None and cf_cfg.token)
+            else None
+        )
         tier_label: Literal["free", "paid"] = (
             "paid" if spec.tier == TierLevel.FRONTIER else "free"
         )
@@ -59,20 +73,22 @@ def build_tier_profile_configs(
             assert api_key is not None
             provider = GeminiRESTProvider(
                 api_key,
-                base_url=spec.base_url or DEFAULT_GEMINI_BASE_URL,
+                base_url=resolved_url,
+                opener=opener,
             )
             account_id = spec.api_key_env or "gemini"
         elif spec.provider == "openai_compat":
             provider = OpenAICompatibleRESTProvider(
-                base_url=spec.base_url or DEFAULT_OPENAI_BASE_URL,
+                base_url=resolved_url,
                 api_key=api_key,
                 provider_name=spec.profile_id,
                 fallback_on_response_format_error=True,
+                opener=opener,
             )
             account_id = spec.api_key_env or spec.profile_id
         else:
             provider = OpenAICompatibleRESTProvider(
-                base_url=spec.base_url or DEFAULT_LLAMA_BASE_URL,
+                base_url=resolved_url or DEFAULT_LLAMA_BASE_URL,
                 api_key=None,
                 provider_name="llama_server",
                 timeout_sec=180.0,
@@ -108,6 +124,7 @@ class GatewayLlmAdapter(LlamaServerClient):
         default_seed: int | None = None,
         vision_base_url: str | None = None,
         vision_api_key: str | None = None,
+        vision_extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(
             base_url="gateway://agentkit",
@@ -119,6 +136,7 @@ class GatewayLlmAdapter(LlamaServerClient):
         self._tier = tier
         self._vision_base_url = vision_base_url
         self._vision_api_key = vision_api_key
+        self._vision_extra_headers = dict(vision_extra_headers or {})
 
     @property
     def tier(self) -> TierLevel:
@@ -135,6 +153,7 @@ class GatewayLlmAdapter(LlamaServerClient):
             default_seed=params.seed,
             vision_base_url=self._vision_base_url,
             vision_api_key=self._vision_api_key,
+            vision_extra_headers=self._vision_extra_headers,
         )
 
     def chat(
@@ -180,6 +199,7 @@ def build_gateway_for_tier(
     env: Mapping[str, str] | None = None,
 ) -> GatewayLlmAdapter | None:
     """Build a `GatewayLlmAdapter` for `tier` from cached SQLite `llm_profiles`."""
+    cf_cfg = resolve_cloudflare_gateway_config(env)
     all_specs = LlmProfileCache.get_profiles(session)
     tier_specs = [s for s in all_specs if s.tier == tier]
     configs = build_tier_profile_configs(tier_specs, env=env)
@@ -190,18 +210,16 @@ def build_gateway_for_tier(
     first_spec = next((s for s in tier_specs if s.profile_id == first_id), None)
     v_url: str | None = None
     v_key: str | None = None
+    v_headers: dict[str, str] = {}
     if first_spec is not None:
         _, v_key = resolve_profile_key_status(first_spec, env=env)
-        if first_spec.provider == "gemini":
-            v_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-        elif first_spec.provider == "openai_compat":
-            v_url = first_spec.base_url or DEFAULT_OPENAI_BASE_URL
-        else:
-            v_url = first_spec.base_url or DEFAULT_LLAMA_BASE_URL
+        v_url, _ = resolve_effective_base_url(first_spec, cf_cfg, for_vision=True)
+        v_headers = cf_gateway_headers_for_url(v_url, cf_cfg)
     return GatewayLlmAdapter(
         gateway,
         tier=tier,
         model=configs[0].profile.model,
         vision_base_url=v_url,
         vision_api_key=v_key,
+        vision_extra_headers=v_headers,
     )

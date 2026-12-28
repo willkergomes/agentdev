@@ -124,14 +124,21 @@ def _stop_process(proc: Any) -> None:
         pass
 
 
-def _resolve_llm_endpoint(llm: Any) -> tuple[str, str, str | None, Any]:
+def _resolve_llm_endpoint(llm: Any) -> tuple[str, str, str | None, Any, dict[str, str]]:
     base_url = str(getattr(llm, "base_url", "http://127.0.0.1:8080/v1"))
     model = str(getattr(llm, "model", "local-model"))
     api_key = getattr(llm, "_api_key", None)
     http_client = getattr(llm, "_http_client", None)
     if base_url.startswith("gateway://") and getattr(llm, "_vision_base_url", None):
-        return str(llm._vision_base_url), model, getattr(llm, "_vision_api_key", None), http_client
-    return base_url, model, api_key, http_client
+        raw_headers = getattr(llm, "_vision_extra_headers", None) or {}
+        return (
+            str(llm._vision_base_url),
+            model,
+            getattr(llm, "_vision_api_key", None),
+            http_client,
+            dict(raw_headers),
+        )
+    return base_url, model, api_key, http_client, {}
 
 
 def _write_report(report_path: Path, report: VisualAuditReport) -> None:
@@ -224,13 +231,16 @@ class PlaywrightVisualAuditAdapter:
                     changed_paths=(report_path,),
                 )
 
-            base_url, model, api_key, http_client = _resolve_llm_endpoint(llm)
+            base_url, model, api_key, http_client, extra_headers = _resolve_llm_endpoint(llm)
             vp_desc = ", ".join(f"{c.route}@{c.viewport[0]}x{c.viewport[1]}" for c in captures)
             user_prompt = f"Audit screenshots for {target_url} ({vp_desc}).\n{instruction}".strip()
+            vision_kwargs: dict[str, Any] = {}
+            if extra_headers:
+                vision_kwargs["extra_headers"] = extra_headers
             vres = self._vision_fn(
                 base_url=base_url, model=model, system_prompt=_SYSTEM_VISION_PROMPT,
                 user_prompt=user_prompt, image_paths=[c.screenshot_path for c in captures],
-                api_key=api_key, http_client=http_client,
+                api_key=api_key, http_client=http_client, **vision_kwargs,
             )
             llm_res = LlmInvocationResult(
                 ok=vres.ok, text=vres.text, model=vres.model, input_tokens=vres.input_tokens,

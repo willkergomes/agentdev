@@ -1,4 +1,4 @@
-# agentdev User Guide (`v0.20.0`)
+# agentdev User Guide (`v0.21.0`)
 
 Complete operational reference for running `agentdev` as an autonomous, multi-project, local-first software development agent. Covers architecture, autonomous feedback loops, per-goal delivery lifecycle, full CLI reference, tiered LLM stacks, **local model lifecycle & `gpu-6gb` hardware presets**, **model-affinity batch scheduling**, roles & portable `SKILL.md` skills, autonomous Playbook simulations (`structured` & AutoGen-style `free_chat`), **`ui-audit` Playwright+Vision sweeps & `ToolchainRegistry`**, the **4-workspace Streamlit Control Plane** (including integrated `2D/3D` Office, unified `Deliberate -> Sessions`, and `Ops & Settings -> Workers` spawn/stop/delete manager), and overnight troubleshooting.
 
@@ -231,8 +231,29 @@ flowchart LR
     C -->|"Tier 2 / 3"| G["CodeAndEnvRedactor + InputGuard -> agentkit REST Provider"]
 ```
 
-- **Built-in presets:** `gemini-efficiency` (`local-llama` → `gemini-3.5-flash-lite` → `gemini-3.8-flash` → `gemini-3.1-pro-preview`), `hybrid-gemini-openrouter`, and `openai-compat-stack`. The `model` field accepts any free-text ID.
+- **Built-in presets (6):**
+  - `gemini-efficiency`: `local-llama` → `gemini-3.5-flash-lite` → `gemini-3.8-flash` → `gemini-3.1-pro-preview`.
+  - `hybrid-gemini-openrouter`: adds `openrouter-t2-free` fallback in Tier 2.
+  - `openai-compat-stack`: `local-llama` → Groq → OpenRouter → OpenAI `gpt-4.1`.
+  - `cloudflare-free-cascade`: maximum free-tier resilience (`gemini-3.5-flash-lite` → `gemini-3.8-flash` vision → `groq` → `openrouter`) routed via Cloudflare AI Gateway when configured.
+  - `cloudflare-unified-compat`: BYOK / Stored Keys stack using `base_url="cf-gateway://compat"` and `CF_AI_GATEWAY_TOKEN` only.
+  - `local-vision-hybrid`: `local-llama` + `local-vlm` (`requires_vision=True`) in Tier 1 with `gemini-3.8-flash` vision fallback in Tier 2.
 - **Security invariant:** `llm_profiles` stores **only `api_key_env`** variable names — never raw API keys.
+
+### 4.1.1 Cloudflare AI Gateway (Optional, `v0.21.0`)
+
+Route cloud LLM and Vision (`ui-audit`) calls through **Cloudflare AI Gateway** for centralized caching, rate limits, fallback logs, and optional BYOK Stored Keys — matching the `wenna-web` integration:
+
+```dotenv
+CF_AI_GATEWAY_ACCOUNT_ID=your_account_id
+CF_AI_GATEWAY_NAME=your_gateway_name
+CF_AI_GATEWAY_TOKEN=optional_authenticated_gateway_or_byok_token
+# AGENTDEV_CF_AI_GATEWAY_DISABLED=1  # Uncomment to bypass and hit providers directly
+```
+
+- **Transparent proxy mode:** With `CF_AI_GATEWAY_ACCOUNT_ID` and `CF_AI_GATEWAY_NAME` set, `gemini`, `groq`, `openrouter`, and `openai` are automatically routed through `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/<provider>`. Local `llama_server` (`127.0.0.1`/`localhost`) and custom unknown hosts are never redirected.
+- **Unified `/compat` BYOK mode:** Use preset `cloudflare-unified-compat` (`base_url="cf-gateway://compat"`, `api_key_env="CF_AI_GATEWAY_TOKEN"`) to authenticate once with Cloudflare Stored Keys.
+- **Anti-SSRF guarantee:** The `cf-aig-authorization: Bearer <token>` header is injected strictly when the target hostname is `gateway.ai.cloudflare.com`.
 
 ### 4.2 Read-Only `SKILL.md` Precedence (Zero Copying)
 

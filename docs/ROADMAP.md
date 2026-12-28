@@ -123,6 +123,12 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Pluggable `ToolchainRegistry` (`infrastructure/toolchains/registry.py`) wired into `SingleWorkerRunner`.
 - Optional `[visual]` (`playwright>=1.48`) `PlaywrightVisualAuditAdapter` with ephemeral dev-server teardown and `invoke_vision_chat()` (mandatory `sanitize_for_cloud()` on non-local URLs), `ui-audit` dispatch, `ModelRouter` `requires_vision` enforcement, and planner/UI/persona support.
 
+## Wave 21 (`v0.21.0`) — Cloudflare AI Gateway & Expanded LLM Presets *(Completed)*
+- Spec: [`specs/021-cloudflare-ai-gateway-and-presets-spec.md`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
+- Transparent Cloudflare AI Gateway proxy routing (`gemini`, `groq`, `openrouter`, `openai`) + unified `/compat` BYOK endpoint (`cf-gateway://compat`), with anti-SSRF `cf-aig-authorization` injection (`gateway.ai.cloudflare.com` only) and Vision `extra_headers` support.
+- 3 new built-in LLM presets: `cloudflare-free-cascade`, `cloudflare-unified-compat`, and `local-vision-hybrid` (6 total).
+- Zero DB migrations; CLI (`agentdev llm list`) and UI (`LLM Tiers & Hardware`) routing status observability.
+
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*
 - PyPI / `pipx install agentdev` packaging, Windows Task Scheduler & Linux `systemd` templates.
 - Second `ToolchainAdapter` (e.g., TypeScript/Node) proving port portability.

@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from .cloudflare_gateway import (
+    CF_GATEWAY_COMPAT_SCHEME,
+    CF_GATEWAY_HOST,
+    CloudflareGatewayConfig,
+    cf_gateway_headers_for_url,
+    make_cf_gateway_opener,
+    resolve_cloudflare_gateway_config,
+    resolve_effective_base_url,
+)
 from .gateway import GatewayCallResult, TieredModelGateway, TierProfileConfig
 from .llama_server import (
     DEFAULT_LLAMA_BASE_URL,
@@ -30,7 +39,10 @@ from .safety import (
 from .vision_client import VisionInvocationResult, invoke_vision_chat
 
 __all__ = [
+    "CF_GATEWAY_COMPAT_SCHEME",
+    "CF_GATEWAY_HOST",
     "CloudSanitizationResult",
+    "CloudflareGatewayConfig",
     "CodeAndEnvRedactor",
     "DEFAULT_LLAMA_BASE_URL",
     "DEFAULT_UNATTENDED_MAX_TOKENS",
@@ -48,7 +60,11 @@ __all__ = [
     "build_code_input_guard",
     "build_gateway_for_tier",
     "build_tier_profile_configs",
+    "cf_gateway_headers_for_url",
     "invoke_vision_chat",
+    "make_cf_gateway_opener",
+    "resolve_cloudflare_gateway_config",
+    "resolve_effective_base_url",
     "resolve_profile_key_status",
     "sanitize_for_cloud",
     "strip_thinking_and_fences",

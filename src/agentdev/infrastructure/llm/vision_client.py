@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,6 +44,7 @@ def invoke_vision_chat(
     user_prompt: str,
     image_paths: Sequence[Path],
     api_key: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
     max_tokens: int = 1536,
     timeout_seconds: float = 180.0,
     temperature: float = 0.2,
@@ -91,6 +92,10 @@ def invoke_vision_chat(
         "temperature": temperature,
     }
     headers: dict[str, str] = {"Content-Type": "application/json"}
+    if extra_headers:
+        for k, v in extra_headers.items():
+            if k.lower() not in {"content-type", "authorization"}:
+                headers[k] = v
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 

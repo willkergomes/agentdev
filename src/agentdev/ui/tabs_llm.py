@@ -21,6 +21,11 @@ from agentdev.domain.runtime import (
 )
 from agentdev.infrastructure.db.engine import run_with_sqlite_retry
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
+from agentdev.infrastructure.llm.cloudflare_gateway import (
+    CloudflareGatewayConfig,
+    resolve_cloudflare_gateway_config,
+    resolve_effective_base_url,
+)
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
 from agentdev.ui.loading import button_disabled, ui_loading_guard
 
@@ -32,10 +37,41 @@ def _key_status(spec: LlmProfileSpec) -> str:
     return "SET" if has_key else "MISSING_KEY"
 
 
+def _routing_label(spec: LlmProfileSpec, cf_cfg: CloudflareGatewayConfig | None) -> str:
+    if spec.provider == "llama_server":
+        return "Local"
+    try:
+        _, via_cf = resolve_effective_base_url(spec, cf_cfg)
+    except ValueError:
+        return "Direct"
+    return "CF Gateway" if via_cf else "Direct"
+
+
 def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
     """Render the LLM Tiers & Providers control panel (placed outside auto-refresh fragments)."""
     if fb := st.session_state.pop("llm_profiles_feedback", None):
         st.success(fb)
+
+    cf_cfg: CloudflareGatewayConfig | None = None
+    cf_err: str | None = None
+    try:
+        cf_cfg = resolve_cloudflare_gateway_config()
+    except ValueError as exc:
+        cf_err = str(exc)
+
+    if cf_err:
+        st.error(f"Cloudflare AI Gateway: {cf_err}")
+    elif cf_cfg is not None:
+        auth_label = "SET" if cf_cfg.token else "OFF"
+        st.info(
+            f"Cloudflare AI Gateway: **ACTIVE** "
+            f"(`{cf_cfg.account_id}/{cf_cfg.gateway_name}` · Auth: `{auth_label}`)"
+        )
+    else:
+        st.caption(
+            "Cloudflare AI Gateway: **DIRECT** "
+            "(set `CF_AI_GATEWAY_ACCOUNT_ID` and `CF_AI_GATEWAY_NAME` to enable)"
+        )
 
     st.caption(
         "Profiles are stored in SQLite (`llm_profiles`) with an auto-invalidated RAM cache. "
@@ -94,6 +130,7 @@ def render_llm_profiles_tab(st: Any, factory: sessionmaker[Session]) -> None:
                 "vision": s.requires_vision,
                 "api_key_env": s.api_key_env or "-",
                 "key_status": _key_status(s),
+                "routing": _routing_label(s, cf_cfg),
                 "enabled": s.enabled,
             }
             for s in profiles

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .models import TierLevel
 from .runtime import LocalRuntimeSpec
@@ -113,6 +113,19 @@ _OPENROUTER_T2_FREE = LlmProfileSpec(
     priority=30,
 )
 
+_GROQ_T2_FAST = LlmProfileSpec(
+    profile_id="groq-t2-fast",
+    tier=TierLevel.CLOUD_FREE,
+    provider="openai_compat",
+    model="llama-3.3-70b-versatile",
+    base_url="https://api.groq.com/openai/v1",
+    api_key_env="GROQ_API_KEY",
+    context_window=32_768,
+    rpm_limit=30,
+    rpd_limit=1_000,
+    priority=10,
+)
+
 BUILTIN_LLM_PRESETS: dict[str, tuple[LlmProfileSpec, ...]] = {
     "gemini-efficiency": (
         _LOCAL_LLAMA,
@@ -129,18 +142,7 @@ BUILTIN_LLM_PRESETS: dict[str, tuple[LlmProfileSpec, ...]] = {
     ),
     "openai-compat-stack": (
         _LOCAL_LLAMA,
-        LlmProfileSpec(
-            profile_id="groq-t2-fast",
-            tier=TierLevel.CLOUD_FREE,
-            provider="openai_compat",
-            model="llama-3.3-70b-versatile",
-            base_url="https://api.groq.com/openai/v1",
-            api_key_env="GROQ_API_KEY",
-            context_window=32_768,
-            rpm_limit=30,
-            rpd_limit=1_000,
-            priority=10,
-        ),
+        _GROQ_T2_FAST,
         LlmProfileSpec(
             profile_id="openrouter-t2-free",
             tier=TierLevel.CLOUD_FREE,
@@ -165,6 +167,82 @@ BUILTIN_LLM_PRESETS: dict[str, tuple[LlmProfileSpec, ...]] = {
             rpd_limit=100,
             priority=10,
         ),
+    ),
+    "cloudflare-free-cascade": (
+        _LOCAL_LLAMA,
+        _GEMINI_T2_LITE,
+        replace(_GEMINI_T2_FLASH, priority=20, requires_vision=True),
+        replace(_GROQ_T2_FAST, priority=30),
+        replace(_OPENROUTER_T2_FREE, priority=40),
+        _GEMINI_T3_PRO,
+    ),
+    "cloudflare-unified-compat": (
+        _LOCAL_LLAMA,
+        LlmProfileSpec(
+            profile_id="cf-compat-gemini-lite",
+            tier=TierLevel.CLOUD_FREE,
+            provider="openai_compat",
+            model="google-ai-studio/gemini-3.5-flash-lite",
+            base_url="cf-gateway://compat",
+            api_key_env="CF_AI_GATEWAY_TOKEN",
+            context_window=1_000_000,
+            rpm_limit=15,
+            rpd_limit=1_000,
+            priority=10,
+        ),
+        LlmProfileSpec(
+            profile_id="cf-compat-gemini-flash",
+            tier=TierLevel.CLOUD_FREE,
+            provider="openai_compat",
+            model="google-ai-studio/gemini-3.8-flash",
+            base_url="cf-gateway://compat",
+            api_key_env="CF_AI_GATEWAY_TOKEN",
+            context_window=1_000_000,
+            rpm_limit=10,
+            rpd_limit=500,
+            priority=20,
+            requires_vision=True,
+        ),
+        LlmProfileSpec(
+            profile_id="cf-compat-groq-fast",
+            tier=TierLevel.CLOUD_FREE,
+            provider="openai_compat",
+            model="groq/llama-3.3-70b-versatile",
+            base_url="cf-gateway://compat",
+            api_key_env="CF_AI_GATEWAY_TOKEN",
+            context_window=32_768,
+            rpm_limit=30,
+            rpd_limit=1_000,
+            priority=30,
+        ),
+        LlmProfileSpec(
+            profile_id="cf-compat-gemini-pro",
+            tier=TierLevel.FRONTIER,
+            provider="openai_compat",
+            model="google-ai-studio/gemini-3.1-pro-preview",
+            base_url="cf-gateway://compat",
+            api_key_env="CF_AI_GATEWAY_TOKEN",
+            context_window=1_000_000,
+            rpm_limit=5,
+            rpd_limit=100,
+            priority=10,
+        ),
+    ),
+    "local-vision-hybrid": (
+        _LOCAL_LLAMA,
+        LlmProfileSpec(
+            profile_id="local-vlm",
+            tier=TierLevel.LOCAL,
+            provider="llama_server",
+            model="local-vlm",
+            base_url="http://127.0.0.1:8080/v1",
+            context_window=8_192,
+            priority=20,
+            requires_vision=True,
+            vram_estimate_mb=4_800,
+        ),
+        replace(_GEMINI_T2_FLASH, priority=10, requires_vision=True),
+        _GEMINI_T3_PRO,
     ),
 }
 

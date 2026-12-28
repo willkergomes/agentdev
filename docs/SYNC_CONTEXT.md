@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.20.0` (`ui-audit` Playwright+VLM, `ToolchainRegistry` & `ProjectRuntimeEnv`)
+- **Version:** `0.21.0` (Cloudflare AI Gateway Routing & Expanded LLM Presets)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -61,6 +61,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 18D (`v0.18.0`) — `AGENTDEV_LLAMA_CACHE`, Open `v1.0.0` Milestone, Orchestrator Protocol & Multi-Project Skills:** Added `--llama-cache` > `AGENTDEV_LLAMA_CACHE` > `LLAMA_CACHE` precedence and relative GGUF resolution (`domain/runtime.py`, `runtime_manager.py`, `worker`/`llm` CLI), documented `Delta-Spec + Model Routing` in `.agents/ORCHESTRATOR_ARCHITECT.md`, switched `v1.0.0` to an open milestone, created 6 global + 9 project `SKILL.md` files, and expanded [`docs/USER_GUIDE.md`](USER_GUIDE.md) with the Skills Guide. Spec: [`018`](../specs/018-model-lifecycle-and-affinity-scheduler-spec.md).
 - [x] **Wave 19 (`v0.19.0`) — 4-Workspace UX Consolidation, Unified Sessions & Worker Lifecycle:** Consolidated Streamlit UI into 4 workspaces (`Office`, `Work`, `Deliberate`, `Ops & Settings`) with `3D (Demo)` isolated outside `@st.fragment`, unified `Persona Council` + `Playbook Studio` inside `Deliberate -> Sessions`, added `application/worker_lifecycle.py` (detached `spawn_local_worker`, `STOP` IPC `request_stop_worker`, PID-guarded `delete_worker_record`), `agentdev worker --stop / --delete`, and `Ops & Settings -> Workers` tab. Spec: [`019`](../specs/019-ux-consolidation-and-worker-lifecycle-spec.md).
 - [x] **Wave 20 (`v0.20.0`) — Visual UI Audit (`Playwright + VLM`), `ToolchainRegistry` & `ProjectRuntimeEnv`:** Pure `domain/visual_audit.py` + `VisualAuditPort`, Alembic `0009_project_runtime_env`, `agentdev project set-env`, `ToolchainRegistry` wired into `SingleWorkerRunner`, `invoke_vision_chat()` with cloud sanitization, `PlaywrightVisualAuditAdapter` (`[visual]` extra), `ui-audit` dispatch, and `ModelRouter` `requires_vision` routing. Spec: [`020`](../specs/020-visual-audit-and-toolchain-registry-spec.md).
+- [x] **Wave 21 (`v0.21.0`) — Cloudflare AI Gateway & Expanded LLM Presets:** Transparent per-provider Cloudflare AI Gateway routing (`gemini` text/vision, `groq`, `openrouter`, `openai`) + unified `/compat` BYOK endpoint (`cf-gateway://compat`), anti-SSRF `cf-aig-authorization` guard (`gateway.ai.cloudflare.com` only), Vision `extra_headers` forwarding, 3 new presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`, 6 total), zero DB migrations, and CLI/UI routing status observability. Spec: [`021`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification

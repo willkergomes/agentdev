@@ -21,6 +21,10 @@ from agentdev.domain.runtime import (
 from agentdev.infrastructure.config import resolve_agentdev_home
 from agentdev.infrastructure.db import create_session_factory, init_database
 from agentdev.infrastructure.db.repositories_llm import LlmProfileCache, LlmProfileRepository
+from agentdev.infrastructure.llm.cloudflare_gateway import (
+    CloudflareGatewayConfig,
+    resolve_cloudflare_gateway_config,
+)
 from agentdev.infrastructure.llm.provider_factory import resolve_profile_key_status
 from agentdev.infrastructure.llm.runtime_manager import build_local_runtime_manager
 
@@ -148,6 +152,20 @@ def _cmd_list(args: argparse.Namespace) -> int:
     db_path = _require_db(args.home)
     if db_path is None:
         return 1
+    cf_cfg: CloudflareGatewayConfig | None = None
+    try:
+        cf_cfg = resolve_cloudflare_gateway_config()
+    except ValueError as exc:
+        print(f"Cloudflare AI Gateway: ERROR ({exc})")
+    else:
+        if cf_cfg is not None:
+            auth_label = "SET" if cf_cfg.token else "OFF"
+            print(
+                f"Cloudflare AI Gateway: ACTIVE "
+                f"({cf_cfg.account_id}/{cf_cfg.gateway_name} | Auth: {auth_label})"
+            )
+        else:
+            print("Cloudflare AI Gateway: DIRECT")
     engine = init_database(db_path)
     try:
         with create_session_factory(engine)() as session:
