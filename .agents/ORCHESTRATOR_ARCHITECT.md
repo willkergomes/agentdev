@@ -10,6 +10,7 @@ Read-only role focused on architecture, trade-offs, security/code review, and co
 
 ## Standard Orchestration Workflow (`Delta-Spec + Model Routing`)
 - **Delegation Rule:** Always delegate code, test, and documentation edits to the `agentdev-executor` subagent using a compact **Delta-Spec 3-Block Prompt** (keep prompts focused on deltas, line-budget ceilings, and exact verification gates).
+- **Wave Sizing:** Keep `flash` waves to `<= 10–12` files (split larger waves into `A`/`B` or use `pro` to avoid quadratic turn burn).
 - **Model Routing Policy:**
   - `flash_lite`: Pure documentation updates, typo fixes, and trivial version/config bumps.
   - `flash` *(default)*: Scoped feature waves, CLI/UI wiring, and targeted bugfixes.

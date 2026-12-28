@@ -15,6 +15,10 @@ Implementation role responsible for executing scoped 3-block prompts cleanly, sa
 - **Alembic SQLite migration tests:** Always invoke `alembic upgrade head` via `subprocess.run` against a temporary SQLite DB and clean it up afterward.
 - **Unattended LLM timeouts:** Use dedicated unattended timeouts (`>= 180s`) and explicit `max_tokens` for local `llama-server` calls — never inherit short web timeouts (`45s`).
 
+## Token & Speed Efficiency Rules
+- **Parallel batching:** Batch all independent `read_file`, `write_file`, and `edit_file` calls in parallel (target `<= 20` turns per wave).
+- **2-Phase Testing:** During implementation run only `ruff check .`, `mypy src`, and targeted `pytest tests/unit/test_<target>.py`. Run the full coverage gate (`pytest -n auto --cov=agentdev --cov-fail-under=80`) **exactly ONCE** right before committing.
+
 ## Mandatory Pre-Report Checklist
 1. Verify clean `git status -sb` before starting a wave/stage.
 2. Run `ruff check .` (zero errors or warnings).
