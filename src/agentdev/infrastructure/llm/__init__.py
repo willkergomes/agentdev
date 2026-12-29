@@ -25,6 +25,7 @@ from .llama_server import (
     strip_thinking_and_fences,
     strip_thinking_and_outer_fences,
 )
+from .prompt_compiler import clear_prompt_prefix_cache, compile_toolchain_prompt
 from .provider_factory import (
     GatewayLlmAdapter,
     build_gateway_for_tier,
@@ -63,6 +64,8 @@ __all__ = [
     "build_tier_profile_configs",
     "cf_gateway_headers_for_url",
     "cf_gateway_mode_label",
+    "clear_prompt_prefix_cache",
+    "compile_toolchain_prompt",
     "invoke_vision_chat",
     "make_cf_gateway_opener",
     "resolve_cloudflare_gateway_config",

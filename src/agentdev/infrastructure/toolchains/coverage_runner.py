@@ -14,6 +14,7 @@ from agentdev.infrastructure.llm import (
     DEFAULT_UNATTENDED_MAX_TOKENS,
     LlamaServerClient,
     LlmInvocationResult,
+    compile_toolchain_prompt,
     strip_thinking_and_fences,
 )
 
@@ -109,20 +110,17 @@ def execute_coverage_tests(
         if not uncovered:
             return True, f"No uncovered functions in {target_rel}.", (), ()
 
-        sys_prompt = (
-            "You are a QA engineer specializing in pytest. Return ONLY valid self-contained "
-            "Python unit test code covering the uncovered functions listed."
+        compiled_sys, compiled_user, _ = compile_toolchain_prompt(
+            role_id="coverage-tests",
+            system_preamble=(
+                "You are a QA engineer specializing in pytest. Return ONLY valid self-contained "
+                "Python unit test code covering the uncovered functions listed."
+            ),
+            rules_context=rules_context,
+            dynamic_context=f"Target file ({target_rel}):\n```python\n{source_text}\n```",
+            user_prompt=f"Uncovered functions: {', '.join(uncovered)}",
         )
-        rules_block = (
-            f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
-            if rules_context.strip()
-            else ""
-        )
-        user_prompt = (
-            f"Target file ({target_rel}):\n```python\n{source_text}\n```\n\n"
-            f"Uncovered functions: {', '.join(uncovered)}{rules_block}"
-        )
-        llm_res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
+        llm_res = llm.chat(compiled_sys, compiled_user, max_tokens=max_tokens)
         if not llm_res.ok:
             return False, llm_res.error or "LLM call failed", (), (llm_res,)
 

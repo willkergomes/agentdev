@@ -252,7 +252,7 @@ def test_cf_gateway_token_sanitized_and_rules_forwarded(
         dry_run=True,
     )
     assert out.ok
-    assert "Use integer BRL centavos only." in edit_llm.calls[0][1]
+    assert "Use integer BRL centavos only." in edit_llm.calls[0][0]
 
     draft_llm = _CaptureLlm("# Mod Docs\nAdds ints.")
     draft_out = tc.run_docs_draft(
@@ -264,7 +264,7 @@ def test_cf_gateway_token_sanitized_and_rules_forwarded(
         dry_run=True,
     )
     assert draft_out.ok
-    assert "Document money invariants." in draft_llm.calls[0][1]
+    assert "Document money invariants." in draft_llm.calls[0][0]
 
     shot = tmp_path / "shot.png"
     shot.write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -512,6 +512,6 @@ def test_runner_wires_branch_pattern_and_project_rules(tmp_path: Path) -> None:
         summary = runner.run_goal(gid)
         assert summary.branch == f"docs/guide-g{gid}"
         assert summary.tasks_ok == 1
-        assert "Use strict typing." in llm.calls[0][1]
+        assert "Use strict typing." in llm.calls[0][0]
     finally:
         engine.dispose()

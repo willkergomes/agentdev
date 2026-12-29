@@ -1,6 +1,6 @@
 # Spec 014 — Worker Roles, Portable `SKILL.md`, Cosmic Auto-Naming & Per-Role LLM Ladders
 
-**Status:** Implemented (`Wave 14`, `v0.14.0`)
+**Status:** Implemented (`Wave 14`, `v0.14.0`; updated in `Wave 34`, `v0.34.0` for `agentkit.prompts`)
 
 ## 1. Purpose & Design Invariants
 
@@ -67,12 +67,15 @@ When `agentdev worker` (or a playbook participant) is started without an explici
 ## 5. Read-Only `SkillLoader` & `PersonaAdvisorService`
 
 - **`infrastructure/skills/loader.py`:**
-  - Resolves skills read-only in strict precedence:
+  - Resolves skills read-only via `agentkit.prompts.ScopedPromptRegistry` + `InMemoryPromptRegistry` in strict precedence:
     1. `<repo>/.agents/skills/<skill-id>/SKILL.md` (`source="project"`)
     2. `~/.agentdev/skills/<skill-id>/SKILL.md` (`source="global"`)
-    3. Package built-in presets (`source="builtin"`)
-  - Supports explicit namespaced references (`project:<id>`, `global:<id>`, `builtin:<id>`) to avoid shadowing ambiguity.
-  - Parses simple YAML-like frontmatter (`key: value` and lists) using pure Python (zero `PyYAML` dependency) and reads files with `encoding="utf-8-sig"`.
+    3. Package built-in presets (`source="builtin"`; `python-docstrings-fim` and `lint-hygiene` use semantic `override_llm_chain=("tier:local",)`)
+  - Supports explicit namespaced references (`project:<id>`, `global:<id>`, `builtin:<id>`) and case-insensitive lookup via normalized lowercase registry keys.
+  - Delegates standard `SKILL.md` frontmatter parsing to `agentkit.prompts.load_skill_markdown(path, fallback_id=...)`, retaining a small defensive fallback solely when `ValueError` is raised (frontmatter-less, bare-CSV, or legacy files). Files are read with `encoding="utf-8-sig"`.
+- **`infrastructure/llm/prompt_compiler.py`:**
+  - Wraps `agentkit.prompts.PromptCompiler` + `LRUPromptPrefixCache(max_entries=128)` behind thread-safe `compile_toolchain_prompt()` / `clear_prompt_prefix_cache()`.
+  - Keeps Layer 1 (`static_prefix`: `role_id`, `system_preamble`, `output_contract`, `rules_context`) byte-identical across consecutive functions/files to maximize `llama-server` `cache_prompt: true` -> `timings.cache_n` hits, placing per-file source code, snippets, and retry feedback strictly in Layers 2/3 (`dynamic_context` + `user_prompt`).
 - **`application/persona_advisor.py`:**
   - Tier 0 deterministic advisor inspecting `project_profiles`, `task_types`, available `llm_profiles`, and discovered skills to recommend the lowest-cost effective LLM ladder and `SKILL.md` list.
   - Optional `--with-llm` mode drafts a project-specific `SKILL.md` recommendation (with `cloud_sanitize` when cloud tier is selected).

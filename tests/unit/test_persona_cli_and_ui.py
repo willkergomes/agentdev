@@ -69,7 +69,7 @@ def test_persona_cli_lifecycle(tmp_path: Path, capsys: pytest.CaptureFixture[str
 
     assert main(["persona", "recommend", "--role", "doc_specialist", "--home", str(home)]) == 0
     rec_out = capsys.readouterr().out
-    assert "local-llama" in rec_out
+    assert "tier:local" in rec_out
 
     assert main(["persona", "remove", "security_lead", "--home", str(home)]) == 0
     assert main(["persona", "remove", "security_lead", "--home", str(home)]) == 1

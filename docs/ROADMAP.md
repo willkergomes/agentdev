@@ -201,7 +201,13 @@ Waves are numbered sequentially from bootstrap (`Wave 0`) onward, leading to the
 - Removed unused legacy helpers (`render_pagination_controls`, `render_page_caption`, `CouncilDecision`, `load_task_queue`, `load_recent_attempts`, `BranchLockService.get_locked_branches`, `ProjectRepository.deactivate`, `TaskRepository.claim_next_ready`, `LlmProfileRepository.seed_defaults_if_empty`, `ExecutionLogger.console_enabled`) and migrated tests to paginated/preset equivalents.
 - Extracted `application/playbook_io.py` (`<= 100` lines) from `application/playbooks.py` (`<= 400` lines) for 8K-context headroom with zero behavior change.
 
-## Wave 34 (`v0.34.0`) — GitHub Issues Ingestion CLI & UI (`agentdev goal import-issues`) *(Planned)*
+## Wave 34 (`v0.34.0`) — `agentkit v0.6.0` Full Adoption & KV-Cache Prompt Compiler *(Completed)*
+- Spec: [`specs/014-worker-roles-skills-and-cosmic-naming-spec.md`](../specs/014-worker-roles-skills-and-cosmic-naming-spec.md).
+- Delegated `SKILL.md` frontmatter parsing (`load_skill_markdown`) and multi-scope resolution (`ScopedPromptRegistry` + `InMemoryPromptRegistry`) in `infrastructure/skills/loader.py` with defensive fallback for frontmatter-less/legacy files, and updated `python-docstrings-fim`/`lint-hygiene` built-ins to `("tier:local",)`.
+- Added thread-safe `infrastructure/llm/prompt_compiler.py` (`compile_toolchain_prompt`, `clear_prompt_prefix_cache`) wrapping `agentkit.prompts.PromptCompiler` + `LRUPromptPrefixCache(max_entries=128)` to keep Layer 1 `system_prompt` byte-identical across consecutive calls for `llama-server` KV-cache hits.
+- Wired `compile_toolchain_prompt()` into `python_toolchain.py` (`docstrings`, `docs-draft`), `search_replace.py` (`bugfix`/`refactor`), and `coverage_runner.py` (`coverage-tests`).
+
+## Wave 35 (`v0.35.0`) — GitHub Issues Ingestion CLI & UI (`agentdev goal import-issues`) *(Planned)*
 - Expose `GitHubIssueIngestor` (`src/agentdev/infrastructure/git/issues.py`) via `agentdev goal import-issues` CLI command and Streamlit Queue Builder UI so open repository issues can be sanitized and queued as tasks.
 
 ## `v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*

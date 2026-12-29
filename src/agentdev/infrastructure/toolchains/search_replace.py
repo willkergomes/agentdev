@@ -13,6 +13,7 @@ from agentdev.domain.policies import MAX_LOCAL_FILE_LINES, ProtectedPathPolicy
 from agentdev.infrastructure.llm import (
     DEFAULT_UNATTENDED_MAX_TOKENS,
     LlamaServerClient,
+    compile_toolchain_prompt,
     strip_thinking_and_outer_fences,
 )
 
@@ -108,21 +109,18 @@ def execute_code_edit(
             (),
         )
 
-    sys_prompt = (
-        "You are a staff Python engineer. Return ONLY one or more exact edit blocks using "
-        "this exact format (no prose, no line numbers):\n"
-        "<<<< SEARCH\n<exact existing lines>\n====\n<replacement lines>\n>>>> REPLACE"
+    compiled_sys, compiled_user, _ = compile_toolchain_prompt(
+        role_id="code-edit",
+        system_preamble=(
+            "You are a staff Python engineer. Return ONLY one or more exact edit blocks using "
+            "this exact format (no prose, no line numbers):\n"
+            "<<<< SEARCH\n<exact existing lines>\n====\n<replacement lines>\n>>>> REPLACE"
+        ),
+        rules_context=rules_context,
+        dynamic_context=f"File ({target_rel}):\n```python\n{original_text}\n```",
+        user_prompt=f"Instruction: {instruction.strip()}",
     )
-    rules_block = (
-        f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
-        if rules_context.strip()
-        else ""
-    )
-    user_prompt = (
-        f"Instruction: {instruction.strip()}{rules_block}\n\n"
-        f"File ({target_rel}):\n```python\n{original_text}\n```"
-    )
-    res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
+    res = llm.chat(compiled_sys, compiled_user, max_tokens=max_tokens)
     if not res.ok:
         return False, res.error or "LLM call failed", (), (res,)
 

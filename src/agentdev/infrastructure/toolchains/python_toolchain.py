@@ -17,6 +17,7 @@ from agentdev.infrastructure.llm import (
     DEFAULT_UNATTENDED_MAX_TOKENS,
     LlamaServerClient,
     LlmInvocationResult,
+    compile_toolchain_prompt,
     strip_thinking_and_fences,
     strip_thinking_and_outer_fences,
 )
@@ -223,9 +224,14 @@ class PythonToolchainAdapter:
                 if fim_res.ok and fim_res.text.strip():
                     res = fim_res
             if res is None:
+                compiled_sys, compiled_user, _ = compile_toolchain_prompt(
+                    role_id="docstrings",
+                    system_preamble=sys_prompt,
+                    user_prompt=f"Signature: {format_signature(node)}\n\n{snippet}",
+                )
                 res = llm.chat(
-                    sys_prompt,
-                    f"Signature: {format_signature(node)}\n\n{snippet}",
+                    compiled_sys,
+                    compiled_user,
                     max_tokens=max_tokens,
                     stop=("\n```", "\n\ndef ", "\n\nclass "),
                 )
@@ -311,20 +317,18 @@ class PythonToolchainAdapter:
             instruction.strip()
             or f"Write concise technical Markdown documentation in {self._prompt_language}."
         )
-        sys_prompt = (
-            "You are a technical documentation engineer. Respond only in Markdown, based strictly "
-            "on the provided source file. Never output local absolute paths (e.g., C:\\ or D:\\)."
+        compiled_sys, compiled_user, _ = compile_toolchain_prompt(
+            role_id="docs-draft",
+            system_preamble=(
+                "You are a technical documentation engineer. Respond only in Markdown, based "
+                "strictly on the provided source file. Never output local absolute paths "
+                "(e.g., C:\\ or D:\\)."
+            ),
+            rules_context=rules_context,
+            dynamic_context=f"Source ({source_rel}):\n```\n{source_text}\n```",
+            user_prompt=f"Instruction: {eff_instruction}",
         )
-        rules_block = (
-            f"\n\nProject Rules & Skill Context:\n{rules_context.strip()}"
-            if rules_context.strip()
-            else ""
-        )
-        user_prompt = (
-            f"Instruction: {eff_instruction}{rules_block}\n\n"
-            f"Source ({source_rel}):\n```\n{source_text}\n```"
-        )
-        res = llm.chat(sys_prompt, user_prompt, max_tokens=max_tokens)
+        res = llm.chat(compiled_sys, compiled_user, max_tokens=max_tokens)
         if not res.ok:
             return ToolchainOutcome(
                 ok=False, detail=res.error or "LLM call failed", llm_results=(res,)
