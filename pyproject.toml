@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentdev"
-version = "0.33.1"
+version = "0.33.2"
 description = "Autonomous multi-project local-first software development agent with tiered model escalation and SQLite WAL control plane."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "agentkit>=0.5.1",
+    "agentkit>=0.6.0",
     "sqlalchemy>=2.0",
     "alembic>=1.13",
     "pydantic>=2.7",

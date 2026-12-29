@@ -3,7 +3,7 @@
 Single Source of Truth (Hot document). Read routinely at the start of every task and update at the end of every wave.
 
 ## Current Status
-- **Version:** `0.33.1` (Wave 33.1: Dead Code Cleanup, `playbooks.py` Headroom & Roadmap Update)
+- **Version:** `0.33.2` (Wave A: Upgrade `agentkit>=0.6.0`, Thin `cloudflare_gateway.py` & `extract_json`)
 - **Branch:** `main` (public repo)
 - **Next Milestone:** Open `v1.0.0` milestone (public packaging, OS scheduler templates, second `ToolchainAdapter`).
 
@@ -12,7 +12,7 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - **`ADR-002`:** Process separation (`agentdev worker` <-> SQLite WAL with `NullPool`, `PRAGMA busy_timeout=30000`, `run_with_sqlite_retry`, short-lived transactions <-> `agentdev ui` Streamlit) and integer `micro_usd` cost accounting.
 - **`ADR-003`:** Centralized runtime state and `git worktree`s under `~/.agentdev/` (`AGENTDEV_HOME` override); never dirty registered repos.
 - **`ADR-004`:** Hybrid code editing (AST docstring injection / isolated new files / `SEARCH/REPLACE` without line numbers) and Smart Circuit Breaker (infrastructure vs. capability failure taxonomy).
-- **`ADR-005`:** Direct `agentkit>=0.5.1` dependency (zero vendoring, zero shims; editable in local dev, GitHub tag `v0.5.1` in CI until PyPI publication); English open-source codebase/UI/docs with per-project prompt/output language configuration.
+- **`ADR-005`:** Direct `agentkit>=0.6.0` dependency (zero vendoring, zero shims; editable in local dev, GitHub tag `v0.6.0` in CI until PyPI publication); English open-source codebase/UI/docs with per-project prompt/output language configuration.
 - **`ADR-006`:** Cross-project dependency graph, structured Persona Council (`<= 1.8K` tokens/repo, HITL-by-default), and checkpointed declarative JSON flows (zero `langgraph`/`crewai`).
 - **`ADR-007`:** 5-workspace Streamlit IA, active-page `@st.fragment` auto-refresh, pure-SVG `Virtual Office (2D)` (`0` JS build), contextual SQL pagination, and global loading lock overlay.
 - **`ADR-008`:** Per-goal `git worktree` isolation, PR merge/close reconciliation lifecycle with unpushed-commit cleanup guard, and read-only Tier 0 smart repo onboarding (`0004_project_profiles`, bidirectional auto-linking).
@@ -85,11 +85,12 @@ Single Source of Truth (Hot document). Read routinely at the start of every task
 - [x] **Wave 32.1 (`v0.32.1`) — Direct-First Provider Routing & Opt-In Cloudflare AI Gateway Transparent Proxy:** Added `transparent_proxy: bool = False` to `CloudflareGatewayConfig` and `cf_gateway_mode_label()` in `infrastructure/llm/cloudflare_gateway.py`; standard `gemini` (`generativelanguage.googleapis.com`) and `openai_compat` (`api.groq.com`, `openrouter.ai`, `api.openai.com`) route directly by default (`via_cf=False`) and only rewrite through Cloudflare when `AGENTDEV_CF_AI_GATEWAY_PROXY=1` (`mode=PROXY`), while explicit `cf-gateway://compat` and `https://gateway.ai.cloudflare.com/...` URLs continue routing via Cloudflare (`mode=DIRECT_FIRST (compat-ready)`) and `AGENTDEV_CF_AI_GATEWAY_DISABLED=1` still disables it (`None`); surfaced mode labels in `agentdev llm doctor`, `agentdev llm list`, and `ui/tabs_llm.py`. Spec: [`021`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
 - [x] **Wave 33 (`v0.33.0`) — Managed Local LLM Lifecycle, GPU Lease Locking & DevOps `llm-up`/`llm-down`:** Replaced hardcoded `"local-llama"`/`"local-vlm"` in `BUILTIN_PERSONA_PRESETS` with semantic selectors (`"tier:local"`, `"tier:local-vision"`), added `match_profile_selector()` and `"llm-up"`/`"llm-down"` on `devops` in `domain/personas.py`, added `BackoffCategory.GPU_BUSY` `(45, 600)` in `domain/backoff.py`, added `LlmRuntimeLeaseORM` + Alembic `0014_llm_runtime_leases` + `application/gpu_lease.py` (`GpuLeaseService`, in-session acquire/release, `shutdown_worker_runtime`), wired GPU lease enforcement and `GPU_LOCKED` -> `TaskState.DEFERRED` into `model_router.py`/`runner.py`/`runner_finalize.py`, wired Tier 0 `llm-up`/`llm-down` into `task_dispatch.py`, propagated full `ResolvedRuntimeSettings` + periodic lease GC + graceful shutdown unload into `worker/daemon.py` & `cli/commands_flow.py`, and added `agentdev llm locks/unlock` (`cli/commands_llm_locks.py`) + active GPU lease controls in `ui/tabs_llm.py`. Spec: [`033`](../specs/033-managed-local-llm-and-gpu-leases-spec.md).
 - [x] **Wave 33.1 (`v0.33.1`) — Dead Code Cleanup, `playbooks.py` Headroom & Roadmap Update:** Removed unused legacy helpers (`render_pagination_controls`, `render_page_caption`, `CouncilDecision`, `load_task_queue`, `load_recent_attempts`, `BranchLockService.get_locked_branches`, `ProjectRepository.deactivate`, `TaskRepository.claim_next_ready`, `LlmProfileRepository.seed_defaults_if_empty`, `ExecutionLogger.console_enabled`), migrated affected unit tests to paginated/preset equivalents, extracted `application/playbook_io.py` (`99` lines) from `application/playbooks.py` (`383` lines), added Wave 34 (`GitHubIssueIngestor` CLI/UI) and `DockerSandboxRunner` roadmap notes to `docs/ROADMAP.md`, and bumped version to `0.33.1`.
+- [x] **Wave A (`v0.33.2`) — Upgrade `agentkit>=0.6.0`, Thin `cloudflare_gateway.py` & `extract_json`:** Upgraded dependency to `agentkit>=0.6.0` (CI `@v0.6.0`), thinned `infrastructure/llm/cloudflare_gateway.py` (`91` lines) to re-export/delegate CF Gateway primitives (`CloudflareGatewayConfig`, `is_cf_gateway_url`, `resolve_cf_gateway_url`, `cf_gateway_headers_for_url`, `make_cf_gateway_opener`) to `agentkit.budget.providers` while keeping `agentdev` env resolution and direct-first `resolve_effective_base_url()`, replaced regex/raw `json.loads` in `application/council_prompts.py` (`227` lines) with `agentkit.structured.extract_json()` catching `ExtractionError`, updated unit tests, and updated [`021`](../specs/021-cloudflare-ai-gateway-and-presets-spec.md).
 - [ ] **`v1.0.0` — Public Stability & Multi-Language Validation *(Open Milestone)*:** Public packaging (`pipx`), OS scheduler templates, second `ToolchainAdapter`.
 
 ## Last Known Verification
-- `pip show agentkit` — `agentkit 0.5.1` (editable from `D:\Projects\api\agentkit`, zero `BuildBackendWarning`).
+- `pip show agentkit` — `agentkit 0.6.0` (editable from `D:\Projects\api\agentkit`).
 - `ruff check .` — passed (0 errors/warnings).
 - `mypy src` — passed (strict mode, 0 issues in 135 source files).
-- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 313 passed in `44.38s` (`86.99%` coverage).
-- `python -m agentdev --version` — `agentdev 0.33.1`.
+- `pytest -n auto --cov=agentdev --cov-fail-under=80` — 314 passed in `46.48s` (`86.96%` coverage).
+- `python -m agentdev --version` — `agentdev 0.33.2`.

@@ -1,10 +1,10 @@
 # Spec 021 — Cloudflare AI Gateway Routing & Expanded LLM Presets
 
-**Status:** Implemented (`Wave 21`, `v0.21.0`; updated `Wave 32.1`, `v0.32.1`)
+**Status:** Implemented (`Wave 21`, `v0.21.0`; updated `Wave 32.1`, `v0.32.1`; delegated to `agentkit>=0.6.0` in `Wave A`, `v0.33.2`)
 
 ## 1. Purpose & Invariants
 
-Add first-class **Cloudflare AI Gateway** routing (direct-first default with explicit `cf-gateway://compat` BYOK endpoint + opt-in transparent per-provider proxy via `AGENTDEV_CF_AI_GATEWAY_PROXY=1`) matching the proven `sample-web` pattern over `agentkit>=0.5.1`, plus 3 new built-in LLM stack presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`).
+Add first-class **Cloudflare AI Gateway** routing (direct-first default with explicit `cf-gateway://compat` BYOK endpoint + opt-in transparent per-provider proxy via `AGENTDEV_CF_AI_GATEWAY_PROXY=1`) matching the proven `sample-web` pattern over `agentkit>=0.6.0`, plus 3 new built-in LLM stack presets (`cloudflare-free-cascade`, `cloudflare-unified-compat`, `local-vision-hybrid`).
 
 - **Zero DB migrations:** All Cloudflare credentials and toggles live exclusively in environment variables (`.env`), never in SQLite (`llm_profiles` remains unchanged).
 - **Anti-SSRF token guard:** `cf-aig-authorization: Bearer <token>` is injected **only** when `urlparse(url).hostname == "gateway.ai.cloudflare.com"`.
@@ -25,39 +25,40 @@ Add first-class **Cloudflare AI Gateway** routing (direct-first default with exp
 
 ## 3. Infrastructure Helper (`infrastructure/llm/cloudflare_gateway.py`)
 
-Target size: `<= 170` lines.
+Target size: `<= 95` lines (thin adapter delegating primitives to `agentkit.budget.providers` as of `v0.33.2`).
 
-- `CF_GATEWAY_HOST = "gateway.ai.cloudflare.com"`
-- `CF_GATEWAY_COMPAT_SCHEME = "cf-gateway://compat"`
-- `CloudflareGatewayConfig(account_id: str, gateway_name: str, token: str = "", transparent_proxy: bool = False)` (frozen dataclass).
+- Re-exported from `agentkit.budget.providers`:
+  - `CF_GATEWAY_HOST = "gateway.ai.cloudflare.com"`
+  - `CF_GATEWAY_COMPAT_SCHEME = "cf-gateway://compat"`
+  - `CloudflareGatewayConfig(account_id: str, gateway_name: str, token: str = "", transparent_proxy: bool = False)` (frozen dataclass; validates `account_id`/`gateway_name` against `^[A-Za-z0-9_-]{1,64}$` in `__post_init__`, provides `base_prefix` and `compat_url`).
+  - `is_cf_gateway_url(url: str) -> bool`
+  - `resolve_cf_gateway_url(config: CloudflareGatewayConfig, provider_slug: str) -> str`
+  - `make_cf_gateway_opener(token: str, *, transport: Callable[..., Any] | None = None) -> Callable[..., Any]` (adds `cf-aig-authorization: Bearer <token>` **only** if `urlparse(req.full_url).hostname == CF_GATEWAY_HOST` and token is non-empty).
+  - `cf_gateway_headers_for_url(url: str, cf_cfg: CloudflareGatewayConfig | None) -> dict[str, str]` (returns `{"cf-aig-authorization": f"Bearer {cf_cfg.token}"}` only when `cf_cfg`, `cf_cfg.token`, and `hostname == CF_GATEWAY_HOST`).
 - `cf_gateway_mode_label(cf_cfg: CloudflareGatewayConfig) -> str`: returns `"PROXY"` when `cf_cfg.transparent_proxy` else `"DIRECT_FIRST (compat-ready)"`.
 - `resolve_cloudflare_gateway_config(env: Mapping[str, str] | None = None) -> CloudflareGatewayConfig | None`:
   - Returns `None` if `AGENTDEV_CF_AI_GATEWAY_DISABLED` is truthy or either `CF_AI_GATEWAY_ACCOUNT_ID` / `CF_AI_GATEWAY_NAME` is empty.
-  - Raises `ValueError` if either segment fails `^[A-Za-z0-9_-]{1,64}$`.
+  - Instantiates `agentkit`'s `CloudflareGatewayConfig`, raising `ValueError` if `account_id` or `gateway_name` fails `^[A-Za-z0-9_-]{1,64}$`.
   - Sets `transparent_proxy = True` only when `AGENTDEV_CF_AI_GATEWAY_PROXY` is truthy (`1`/`true`/`yes`/`on`).
 - `resolve_effective_base_url(spec: LlmProfileSpec, cf_cfg: CloudflareGatewayConfig | None, *, for_vision: bool = False) -> tuple[str, bool]`:
   - Returns `(resolved_url, via_cf_gateway)`.
   - `llama_server` is never rewritten (`(spec.base_url or DEFAULT_LLAMA_BASE_URL, False)`).
   - `spec.base_url == "cf-gateway://compat"`:
-    - When `cf_cfg` is active (regardless of `transparent_proxy`), returns `(f"https://{CF_GATEWAY_HOST}/v1/{acct}/{gw}/compat", True)`.
+    - When `cf_cfg` is active (regardless of `transparent_proxy`), returns `(cf_cfg.compat_url, True)`.
     - When `cf_cfg` is `None`, raises `ValueError` (explicitly informing the user that `CF_AI_GATEWAY_ACCOUNT_ID` and `CF_AI_GATEWAY_NAME` are required).
-  - Already pointing to `gateway.ai.cloudflare.com` -> returned as-is with `via_cf_gateway=True` (regardless of `transparent_proxy`).
+  - Already pointing to `gateway.ai.cloudflare.com` (`is_cf_gateway_url(raw)`) -> returned as-is with `via_cf_gateway=True` (regardless of `transparent_proxy`).
   - Direct-first default (`cf_cfg is None` or `not cf_cfg.transparent_proxy`):
     - `provider == "gemini"` calls `generativelanguage.googleapis.com/v1beta` (or `.../v1beta/openai` for `for_vision=True`) directly (`via_cf_gateway=False`).
     - `provider == "openai_compat"` (`api.groq.com`, `openrouter.ai`, `api.openai.com`, custom hosts) uses `spec.base_url` directly (`via_cf_gateway=False`).
-  - Opt-in transparent proxy mapping (`cf_cfg is not None and cf_cfg.transparent_proxy`):
+  - Opt-in transparent proxy mapping (`cf_cfg is not None and cf_cfg.transparent_proxy`), delegated to `resolve_cf_gateway_url(cf_cfg, slug)`:
     - `provider == "gemini"` (default base URL or `generativelanguage.googleapis.com`):
-      - Text: `.../google-ai-studio/v1beta`
-      - Vision (`for_vision=True`): `.../google-ai-studio/v1beta/openai`
+      - Text: `gemini` -> `.../google-ai-studio/v1beta`
+      - Vision (`for_vision=True`): `gemini_openai` -> `.../google-ai-studio/v1beta/openai`
     - `provider == "openai_compat"` matching known hosts:
-      - `api.groq.com` -> `.../groq`
-      - `openrouter.ai` -> `.../openrouter/v1`
-      - `api.openai.com` -> `.../openai`
+      - `api.groq.com` -> `groq` -> `.../groq`
+      - `openrouter.ai` -> `openrouter` -> `.../openrouter/v1`
+      - `api.openai.com` -> `openai` -> `.../openai`
     - Any other custom host -> returned unchanged with `via_cf_gateway=False`.
-- `make_cf_gateway_opener(token: str, *, transport: Callable[..., Any] | None = None) -> Callable[..., Any]`:
-  - Wraps `urllib.request.urlopen` (or injected `transport`), adding `cf-aig-authorization: Bearer <token>` **only** if `urlparse(req.full_url).hostname == CF_GATEWAY_HOST` and token is non-empty.
-- `cf_gateway_headers_for_url(url: str, cf_cfg: CloudflareGatewayConfig | None) -> dict[str, str]`:
-  - Returns `{"cf-aig-authorization": f"Bearer {cf_cfg.token}"}` only when `cf_cfg`, `cf_cfg.token`, and `hostname == CF_GATEWAY_HOST`.
 
 ## 4. Provider Factory & Vision Client Integration
 

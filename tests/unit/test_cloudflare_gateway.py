@@ -88,11 +88,11 @@ def test_cloudflare_gateway_config_validation_and_disable() -> None:
         assert proxy_cfg is not None
         assert proxy_cfg.transparent_proxy is True
 
-    with pytest.raises(ValueError, match="CF_AI_GATEWAY_ACCOUNT_ID"):
+    with pytest.raises(ValueError, match="account_id"):
         resolve_cloudflare_gateway_config(
             env={"CF_AI_GATEWAY_ACCOUNT_ID": "bad/slash", "CF_AI_GATEWAY_NAME": "gw"}
         )
-    with pytest.raises(ValueError, match="CF_AI_GATEWAY_NAME"):
+    with pytest.raises(ValueError, match="gateway_name"):
         resolve_cloudflare_gateway_config(
             env={"CF_AI_GATEWAY_ACCOUNT_ID": "acct", "CF_AI_GATEWAY_NAME": "a" * 65}
         )

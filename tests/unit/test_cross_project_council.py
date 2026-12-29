@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import create_engine, inspect
 
 from agentdev.application import CrossProjectContextPacker, PersonaCouncilService
+from agentdev.application.council_prompts import parse_turn_json
 from agentdev.cli.main import main
 from agentdev.domain.council import (
     CouncilDeliveryMode,
@@ -372,3 +373,60 @@ def test_cli_project_link_and_council_flow(
 
     assert main(["council", "apply", "1", "--mode", "enqueue_ready", "--home", str(home)]) == 0
     assert "Applied council #1 (enqueue_ready)" in capsys.readouterr().out
+
+
+def test_parse_turn_json_extracts_think_fenced_and_nested_braces() -> None:
+    fallback = CouncilTurnPayload(
+        role=PersonaRole.MAINTAINER,
+        project_slug="agentkit",
+        position=CouncilPosition.CONCERN,
+        summary="Fallback summary",
+    )
+    raw = (
+        "<think>\nLet's inspect {draft: true} and braces {a: {b: 1}} before replying.\n</think>\n"
+        "Here is the structured turn:\n"
+        "```json\n"
+        "{\n"
+        '  "position": "SUPPORT",\n'
+        '  "summary": "Extracted cleanly with {nested} braces.",\n'
+        '  "impacts": ["council_prompts.py"],\n'
+        '  "breaking_changes": [],\n'
+        '  "proposed_actions": [\n'
+        "    {\n"
+        '      "project_slug": "agentdev",\n'
+        '      "action_type": "goal_task",\n'
+        '      "target_path": "src/agentdev/application/council_prompts.py",\n'
+        '      "title": "Delegate JSON extraction",\n'
+        '      "rationale": "Handles {outer: {inner: 2}} safely inside strings",\n'
+        '      "recommended_tier": 1\n'
+        "    }\n"
+        "  ],\n"
+        '  "confidence": 0.92\n'
+        "}\n"
+        "```\n"
+    )
+    parsed = parse_turn_json(
+        raw,
+        role=PersonaRole.MAINTAINER,
+        project_slug="agentkit",
+        fallback=fallback,
+    )
+    assert parsed.position == CouncilPosition.SUPPORT
+    assert parsed.summary == "Extracted cleanly with {nested} braces."
+    assert parsed.confidence == 0.92
+    assert len(parsed.proposed_actions) == 1
+    assert (
+        parsed.proposed_actions[0].rationale
+        == "Handles {outer: {inner: 2}} safely inside strings"
+    )
+
+    for bad_raw in ('["not", "a", "dict"]', "malformed {json: ", ""):
+        assert (
+            parse_turn_json(
+                bad_raw,
+                role=PersonaRole.MAINTAINER,
+                project_slug="agentkit",
+                fallback=fallback,
+            )
+            == fallback
+        )

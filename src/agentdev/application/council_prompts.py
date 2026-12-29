@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import re
 from typing import Any
+
+from agentkit.structured import ExtractionError, extract_json
 
 from agentdev.domain.council import (
     CouncilPosition,
@@ -15,7 +15,6 @@ from agentdev.domain.council import (
     ProposedRepoAction,
 )
 
-_JSON_BLOCK_RE = re.compile(r"\{.*\}", flags=re.DOTALL)
 _VALID_POSITIONS = {p.value for p in CouncilPosition}
 _VALID_ACTION_TYPES = {"roadmap_update", "spec_draft", "goal_task"}
 
@@ -64,12 +63,9 @@ def parse_turn_json(
     fallback: CouncilTurnPayload,
 ) -> CouncilTurnPayload:
     """Extract a structured JSON turn payload, falling back cleanly if malformed."""
-    match = _JSON_BLOCK_RE.search(raw_text)
-    if not match:
-        return fallback
     try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
+        data = extract_json(raw_text)
+    except ExtractionError:
         return fallback
     if not isinstance(data, dict):
         return fallback
